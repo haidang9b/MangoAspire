@@ -41,7 +41,7 @@ public class CheckoutSagaOrchestrator(
         };
 
         logger.LogInformation("Saga {SagaId} created. Publishing CreateOrderCommand", saga.Id);
-        outbox.Enqueue(new CreateOrderCommand(saga.Id, saga.CartId, @event));
+        await outbox.EnqueueAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event));
 
         await sagaRepository.SaveAsync(saga);
     }
@@ -67,7 +67,7 @@ public class CheckoutSagaOrchestrator(
         }) ?? [];
 
         logger.LogInformation("Saga {SagaId}: Publishing ReserveProductStockCommand", saga.Id);
-        outbox.Enqueue(new ReserveProductStockCommand
+        await outbox.EnqueueAsync(new ReserveProductStockCommand
         {
             CorrelationId = saga.Id,
             Items = stockItems
@@ -89,7 +89,7 @@ public class CheckoutSagaOrchestrator(
         logger.LogInformation("Saga {SagaId}: Publishing CreatePaymentCommand for Order: {OrderId}",
             saga.Id, saga.OrderId);
 
-        outbox.Enqueue(new CreatePaymentCommand(
+        await outbox.EnqueueAsync(new CreatePaymentCommand(
             saga.Id,
             saga.OrderId.GetValueOrDefault(),
             context.OrderTotal,
@@ -110,7 +110,7 @@ public class CheckoutSagaOrchestrator(
         saga.StatusId = OrderStatus.Completed;
 
         // Publish command to complete the order
-        outbox.Enqueue(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault()));
+        await outbox.EnqueueAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault()));
         await sagaRepository.SaveAsync(saga);
 
         logger.LogInformation("Saga {SagaId}: Completed successfully", saga.Id);
@@ -129,7 +129,7 @@ public class CheckoutSagaOrchestrator(
         saga.StatusId = OrderStatus.StockReservedFailed;
 
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        outbox.Enqueue(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
+        await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
 
         await sagaRepository.SaveAsync(saga);
     }
@@ -150,7 +150,7 @@ public class CheckoutSagaOrchestrator(
         }) ?? [];
 
         logger.LogInformation("Saga {SagaId}: Publishing ReleaseProductStockCommand", saga.Id);
-        outbox.Enqueue(new ReleaseProductStockCommand
+        await outbox.EnqueueAsync(new ReleaseProductStockCommand
         {
             CorrelationId = saga.Id,
             Items = stockItems
@@ -158,7 +158,7 @@ public class CheckoutSagaOrchestrator(
 
         // Compensate: Cancel order
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        outbox.Enqueue(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
+        await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
 
         saga.StatusId = OrderStatus.PaymentFailed;
         await sagaRepository.SaveAsync(saga);

@@ -15,7 +15,12 @@ public static class OutboxExtensions
     public static IServiceCollection AddOutbox<TDbContext>(this IServiceCollection services)
         where TDbContext : DbContext
     {
-        services.AddOptions<OutboxOptions>().BindConfiguration(OutboxOptions.SectionName);
+        services.AddOptions<OutboxOptions>()
+            .BindConfiguration(OutboxOptions.SectionName)
+            .Validate(
+                options => options.IsValid(),
+                "Invalid Outbox settings: counts and durations must be positive, RetryMaxDelay >= RetryBaseDelay, and ClaimDuration > PublishTimeout.")
+            .ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<OutboxSignal>();

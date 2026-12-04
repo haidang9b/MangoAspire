@@ -47,6 +47,14 @@ namespace Orders.API.Data.Migrations
                 oldClrType: typeof(string),
                 oldType: "text");
 
+            migrationBuilder.AlterColumn<string>(
+                name: "content",
+                table: "outbox_messages",
+                type: "text",
+                nullable: true,
+                oldClrType: typeof(string),
+                oldType: "text");
+
             migrationBuilder.AlterColumn<Guid>(
                 name: "transaction_id",
                 table: "outbox_messages",
@@ -115,11 +123,6 @@ namespace Orders.API.Data.Migrations
                 name: "ix_outbox_messages_state_created_at",
                 table: "outbox_messages",
                 columns: new[] { "state", "created_at" });
-
-            migrationBuilder.CreateIndex(
-                name: "ix_outbox_messages_transaction_id",
-                table: "outbox_messages",
-                column: "transaction_id");
         }
 
         /// <inheritdoc />
@@ -127,10 +130,6 @@ namespace Orders.API.Data.Migrations
         {
             migrationBuilder.DropIndex(
                 name: "ix_outbox_messages_state_created_at",
-                table: "outbox_messages");
-
-            migrationBuilder.DropIndex(
-                name: "ix_outbox_messages_transaction_id",
                 table: "outbox_messages");
 
             migrationBuilder.DropPrimaryKey(
@@ -171,6 +170,19 @@ namespace Orders.API.Data.Migrations
                 nullable: false,
                 oldClrType: typeof(Guid),
                 oldType: "uuid",
+                oldNullable: true);
+
+            // A redacted payload cannot be restored; the old table required one.
+            migrationBuilder.Sql(
+                "UPDATE outbox_messages SET content = '{}' WHERE content IS NULL;");
+
+            migrationBuilder.AlterColumn<string>(
+                name: "content",
+                table: "outbox_messages",
+                type: "text",
+                nullable: false,
+                oldClrType: typeof(string),
+                oldType: "text",
                 oldNullable: true);
 
             migrationBuilder.AlterColumn<string>(

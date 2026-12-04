@@ -113,7 +113,7 @@ public class ReserveProductStockTests
         var updatedProduct = await _dbContext.Products.FindAsync(productId);
         updatedProduct!.AvailableStock.ShouldBe(6);
 
-        _outboxMock.Verify(x => x.Enqueue(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -152,6 +152,6 @@ public class ReserveProductStockTests
         result.Data.ShouldBeFalse();
         result.IsError.ShouldBeTrue();
 
-        _outboxMock.Verify(x => x.Enqueue(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

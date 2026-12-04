@@ -47,7 +47,7 @@ public class CancelOrder
             order.PaymentStatus = false;
             order.Status = OrderStatus.Cancelled;
             order.CancelReason = request.CancelReason;
-            outbox.Enqueue(new OrderCancelledEvent(request.CorrelationId, request.OrderId));
+            await outbox.EnqueueAsync(new OrderCancelledEvent(request.CorrelationId, request.OrderId), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<bool>.Create(true);

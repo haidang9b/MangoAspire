@@ -64,7 +64,7 @@ public class CreateOrderTests
         savedOrder.OrderDetails.Count.ShouldBe(1);
 
         _outboxMock.Verify(x =>
-            x.Enqueue(It.Is<OrderCreatedEvent>(e => e.CorrelationId == correlationId && e.OrderId == result.Data)),
+            x.EnqueueAsync(It.Is<OrderCreatedEvent>(e => e.CorrelationId == correlationId && e.OrderId == result.Data), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }

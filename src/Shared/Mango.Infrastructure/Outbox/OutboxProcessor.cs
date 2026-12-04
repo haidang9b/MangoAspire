@@ -13,7 +13,8 @@ namespace Mango.Infrastructure.Outbox;
 /// A claim is a compare-and-set on <see cref="OutboxMessage.ConcurrencyStamp"/>: if two relays
 /// (two instances of the service) pick the same row, one save fails with a concurrency conflict and
 /// that relay skips the row. A crashed relay's claim expires after
-/// <see cref="OutboxOptions.ClaimDuration"/> and the row is picked up again.
+/// <see cref="OutboxOptions.ClaimDuration"/> and the row is picked up again; each claim counts as an
+/// attempt, so a row that keeps crashing the relay ends up Failed.
 /// </remarks>
 public sealed class OutboxProcessor<TDbContext>(
     TDbContext dbContext,
@@ -23,7 +24,7 @@ public sealed class OutboxProcessor<TDbContext>(
     ILogger<OutboxProcessor<TDbContext>> logger)
     where TDbContext : DbContext
 {
-    private const int PruneBatchSize = 500;
+    private const int CleanupBatchSize = 500;
 
     private readonly OutboxOptions _options = options.Value;
 
@@ -43,38 +44,82 @@ public sealed class OutboxProcessor<TDbContext>(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            if (message.Attempts >= _options.MaxAttempts)
+            {
+                // Only an expired claim gets here: every earlier claim ended without an outcome.
+                message.MarkAbandoned();
+                if (await TrySaveAsync(message, cancellationToken))
+                {
+                    logger.LogError("Outbox message {MessageId} ({EventType}) was claimed {Attempts} times without an outcome and will not be retried",
+                        message.Id, message.EventType, message.Attempts);
+                }
+
+                continue;
+            }
+
             message.Claim(UtcNow(), _options.ClaimDuration);
             if (!await TrySaveAsync(message, cancellationToken))
             {
                 continue;
             }
 
-            await PublishAsync(message);
+            await PublishAsync(message, cancellationToken);
         }
 
         return due.Count;
     }
 
-    /// <summary>Deletes Published rows older than the retention period. Failed rows are kept.</summary>
+    /// <summary>
+    /// Deletes Published rows older than <see cref="OutboxOptions.PublishedRetention"/> and clears
+    /// the payload of Failed rows older than <see cref="OutboxOptions.FailedContentRetention"/>.
+    /// Returns how many rows were deleted.
+    /// </summary>
     public async Task<int> PruneAsync(CancellationToken cancellationToken)
     {
-        var cutoff = UtcNow() - _options.PublishedRetention;
-        var pruned = 0;
+        var now = UtcNow();
+        var publishedCutoff = now - _options.PublishedRetention;
+        var failedCutoff = now - _options.FailedContentRetention;
+
+        var pruned = await ProcessInBatchesAsync(
+            m => m.State == OutboxMessageState.Published && m.PublishedAt < publishedCutoff,
+            batch => dbContext.Set<OutboxMessage>().RemoveRange(batch),
+            cancellationToken);
+
+        var redacted = await ProcessInBatchesAsync(
+            m => m.State == OutboxMessageState.Failed && m.Content != null && m.CreatedAt < failedCutoff,
+            batch => batch.ForEach(m => m.RedactContent()),
+            cancellationToken);
+
+        if (pruned > 0 || redacted > 0)
+        {
+            logger.LogInformation("Outbox cleanup: deleted {Pruned} published messages, cleared the payload of {Redacted} failed messages",
+                pruned, redacted);
+        }
+
+        return pruned;
+    }
+
+    private async Task<int> ProcessInBatchesAsync(
+        System.Linq.Expressions.Expression<Func<OutboxMessage, bool>> filter,
+        Action<List<OutboxMessage>> change,
+        CancellationToken cancellationToken)
+    {
+        var total = 0;
 
         while (true)
         {
-            var expired = await dbContext.Set<OutboxMessage>()
-                .Where(m => m.State == OutboxMessageState.Published && m.PublishedAt < cutoff)
+            var batch = await dbContext.Set<OutboxMessage>()
+                .Where(filter)
                 .OrderBy(m => m.CreatedAt)
-                .Take(PruneBatchSize)
+                .Take(CleanupBatchSize)
                 .ToListAsync(cancellationToken);
 
-            if (expired.Count == 0)
+            if (batch.Count == 0)
             {
                 break;
             }
 
-            dbContext.Set<OutboxMessage>().RemoveRange(expired);
+            change(batch);
 
             try
             {
@@ -82,38 +127,40 @@ public sealed class OutboxProcessor<TDbContext>(
             }
             catch (DbUpdateConcurrencyException)
             {
-                // Another instance is pruning the same rows; leave the rest to it.
+                // Another instance is cleaning up the same rows; leave the rest to it.
                 dbContext.ChangeTracker.Clear();
                 break;
             }
 
-            pruned += expired.Count;
+            total += batch.Count;
             dbContext.ChangeTracker.Clear();
 
-            if (expired.Count < PruneBatchSize)
+            if (batch.Count < CleanupBatchSize)
             {
                 break;
             }
         }
 
-        if (pruned > 0)
-        {
-            logger.LogInformation("Pruned {Count} published outbox messages older than {Cutoff}", pruned, cutoff);
-        }
-
-        return pruned;
+        return total;
     }
 
-    private async Task PublishAsync(OutboxMessage message)
+    private async Task PublishAsync(OutboxMessage message, CancellationToken stoppingToken)
     {
         try
         {
-            await eventBus.PublishAsync(message.Deserialize());
+            // Bounded, so a broker that never confirms cannot keep the row past its claim.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            timeout.CancelAfter(_options.PublishTimeout);
+
+            await eventBus.PublishAsync(message.Deserialize(), timeout.Token);
             message.MarkPublished(UtcNow());
         }
         catch (Exception ex)
         {
-            message.MarkAttemptFailed(UtcNow(), $"{ex.GetType().Name}: {ex.Message}", _options.MaxAttempts, _options.RetryDelay);
+            var error = ex is OperationCanceledException && !stoppingToken.IsCancellationRequested
+                ? $"Publish timed out after {_options.PublishTimeout}"
+                : $"{ex.GetType().Name}: {ex.Message}";
+            message.MarkAttemptFailed(UtcNow(), error, _options.MaxAttempts, _options.RetryDelay);
 
             // Never log the payload: some events carry card data.
             if (message.State == OutboxMessageState.Failed)

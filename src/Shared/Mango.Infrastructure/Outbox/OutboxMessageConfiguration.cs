@@ -19,18 +19,14 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
             .IsRequired()
             .HasMaxLength(OutboxMessage.EventTypeMaxLength);
 
-        builder.Property(x => x.Content)
-            .IsRequired();
-
         builder.Property(x => x.LastError)
             .HasMaxLength(OutboxMessage.LastErrorMaxLength);
 
         builder.Property(x => x.ConcurrencyStamp)
             .IsConcurrencyToken();
 
-        // The relay's claim query filters on state and reads oldest first.
+        // The relay's claim, prune and redaction queries filter on state and read oldest first.
+        // transaction_id is for reading by hand; nothing queries it, so it has no index.
         builder.HasIndex(x => new { x.State, x.CreatedAt });
-
-        builder.HasIndex(x => x.TransactionId);
     }
 }

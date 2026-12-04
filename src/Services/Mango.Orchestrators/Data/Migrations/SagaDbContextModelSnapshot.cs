@@ -38,7 +38,6 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                         .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("Content")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content");
 
@@ -75,9 +74,6 @@ namespace Mango.SagaOrchestrators.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_outbox_messages");
-
-                    b.HasIndex("TransactionId")
-                        .HasDatabaseName("ix_outbox_messages_transaction_id");
 
                     b.HasIndex("State", "CreatedAt")
                         .HasDatabaseName("ix_outbox_messages_state_created_at");

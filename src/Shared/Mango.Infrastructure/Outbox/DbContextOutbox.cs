@@ -13,6 +13,34 @@ public sealed class DbContextOutbox(DbContext dbContext, TimeProvider? timeProvi
 
     public void Enqueue(IntegrationEvent @event)
     {
+        ArgumentNullException.ThrowIfNull(@event);
+
+        if (!IsTracked(@event.Id))
+        {
+            Add(@event);
+        }
+    }
+
+    public async Task EnqueueAsync(IntegrationEvent @event, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+
+        // Inside the handler's transaction, so a row committed by an earlier run of the same
+        // handler is seen. A row that has already been pruned is not: that replay publishes again.
+        if (IsTracked(@event.Id)
+            || await dbContext.Set<OutboxMessage>().AnyAsync(m => m.Id == @event.Id, cancellationToken))
+        {
+            return;
+        }
+
+        Add(@event);
+    }
+
+    private bool IsTracked(Guid id)
+        => dbContext.ChangeTracker.Entries<OutboxMessage>().Any(e => e.Entity.Id == id);
+
+    private void Add(IntegrationEvent @event)
+    {
         var transactionId = dbContext.Database.CurrentTransaction?.TransactionId;
 
         dbContext.Set<OutboxMessage>().Add(

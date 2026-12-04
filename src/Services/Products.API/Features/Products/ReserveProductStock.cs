@@ -55,11 +55,11 @@ public class ReserveProductStock
             {
                 var missing = string.Join(", ", missingProducts);
                 logger.LogWarning("Products not found: {ProductIds}", missing);
-                outbox.Enqueue(new StockReservationFailedEvent(
+                await outbox.EnqueueAsync(new StockReservationFailedEvent(
                     request.CorrelationId,
                     Guid.Empty,
                     $"Products not found: {missing}"
-                ));
+                ), cancellationToken);
                 await dbContext.SaveChangesAsync(cancellationToken);
                 return ResultModel<bool>.Create(false, true, $"Products not found: {missing}");
             }
@@ -73,11 +73,11 @@ public class ReserveProductStock
                 {
                     logger.LogWarning("Insufficient stock for product {ProductId}: required {Required}, available {Available}",
                         product.Id, requiredQty, product.AvailableStock);
-                    outbox.Enqueue(new StockReservationFailedEvent(
+                    await outbox.EnqueueAsync(new StockReservationFailedEvent(
                         request.CorrelationId,
                         Guid.Empty,
                         $"Insufficient stock for {product.Name}"
-                    ));
+                    ), cancellationToken);
                     await dbContext.SaveChangesAsync(cancellationToken);
                     return ResultModel<bool>.Create(false, true, $"Insufficient stock for {product.Name}");
                 }
@@ -91,7 +91,7 @@ public class ReserveProductStock
             }
 
             // The event commits with the stock change; the outbox relay publishes it afterwards.
-            outbox.Enqueue(new StockReservedEvent(request.CorrelationId, Guid.Empty));
+            await outbox.EnqueueAsync(new StockReservedEvent(request.CorrelationId, Guid.Empty), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<bool>.Create(true);

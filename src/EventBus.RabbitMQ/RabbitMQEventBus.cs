@@ -32,7 +32,8 @@ public sealed class RabbitMQEventBus(
     private IConnection? _rabbitMQConnection;
     private readonly EventBusSubscriptionInfo _eventBusSubscriptionInfo = subscriptionOptions.Value;
     private readonly ActivitySource _activitySource = rabbitMQTelemetry.ActivitySource;
-    private readonly ResiliencePipeline _pipeline = CreateResiliencePipeline(options.Value.RetryCount);
+    private readonly ResiliencePipeline _pipeline = CreateResiliencePipeline(options.Value.RetryCount, options.Value.PublishAttemptTimeout);
+    private readonly HashSet<string> _unroutableEvents = new(options.Value.UnroutableEvents, StringComparer.Ordinal);
     private readonly TextMapPropagator _propagator = rabbitMQTelemetry.Propagator;
 
     private readonly RabbitMQInfo _rabbitMQInfo = rabbitMQoptions.Value;
@@ -74,7 +75,7 @@ public sealed class RabbitMQEventBus(
         _disposed = true;
     }
 
-    public async Task PublishAsync<TEvent>(TEvent @event) where TEvent : class
+    public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default) where TEvent : class
     {
         var routingKey = EventRoutingKey.For(@event);
 
@@ -89,8 +90,9 @@ public sealed class RabbitMQEventBus(
         var activityName = $"{routingKey} publish";
 
         // ExecuteAsync, not Execute: the synchronous overload took the async lambda's Task as its
-        // result, so a failed publish was never retried.
-        await _pipeline.ExecuteAsync(async _ =>
+        // result, so a failed publish was never retried. ct is the caller's token combined with
+        // the per-attempt timeout.
+        await _pipeline.ExecuteAsync(async ct =>
         {
             using var activity = _activitySource.StartActivity(activityName, ActivityKind.Client);
 
@@ -122,7 +124,7 @@ public sealed class RabbitMQEventBus(
 
             SetActivityContext(activity, routingKey, "publish");
 
-            await _publishSemaphore.WaitAsync();
+            await _publishSemaphore.WaitAsync(ct);
             try
             {
                 if (_publishChannel is null || !_publishChannel.IsOpen)
@@ -131,10 +133,10 @@ public sealed class RabbitMQEventBus(
 
                     // Publisher confirms: BasicPublishAsync completes only once the broker has
                     // taken the message, and throws on a nack, so the outbox keeps the row for retry.
-                    _publishChannel = await _rabbitMQConnection.CreateChannelAsync(PublishChannelOptions);
+                    _publishChannel = await _rabbitMQConnection.CreateChannelAsync(PublishChannelOptions, ct);
 
                     // Declare exchange only when re-creating channel to ensure it exists
-                    await _publishChannel.ExchangeDeclareAsync(exchange: _exchangeName, type: ExchangeType.Direct);
+                    await _publishChannel.ExchangeDeclareAsync(exchange: _exchangeName, type: ExchangeType.Direct, cancellationToken: ct);
                 }
 
                 await _publishChannel.BasicPublishAsync(
@@ -142,14 +144,23 @@ public sealed class RabbitMQEventBus(
                     routingKey: routingKey,
                     mandatory: true,
                     basicProperties: properties,
-                    body: body);
+                    body: body,
+                    cancellationToken: ct);
             }
             catch (PublishException ex) when (ex.IsReturn)
             {
-                // Confirmed, but no queue is bound for this routing key (an event nobody subscribes
-                // to, such as OrderCancelledEvent). Before confirms the broker dropped it silently;
-                // retrying cannot route it, so count it as published and say so.
-                logger.LogWarning("Event {EventName} was not routed to any queue on exchange {Exchange}", routingKey, _exchangeName);
+                // Confirmed, but no queue is bound for this routing key. The channel is fine.
+                if (_unroutableEvents.Contains(routingKey))
+                {
+                    // Configured as having no subscriber (EventBus:UnroutableEvents): nothing to retry.
+                    logger.LogDebug("Event {EventName} has no subscriber on exchange {Exchange}", routingKey, _exchangeName);
+                    return;
+                }
+
+                // Usually the consumer has not bound its queue on this broker yet. Throw so the
+                // outbox keeps the row and retries it; dropping it would lose the event.
+                activity?.SetExceptionTags(ex);
+                throw new UnroutableEventException(routingKey, _exchangeName, ex);
             }
             catch (Exception ex)
             {
@@ -163,7 +174,7 @@ public sealed class RabbitMQEventBus(
             {
                 _publishSemaphore.Release();
             }
-        });
+        }, cancellationToken);
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -461,22 +472,28 @@ public sealed class RabbitMQEventBus(
         activity.SetTag("messaging.rabbitmq.routing_key", routingKey);
     }
 
-    private static ResiliencePipeline CreateResiliencePipeline(int retryCount)
+    private static ResiliencePipeline CreateResiliencePipeline(int retryCount, TimeSpan attemptTimeout)
     {
         var retryOptions = new RetryStrategyOptions
         {
-            ShouldHandle = new PredicateBuilder().Handle<Exception>().Handle<SocketException>(),
+            // An unroutable event is not a transport fault: an immediate retry cannot route it, and
+            // waiting here would hold up every other publish. The caller (the outbox) retries it.
+            ShouldHandle = new PredicateBuilder().Handle<Exception>(ex => ex is not UnroutableEventException).Handle<SocketException>(),
             MaxRetryAttempts = retryCount,
             DelayGenerator = (context) => ValueTask.FromResult(GenerateDelay(context.AttemptNumber))
         };
 
+        // Retry outside, timeout inside: the timeout bounds each attempt, so a broker that never
+        // confirms (a resource alarm, say) cannot hold the publish semaphore indefinitely.
         return new ResiliencePipelineBuilder()
             .AddRetry(retryOptions)
+            .AddTimeout(attemptTimeout)
             .Build();
 
         // Capped like the connection retry in StartAsync. Uncapped, the default 10 retries could hold
-        // one publish for over half an hour; capped, about three minutes, after which the outbox
-        // relay takes over the retrying.
+        // one publish for over half an hour. Capped, the worst case is 11 attempts x
+        // PublishAttemptTimeout plus about three minutes of delays; the outbox bounds it further
+        // with its own PublishTimeout.
         static TimeSpan? GenerateDelay(int attempt)
         {
             return TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt), 30));

@@ -12,7 +12,7 @@ using ShoppingCart.API.Data;
 namespace ShoppingCart.API.Data.Migrations
 {
     [DbContext(typeof(ShoppingCartDbContext))]
-    [Migration("20261204173902_AddOutbox")]
+    [Migration("20261204181457_AddOutbox")]
     partial class AddOutbox
     {
         /// <inheritdoc />
@@ -41,7 +41,6 @@ namespace ShoppingCart.API.Data.Migrations
                         .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("Content")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content");
 
@@ -78,9 +77,6 @@ namespace ShoppingCart.API.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_outbox_messages");
-
-                    b.HasIndex("TransactionId")
-                        .HasDatabaseName("ix_outbox_messages_transaction_id");
 
                     b.HasIndex("State", "CreatedAt")
                         .HasDatabaseName("ix_outbox_messages_state_created_at");

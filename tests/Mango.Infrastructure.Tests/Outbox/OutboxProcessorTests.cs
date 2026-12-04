@@ -19,8 +19,8 @@ public class OutboxProcessorTests
 
     public OutboxProcessorTests()
     {
-        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>()))
-            .Callback<object>(_published.Add)
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback<object, CancellationToken>((e, _) => _published.Add(e))
             .Returns(Task.CompletedTask);
     }
 
@@ -52,7 +52,7 @@ public class OutboxProcessorTests
     public async Task PublishPendingAsync_When_BrokerDoesNotConfirm_Then_LeavesMessagePendingWithBackoff()
     {
         // Arrange - a nacked publish surfaces from the event bus as an exception.
-        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>()))
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Broker did not confirm the publish"));
         await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
 
@@ -74,7 +74,7 @@ public class OutboxProcessorTests
     {
         // Arrange
         var @event = new OrderPlacedTestEvent(Guid.NewGuid(), "Ada");
-        _eventBus.SetupSequence(b => b.PublishAsync(It.IsAny<object>()))
+        _eventBus.SetupSequence(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Broker unreachable"))
             .Returns(Task.CompletedTask);
         await EnqueueAsync(@event);
@@ -88,7 +88,7 @@ public class OutboxProcessorTests
         // Assert
         dueBeforeDelay.ShouldBe(0);
         dueAfterDelay.ShouldBe(1);
-        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>()), Times.Exactly(2));
+        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
 
         var row = await SingleRowAsync();
         row.Id.ShouldBe(@event.Id);
@@ -101,7 +101,7 @@ public class OutboxProcessorTests
     public async Task PublishPendingAsync_When_MaxAttemptsReached_Then_MarksFailedAndStopsRetrying()
     {
         // Arrange
-        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>()))
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Broker unreachable"));
         await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
 
@@ -113,7 +113,7 @@ public class OutboxProcessorTests
         }
 
         // Assert
-        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>()), Times.Exactly(3));
+        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
 
         var row = await SingleRowAsync();
         row.State.ShouldBe(OutboxMessageState.Failed);
@@ -164,7 +164,7 @@ public class OutboxProcessorTests
         }
 
         // Assert
-        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>()), Times.Never);
+        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
         (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.InProgress);
     }
 
@@ -176,7 +176,7 @@ public class OutboxProcessorTests
         var failed = new OrderPlacedTestEvent(Guid.NewGuid(), "failed");
         await EnqueueAsync(expired);
         await EnqueueAsync(failed);
-        _eventBus.Setup(b => b.PublishAsync(It.Is<object>(e => ((OrderPlacedTestEvent)e).CustomerName == "failed")))
+        _eventBus.Setup(b => b.PublishAsync(It.Is<object>(e => ((OrderPlacedTestEvent)e).CustomerName == "failed"), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Broker unreachable"));
         for (var pass = 0; pass < _options.MaxAttempts; pass++)
         {
@@ -203,6 +203,86 @@ public class OutboxProcessorTests
         remaining.Keys.ShouldNotContain(expired.Id);
         remaining[failed.Id].ShouldBe(OutboxMessageState.Failed);
         remaining[recent.Id].ShouldBe(OutboxMessageState.Published);
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_ClaimsNeverReportAnOutcome_Then_MarksFailedAfterMaxAttempts()
+    {
+        // Arrange - a poison row: every relay that claims it crashes before recording an outcome.
+        await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "poison"));
+        for (var crash = 0; crash < _options.MaxAttempts; crash++)
+        {
+            await using var crashed = CreateContext();
+            var row = await crashed.OutboxMessages.SingleAsync();
+            row.Claim(_clock.Now.UtcDateTime, _options.ClaimDuration);
+            await crashed.SaveChangesAsync();
+            _clock.Advance(_options.ClaimDuration);
+        }
+
+        // Act
+        await RunPassAsync();
+
+        // Assert
+        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
+        var failed = await SingleRowAsync();
+        failed.State.ShouldBe(OutboxMessageState.Failed);
+        failed.Attempts.ShouldBe(_options.MaxAttempts);
+        failed.LastError.ShouldNotBeNull();
+        failed.LastError.ShouldContain("without an outcome");
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_BrokerNeverConfirms_Then_CancelsThePublishAndRetriesLater()
+    {
+        // Arrange - the bus waits for a confirm that never comes, until its token is cancelled.
+        _options.PublishTimeout = TimeSpan.FromMilliseconds(200);
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Returns<object, CancellationToken>((_, token) => Task.Delay(Timeout.Infinite, token));
+        await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+
+        // Act
+        await RunPassAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        var row = await SingleRowAsync();
+        row.State.ShouldBe(OutboxMessageState.Pending);
+        row.Attempts.ShouldBe(1);
+        row.LastError.ShouldNotBeNull();
+        row.LastError.ShouldContain("timed out");
+    }
+
+    [Fact]
+    public async Task PruneAsync_When_FailedRowOutlivesContentRetention_Then_ClearsPayloadAndKeepsMetadata()
+    {
+        // Arrange
+        _options.MaxAttempts = 1;
+        _options.FailedContentRetention = TimeSpan.FromDays(7);
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Broker unreachable"));
+        var old = new OrderPlacedTestEvent(Guid.NewGuid(), "old");
+        await EnqueueAsync(old);
+        await RunPassAsync();
+
+        _clock.Advance(TimeSpan.FromDays(7) + TimeSpan.FromMinutes(1));
+        var recent = new OrderPlacedTestEvent(Guid.NewGuid(), "recent");
+        await EnqueueAsync(recent);
+        await RunPassAsync();
+
+        // Act
+        await using (var context = CreateContext())
+        {
+            await CreateProcessor(context).PruneAsync(CancellationToken.None);
+        }
+
+        // Assert
+        await using var check = CreateContext();
+        var redacted = await check.OutboxMessages.SingleAsync(m => m.Id == old.Id);
+        redacted.State.ShouldBe(OutboxMessageState.Failed);
+        redacted.Content.ShouldBeNull();
+        redacted.EventType.ShouldContain(nameof(OrderPlacedTestEvent));
+        redacted.LastError.ShouldNotBeNull();
+        redacted.Attempts.ShouldBe(1);
+        (await check.OutboxMessages.SingleAsync(m => m.Id == recent.Id)).Content.ShouldNotBeNull();
     }
 
     [Fact]

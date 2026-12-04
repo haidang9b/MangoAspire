@@ -50,7 +50,7 @@ public class CancelOrderTests
         var updatedOrder = await _dbContext.OrderHeaders.FindAsync(orderId);
         updatedOrder!.Status.ShouldBe(Enums.OrderStatus.Cancelled);
 
-        _outboxMock.Verify(x => x.Enqueue(It.Is<OrderCancelledEvent>(e => e.OrderId == orderId && e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<OrderCancelledEvent>(e => e.OrderId == orderId && e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

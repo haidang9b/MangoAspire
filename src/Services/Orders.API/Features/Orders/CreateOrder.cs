@@ -69,7 +69,7 @@ public class CreateOrder
             }
 
             dbContext.OrderHeaders.Add(orderHeader);
-            outbox.Enqueue(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id));
+            await outbox.EnqueueAsync(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<Guid>.Create(orderHeader.Id);

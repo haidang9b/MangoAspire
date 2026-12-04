@@ -77,18 +77,61 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
     }
 
     [Fact]
-    public async Task PublishAsync_When_NoQueueBound_Then_LogsWarningWithoutThrowing()
+    public async Task PublishAsync_When_NoQueueBound_Then_ThrowsWithoutRetryingSoTheOutboxRetries()
     {
-        // Arrange - a basic.return: confirmed, but routed to no queue. Retrying cannot fix that.
+        // Arrange - a basic.return: the consumer has not bound its queue on this broker yet. This
+        // used to count as published, which silently dropped e.g. CartCheckedOutEvent.
         SetupPublish().ThrowsAsync(new PublishException(publishSequenceNumber: 1, isReturn: true));
         using var bus = CreateBus();
+
+        // Act & Assert
+        var ex = await Should.ThrowAsync<UnroutableEventException>(() => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid())));
+        ex.EventName.ShouldBe(nameof(StockReservedTestEvent));
+        VerifyPublishAttempts(Times.Once());
+        _channelOptions.Count.ShouldBe(1); // the channel survives a return
+    }
+
+    [Fact]
+    public async Task PublishAsync_When_NoQueueBoundForAnEventWithoutSubscribers_Then_CountsAsPublished()
+    {
+        // Arrange - listed in EventBus:UnroutableEvents, like OrderCancelledEvent in Orders.API.
+        SetupPublish().ThrowsAsync(new PublishException(publishSequenceNumber: 1, isReturn: true));
+        using var bus = CreateBus(unroutableEvents: [nameof(StockReservedTestEvent)]);
 
         // Act
         await bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()));
 
         // Assert
-        var warning = _logger.Entries.Where(e => e.Level == LogLevel.Warning).ShouldHaveSingleItem();
-        warning.Text.ShouldContain(nameof(StockReservedTestEvent));
+        VerifyPublishAttempts(Times.Once());
+    }
+
+    [Fact]
+    public async Task PublishAsync_When_ConfirmNeverArrives_Then_RetriesEachAttemptAfterTheTimeout()
+    {
+        // Arrange - e.g. a broker resource alarm. Without the per-attempt timeout this hung forever
+        // while holding the publish semaphore.
+        SetupPublish().Returns<string, string, bool, BasicProperties, ReadOnlyMemory<byte>, CancellationToken>(
+            (_, _, _, _, _, token) => new ValueTask(Task.Delay(Timeout.Infinite, token)));
+        using var bus = CreateBus(attemptTimeout: TimeSpan.FromMilliseconds(100));
+
+        // Act & Assert
+        await Should.ThrowAsync<Polly.Timeout.TimeoutRejectedException>(
+            () => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid())).WaitAsync(TimeSpan.FromSeconds(10)));
+        VerifyPublishAttempts(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task PublishAsync_When_CallerCancels_Then_StopsWaitingForTheBroker()
+    {
+        // Arrange - the outbox relay passes its stopping token and its own publish timeout.
+        SetupPublish().Returns<string, string, bool, BasicProperties, ReadOnlyMemory<byte>, CancellationToken>(
+            (_, _, _, _, _, token) => new ValueTask(Task.Delay(Timeout.Infinite, token)));
+        using var bus = CreateBus();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10)));
         VerifyPublishAttempts(Times.Once());
     }
 
@@ -102,10 +145,17 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<BasicProperties>(),
             It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()));
 
-    private RabbitMQEventBus CreateBus() => new(
+    private RabbitMQEventBus CreateBus(List<string>? unroutableEvents = null, TimeSpan? attemptTimeout = null) => new(
         _logger,
         _provider,
-        Options.Create(new EventBusOptions { SubscriptionClientName = "publish-tests", DomainName = "mango", RetryCount = 1 }),
+        Options.Create(new EventBusOptions
+        {
+            SubscriptionClientName = "publish-tests",
+            DomainName = "mango",
+            RetryCount = 1,
+            PublishAttemptTimeout = attemptTimeout ?? TimeSpan.FromSeconds(30),
+            UnroutableEvents = unroutableEvents ?? []
+        }),
         Options.Create(new EventBusSubscriptionInfo()),
         Options.Create(new RabbitMQInfo()),
         new RabbitMQTelemetry());

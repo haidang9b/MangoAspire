@@ -25,8 +25,9 @@ public class CheckoutSagaOrchestratorTests
             .Returns(Task.CompletedTask);
 
         _outboxMock
-            .Setup(o => o.Enqueue(It.IsAny<IntegrationEvent>()))
-            .Callback<IntegrationEvent>(command => _calls.Add($"enqueue {command.GetType().Name}"));
+            .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<IntegrationEvent, CancellationToken>((command, _) => _calls.Add($"enqueue {command.GetType().Name}"))
+            .Returns(Task.CompletedTask);
 
         _orchestrator = new CheckoutSagaOrchestrator(
             _outboxMock.Object,
@@ -74,8 +75,8 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
-        _outboxMock.Verify(o => o.Enqueue(It.Is<CancelOrderCommand>(c =>
-            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
         _calls.ShouldBe(["enqueue CancelOrderCommand", "save"]);
     }
 
@@ -90,10 +91,10 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
-        _outboxMock.Verify(o => o.Enqueue(It.Is<ReleaseProductStockCommand>(c =>
-            c.CorrelationId == saga.Id)), Times.Once);
-        _outboxMock.Verify(o => o.Enqueue(It.Is<CancelOrderCommand>(c =>
-            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id), It.IsAny<CancellationToken>()), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
         _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
     }
 

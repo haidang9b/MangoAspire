@@ -11,7 +11,8 @@ namespace Mango.Infrastructure.Outbox;
 /// The row's <see cref="Id"/> is the event's own <see cref="IntegrationEvent.Id"/>, so a relay
 /// retry republishes the same Id and consumers' processed-message de-duplication still applies.
 /// <para>
-/// <see cref="Content"/> is the full event payload. Never log it: some events carry card data.
+/// <see cref="Content"/> is the full event payload. Never log it: some events carry personal or
+/// card data. It is cleared on Failed rows after <see cref="OutboxOptions.FailedContentRetention"/>.
 /// </para>
 /// </remarks>
 public class OutboxMessage
@@ -29,11 +30,15 @@ public class OutboxMessage
     /// <summary>The CLR type as <c>Namespace.Type, Assembly</c>, without a version.</summary>
     public string EventType { get; private set; } = string.Empty;
 
-    public string Content { get; private set; } = string.Empty;
+    /// <summary>The JSON payload; <see langword="null"/> once redacted on an old Failed row.</summary>
+    public string? Content { get; private set; }
 
     public OutboxMessageState State { get; private set; }
 
-    /// <summary>How many times a relay has tried to publish the row.</summary>
+    /// <summary>
+    /// How many times a relay has claimed the row to publish it. Counted at the claim, so an
+    /// attempt that crashed the process still counts and a poison row eventually becomes Failed.
+    /// </summary>
     public int Attempts { get; private set; }
 
     public DateTime CreatedAt { get; private set; }
@@ -78,12 +83,13 @@ public class OutboxMessage
     {
         var type = Type.GetType(EventType, throwOnError: true)!;
 
-        return JsonSerializer.Deserialize(Content, type)
+        return JsonSerializer.Deserialize(Content ?? throw new InvalidOperationException($"Outbox message {Id} has no payload."), type)
             ?? throw new InvalidOperationException($"Outbox message {Id} has an empty payload.");
     }
 
     internal void Claim(DateTime utcNow, TimeSpan claimDuration)
     {
+        Attempts++;
         State = OutboxMessageState.InProgress;
         NextAttemptAt = utcNow + claimDuration;
         ConcurrencyStamp = Guid.NewGuid();
@@ -91,16 +97,15 @@ public class OutboxMessage
 
     internal void MarkPublished(DateTime utcNow)
     {
-        Attempts++;
         State = OutboxMessageState.Published;
         PublishedAt = utcNow;
         LastError = null;
         ConcurrencyStamp = Guid.NewGuid();
     }
 
+    /// <summary>Records a failed attempt: retry after the delay, or give up after <paramref name="maxAttempts"/>.</summary>
     internal void MarkAttemptFailed(DateTime utcNow, string error, int maxAttempts, Func<int, TimeSpan> retryDelay)
     {
-        Attempts++;
         LastError = error.Length > LastErrorMaxLength ? error[..LastErrorMaxLength] : error;
 
         if (Attempts >= maxAttempts)
@@ -113,6 +118,21 @@ public class OutboxMessage
             NextAttemptAt = utcNow + retryDelay(Attempts);
         }
 
+        ConcurrencyStamp = Guid.NewGuid();
+    }
+
+    /// <summary>Gives up on a row whose claims never reported an outcome, e.g. it crashed the process each time.</summary>
+    internal void MarkAbandoned()
+    {
+        State = OutboxMessageState.Failed;
+        LastError = $"Claimed {Attempts} times without an outcome: the relay probably crashed while publishing it.";
+        ConcurrencyStamp = Guid.NewGuid();
+    }
+
+    /// <summary>Drops the payload of an old Failed row; its metadata stays for inspection.</summary>
+    internal void RedactContent()
+    {
+        Content = null;
         ConcurrencyStamp = Guid.NewGuid();
     }
 }

@@ -12,8 +12,8 @@ public class OutboxRelayTests
         var databaseName = Guid.NewGuid().ToString();
         var published = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         var eventBus = new Mock<IEventBus>();
-        eventBus.Setup(b => b.PublishAsync(It.IsAny<object>()))
-            .Callback<object>(e => published.TrySetResult(e))
+        eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback<object, CancellationToken>((e, _) => published.TrySetResult(e))
             .Returns(Task.CompletedTask);
 
         var services = new ServiceCollection();

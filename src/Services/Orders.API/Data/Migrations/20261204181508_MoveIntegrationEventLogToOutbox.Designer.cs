@@ -12,7 +12,7 @@ using Orders.API.Data;
 namespace Orders.API.Data.Migrations
 {
     [DbContext(typeof(OrdersDbContext))]
-    [Migration("20261204173938_MoveIntegrationEventLogToOutbox")]
+    [Migration("20261204181508_MoveIntegrationEventLogToOutbox")]
     partial class MoveIntegrationEventLogToOutbox
     {
         /// <inheritdoc />
@@ -41,7 +41,6 @@ namespace Orders.API.Data.Migrations
                         .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("Content")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content");
 
@@ -78,9 +77,6 @@ namespace Orders.API.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_outbox_messages");
-
-                    b.HasIndex("TransactionId")
-                        .HasDatabaseName("ix_outbox_messages_transaction_id");
 
                     b.HasIndex("State", "CreatedAt")
                         .HasDatabaseName("ix_outbox_messages_state_created_at");

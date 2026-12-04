@@ -17,7 +17,7 @@ namespace Products.API.Data.Migrations
                 {
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     event_type = table.Column<string>(type: "character varying(512)", maxLength: 512, nullable: false),
-                    content = table.Column<string>(type: "text", nullable: false),
+                    content = table.Column<string>(type: "text", nullable: true),
                     state = table.Column<int>(type: "integer", nullable: false),
                     attempts = table.Column<int>(type: "integer", nullable: false),
                     created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
@@ -36,11 +36,6 @@ namespace Products.API.Data.Migrations
                 name: "ix_outbox_messages_state_created_at",
                 table: "outbox_messages",
                 columns: new[] { "state", "created_at" });
-
-            migrationBuilder.CreateIndex(
-                name: "ix_outbox_messages_transaction_id",
-                table: "outbox_messages",
-                column: "transaction_id");
         }
 
         /// <inheritdoc />
