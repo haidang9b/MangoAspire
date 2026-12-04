@@ -1,7 +1,7 @@
 ---
 id: LOW-STOCK-001
 kind: feature
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-04T00:00:00Z
 updatedUtc: 2026-12-04T00:00:00Z
@@ -72,7 +72,7 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: the repo's rule is "no new warnings", not zero; the solution build has the same 108 distinct warning lines as the baseline
   - [x] E2E tests written: `tests/e2e/tests/low-stock.spec.ts` (17 tests, typecheck passes)
-  - [ ] Run the e2e suite against this branch's stack and tick AC-16 to AC-21 and Accessibility with its results (not run yet, see Session Log)
+  - [x] Run the e2e suite against this branch's stack and tick AC-16 to AC-21 and Accessibility with its results: 30 passed
   - [x] Final whole-branch review: "with fixes", no Critical. Fixed the lazy-route error boundary and the threshold-line contrast in `849053b`; nine minors deferred (listed in the hand-off).
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation
@@ -82,7 +82,7 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
 ## Links
 - Branch: `worktree-feat-low-stock-view` (worktree `.claude/worktrees/feat-low-stock-view`)
 - Commits: `88da3d0` (spec), `e435d64`, `ec15bad`, `ce182d5`, `9bbe609` (backend), `62d0aa1`, `e99d8a7`, `399a632` (SPA), `f2db731` (format)
-- PRs:
+- PRs: branch pushed as `origin/feat/low-stock-view`; PR to be opened from https://github.com/haidang9b/MangoAspire/pull/new/feat/low-stock-view
 - Files: see the Files blocks in `specs/low-stock-view/plan.md`
 - Docs: `docs/infrastructure/database-schema.md` (Store settings)
 - Memory: `.agent/memory/domains/frontend-spa.md` (Lazy admin routes)
@@ -146,3 +146,14 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   --list` pass. Not run: the stack on the fixed ports (5173, 7000, 5435, 15672, 8083) belonged to
   another worktree's AppHost (`feat-coupon-admin`), so this branch's AppHost could not start
   beside it.
+- Pushed to `origin/feat/low-stock-view`. `gh` is not installed, so the PR is opened by hand
+  (body prepared from the repo template).
+- Ran the e2e suite against this branch's AppHost (containers `*-1cecd215`, shared
+  `mango-postgres-data`): `pnpm --dir tests/e2e test` -> 30 passed (40.4 s), including all 17
+  new tests.
+  - Failure check: deleting the "Low stock" label made the label test fail; restoring it made it
+    pass.
+  - The threshold was restored to 10.
+  - Ticked AC-16 to AC-21 and Accessibility. Label contrast: 8.69:1 dark, 6.57:1 light.
+  - Stopped the AppHost and its containers afterwards. Identity.API rotated its dev signing key
+    during the run; the committed key file was restored and the generated one removed.

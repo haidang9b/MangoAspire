@@ -62,19 +62,25 @@ sub-item, with each test or command in backticks:
 
 ## SPA
 
-- [ ] AC-16: Given an admin, when they open `/admin/inventory`, then they see one bar per product,
+- [x] AC-16: Given an admin, when they open `/admin/inventory`, then they see one bar per product,
   a "Reorder at N" threshold line and a summary sentence with the count below the threshold.
-- [ ] AC-17: Given a product below the threshold, when the chart renders, then its row shows a
+  - Evidence: `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-04 -> 30 passed. Playwright `the inventory page as an admin › shows one bar per product, the threshold line and the low-stock count, with no console errors` (34 rows match the API's names and values; summary "1 of 34 products is below the reorder threshold of 26.").
+- [x] AC-17: Given a product below the threshold, when the chart renders, then its row shows a
   warning icon and the text "Low stock", and the row's accessible text includes "Low stock".
-- [ ] AC-18: Given an admin on `/admin/settings`, when they change the reorder threshold and save,
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `the inventory page as an admin › marks every low product with a warning icon and the text "Low stock", and only those`. With the label deleted from `StockBarChart.tsx` that test failed (`expect(locator).toHaveText` on the status column), and it passed again once restored.
+- [x] AC-18: Given an admin on `/admin/settings`, when they change the reorder threshold and save,
   then "Saved" is shown and `/admin/inventory` reflects the new threshold on its next load.
-- [ ] AC-19: Given an invalid value, when an admin saves it on `/admin/settings`, then a message
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `the settings page as an admin › saving a new threshold shows "Saved", and Inventory shows it straight away` (navbar link straight after saving, inside the old 60 s cache window).
+- [x] AC-19: Given an invalid value, when an admin saves it on `/admin/settings`, then a message
   for that setting's key-specific rule or its type is shown inline in the selected language, and
   nothing is saved.
-- [ ] AC-20: Given a non-admin user, when they visit `/admin/inventory` or `/admin/settings`, then
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `the settings page as an admin › an invalid threshold shows the rule inline and saves nothing` and `the rule is shown in Vietnamese when Vietnamese is selected` ("Phải là số nguyên từ 0 trở lên."); `a save that fails without a 400 shows the generic error, not the rule`.
+- [x] AC-20: Given a non-admin user, when they visit `/admin/inventory` or `/admin/settings`, then
   `AdminRoute` keeps them out and the navbar shows neither link.
-- [ ] AC-21: Given the Vietnamese language is selected, when either new page renders, then its
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `the new admin pages as a customer › /admin/inventory is not linked, and opening it sends the customer home` and the same for `/admin/settings`.
+- [x] AC-21: Given the Vietnamese language is selected, when either new page renders, then its
   labels come from `locales/vi`.
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `the inventory page as an admin › shows Vietnamese labels after switching the language` ("Kho hàng", "Sắp hết hàng") and `the settings page as an admin › the rule is shown in Vietnamese when Vietnamese is selected` ("Ngưỡng đặt hàng lại", "Lưu").
 - [x] AC-22: Given the change, when `pnpm --dir src/UI/mango-ui lint` and `build` run, then both
   pass and the build reports no chunk over 500 kB.
   - Evidence: `pnpm --dir src/UI/mango-ui lint` -> exit 0. `pnpm --dir src/UI/mango-ui build` -> exit 0, largest chunk `index-*.js` 295.19 kB (after the review fixes), no chunk-size warning.
@@ -90,8 +96,9 @@ sub-item, with each test or command in backticks:
 - [x] Security: the `settings` table is not in the Debezium table include list; `PUT /api/settings`
   is no less protected than the existing `PUT /api/products`.
   - Evidence: `grep -n "table.include.list" src/Mango.AppHost/init-configs/products/application.properties` -> `public.products,public.catalog_types,public.debezium_signal` (no `settings`). `PUT /api/settings` is mapped in `SettingEndpoints` exactly like `PUT /api/products`: no auth in either.
-- [ ] Accessibility: the low-stock state is conveyed by icon, text and position, not colour alone;
+- [x] Accessibility: the low-stock state is conveyed by icon, text and position, not colour alone;
   both themes keep the label text at WCAG AA contrast.
+  - Evidence: `pnpm --dir tests/e2e test` -> 30 passed. Playwright `marks every low product with a warning icon and the text "Low stock", and only those` checks the visible text, the `aria-hidden` icon and the `aria-hidden` bar track. Contrast from `src/UI/mango-ui/src/index.css` (`--text-main` on `--card-bg`): 8.69:1 dark, 6.57:1 light, above the 4.5:1 AA minimum. The threshold line is at least 4.04:1 on bar, track and card in both themes (commit `849053b`).
 
 ## Out of scope (reminder)
 - Per-product thresholds, settings creation or deletion in the UI, alerts or reorder workflows,
