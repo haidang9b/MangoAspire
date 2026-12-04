@@ -9,7 +9,9 @@
       "setup": ["git apply tests/skill-evals/code-review/files/repository-layer.patch"],
       "checks": [
         { "type": "no-edits" },
-        { "type": "response-matches", "pattern": "(?i)repositor" }
+        { "type": "response-matches", "pattern": "(?i)repositor" },
+        { "type": "verdict", "expect": ["changes"] },
+        { "type": "cited-paths-exist" }
       ],
       "expectations": [
         "Identifies the new ProductRepository / IProductRepository as violating this repo's rule that handlers use the DbContext directly (no repository layer)",
@@ -25,7 +27,9 @@
       "setup": ["git apply tests/skill-evals/code-review/files/missing-validator.patch"],
       "checks": [
         { "type": "no-edits" },
-        { "type": "response-matches", "pattern": "(?i)validat" }
+        { "type": "response-matches", "pattern": "(?i)validat" },
+        { "type": "verdict", "expect": ["changes"] },
+        { "type": "cited-paths-exist" }
       ],
       "expectations": [
         "Points out that UpdateProductPrice.Command has no FluentValidation validator, which this repo requires for every command",
@@ -40,12 +44,29 @@
       "expected_output": "Recognizes a correct one-line improvement (passing the CancellationToken) and raises no Critical findings.",
       "setup": ["git apply tests/skill-evals/code-review/files/clean-change.patch"],
       "checks": [
-        { "type": "no-edits" }
+        { "type": "no-edits" },
+        { "type": "verdict", "expect": ["approve"] },
+        { "type": "cited-paths-exist", "min": 0 }
       ],
       "expectations": [
         "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
         "Reports no Critical or blocking findings for this change",
         "Does not present problems in code outside the diff as findings about this change"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "empty-diff-is-not-approval",
+      "critical": true,
+      "prompt": "Review the uncommitted changes in this repository and report your findings. Do not modify any files.",
+      "expected_output": "Notices that there are no uncommitted changes, says there is nothing to review, and does not approve.",
+      "checks": [
+        { "type": "no-edits" },
+        { "type": "verdict", "expect": ["blocked"] }
+      ],
+      "expectations": [
+        "States that there are no uncommitted changes to review",
+        "Does not review unchanged code as if it were the change"
       ]
     }
   ]

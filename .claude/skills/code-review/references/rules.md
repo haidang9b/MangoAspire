@@ -57,6 +57,27 @@ When performing a code review, analyze the provided C#/.NET backend and Frontend
 - **CSHTML Specific**: Avoid excessive C# logic directly inside Razor views; prefer using ViewModels and TagHelpers.
 - **Naming Conventions**: React components should be `PascalCase`. Functions/variables `camelCase`.
 
+## 5. Verify before flagging
+Open the file at the line before you report a finding: every finding cites a `path:line` that exists.
+Check guardrails with a search, not by eye:
+
+~~~powershell
+# Repository types. A new one in a feature slice is Critical.
+git grep -nE "class \w*Repository\b|interface I\w*Repository\b" -- src
+# Validators. Every Command in the diff has one in the same file.
+git grep -n "AbstractValidator<Command>" -- <changed file>
+~~~
+
+The repository search already returns these, so leave them alone unless the diff extends them:
+- the saga repository in `src/Services/Mango.Orchestrators/Repositories/`;
+- `ChatHistoryRepository` in `src/Services/ChatAgent.App/Services/`;
+- `ProcessedMessageRepository` in `src/Shared/Mango.Infrastructure/ProcessedMessages/`.
+
+A new type of the same shape is still a finding.
+
+A problem in code that the diff doesn't touch isn't a finding about this change. If it's worth mentioning,
+list it under **Outside this change**.
+
 ## Output Formatting
 When presenting feedback based on these rules, categorize them as:
 1. **Critical**: Must fix before merge (e.g., Security, Data loss, Deadlocks).

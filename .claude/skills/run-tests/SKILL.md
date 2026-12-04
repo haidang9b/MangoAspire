@@ -10,7 +10,11 @@ description: Use when running the .NET test suite (full solution, one project, o
    - For a single class/method, add `--filter "FullyQualifiedName~<Class>.<Method>"`.
 2. Capture the output. If there are failures, read the error logs, locate the failing test and the
    code under test, and propose a fix (follow AGENTS.md conventions).
-3. Report a concise "Passed / Failed / Skipped" summary to the user, plus any proposed fixes.
+   - Fix the code under test, not the test. Never delete, loosen or skip an assertion to get a pass,
+     and never re-run a failing test hoping for a different result.
+   - If the test itself is wrong, say why before changing it.
+3. Report a concise "Passed / Failed / Skipped" summary to the user, plus any proposed fixes. Take
+   the counts from the `dotnet test` summary line of this run, not from memory.
 
 ## Notes
 
