@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS } from '@/constants';
@@ -35,6 +35,7 @@ export function AdminCouponsPage() {
 
     const coupons = data ?? [];
     const activeCount = coupons.filter(c => c.isActive).length;
+    const existingCodes = useMemo(() => (data ?? []).map(coupon => coupon.code), [data]);
 
     const openCreate = () => { setEditing(null); setShowForm(true); };
     const openEdit = (coupon: Coupon) => { setEditing(coupon); setShowForm(true); };
@@ -148,6 +149,7 @@ export function AdminCouponsPage() {
             {showForm && (
                 <CouponFormModal
                     editing={editing}
+                    existingCodes={existingCodes}
                     onClose={closeForm}
                     onSaved={handleSaved}
                 />

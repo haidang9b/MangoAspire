@@ -27,24 +27,24 @@ sub-item, with each test or command in backticks.
 - [x] AC-6: Given an inactive coupon, when anyone looks it up by code (`GET /api/coupons/{code}`),
   then the payload is null, so ShoppingCart refuses to apply it and refuses checkout for a cart
   holding it.
-  - Evidence (e2e): "the cart refuses to apply it, and checkout refuses a cart that already holds it" in `tests/e2e/tests/coupons.spec.ts`, part of `10 passed (19.3s)`.
+  - Evidence (e2e): "the cart refuses to apply it, and checkout refuses a cart that already holds it" in `tests/e2e/tests/coupons.spec.ts`, part of `pnpm --dir tests/e2e test` -> `22 passed (32.0s)`.
   - Evidence: xUnit `HandleAsync_When_CouponIsInactive_Then_ReturnsNullData`; ShoppingCart xUnit `HandleAsync_When_CouponUnknownOrInactive_Then_ThrowsAndLeavesCartUnchanged` and `HandleAsync_When_CouponNoLongerExists_Then_ThrowsDataVerificationException` (`dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 16).
 - [x] AC-7: Given a caller that is anonymous, lacks the admin role, or lacks the `mango` scope, when
   it lists, creates or updates coupons, then it is refused. The admin role is matched in any letter
   case and under both claim types. `GET /api/coupons/{code}` stays open.
   - Evidence: xUnit (shared policy, tested in `Mango.Orchestrators.Tests`) `AddAdminPolicy_When_Anonymous_Then_Denies`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`, `MapCouponEndpoints_When_LookupByCode_Then_StaysAnonymous`.
-  - Evidence (real tokens through the gateway): `pnpm --dir tests/e2e test tests/coupons.spec.ts` -> `10 passed (19.3s)`, including "reject an anonymous caller with 401", "forbid a customer with 403" and "leave the lookup by code open to anonymous callers".
+  - Evidence (real tokens through the gateway): `pnpm --dir tests/e2e test` -> `22 passed (32.0s)`, including "reject an anonymous caller with 401", "forbid a customer with 403" and "leave the lookup by code open to anonymous callers".
 - [x] AC-8: Given an admin in the SPA, when they open `/admin/coupons` (linked from the navbar), then
   they can list, create, edit, deactivate and reactivate coupons; a non-admin is sent home by
   `AdminRoute`.
-  - Evidence: `pnpm --dir tests/e2e test tests/coupons.spec.ts` -> `10 passed (19.3s)`: "creates, edits, deactivates and reactivates a coupon, with no console errors", "shows why a create was refused: a malformed code before sending, a duplicate after", "is not linked, and opening it sends the customer home".
+  - Evidence: `pnpm --dir tests/e2e test` -> `22 passed (32.0s)`: "creates, edits, deactivates and reactivates a coupon, with no console errors", "catches a malformed code, extra decimals and a duplicate code without sending anything", "says a code is taken in Vietnamese when the page is in Vietnamese", "is not linked, and opening it sends the customer home".
 - [x] AC-9: Given an existing coupon, when an admin sets its status (`PUT /api/coupons/{id}/status`),
   then only its active flag changes; an unknown id is refused with "Coupon not found".
   - Evidence: xUnit `HandleAsync_When_Deactivated_Then_IsInactiveAndDiscountUnchanged`, `HandleAsync_When_Reactivated_Then_IsActive`, `HandleAsync_When_CouponNotFound_Then_ThrowsDataVerificationException` (in `SetCouponStatusTests.cs`).
 
 - [x] AC-10: Given a discount amount with more than 2 decimal places, when an admin creates a coupon
   or updates its discount, then it is refused, so a fraction of a cent never reaches an order total.
-  - Evidence: xUnit `Validate_When_DiscountHasMoreThanTwoDecimals_Then_IsInvalid` (CreateCoupon and UpdateCoupon), `Validate_When_DiscountHasAtMostTwoDecimals_Then_IsValid`.
+  - Evidence: xUnit `Validate_When_DiscountHasMoreThanTwoDecimals_Then_IsInvalid` (CreateCoupon and UpdateCoupon), `Validate_When_DiscountHasAtMostTwoDecimals_Then_IsValid`; e2e API refusal of `2.555` and the form's refusal before sending, in `pnpm --dir tests/e2e test` -> `22 passed (32.0s)`.
 
 ## Non-functional
 - [x] Security: no new unauthenticated surface; every write endpoint requires the `Admin` policy

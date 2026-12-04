@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Modal, TextBox } from '@/components';
@@ -14,17 +14,28 @@ interface CouponFormData {
 export interface CouponFormModalProps {
     /** The coupon being edited, or null to create one. */
     editing: Coupon | null;
+    /** Codes already in use, so a duplicate is refused in the page's language before sending. */
+    existingCodes: readonly string[];
     onClose: () => void;
     onSaved: () => void;
 }
 
-/** Mirrors CreateCoupon's validator so most mistakes are caught before the round trip. */
+/**
+ * Mirrors CreateCoupon's and UpdateCoupon's validators, so every mistake an admin can make is
+ * caught here, translated, before the round trip. The API's own messages are English only; they
+ * remain the fallback for a race, such as another admin creating the same code meanwhile.
+ */
 const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-export function CouponFormModal({ editing, onClose, onSaved }: CouponFormModalProps) {
+/** Whole cents only. Compared with a tolerance because 2.55 * 100 is 254.99999999999997 in floating point. */
+const hasAtMostTwoDecimals = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-9;
+
+export function CouponFormModal({ editing, existingCodes, onClose, onSaved }: CouponFormModalProps) {
     const { coupons: couponsService } = useApi();
     const { t } = useTranslation();
     const [error, setError] = useState<string | null>(null);
+    // Upper-cased like the codes the API stores, so "summer10" matches "SUMMER10".
+    const takenCodes = useMemo(() => new Set(existingCodes.map(code => code.toUpperCase())), [existingCodes]);
     const {
         register,
         handleSubmit,
@@ -90,6 +101,7 @@ export function CouponFormModal({ editing, onClose, onSaved }: CouponFormModalPr
                             required: t('admin.coupons.codeRequired'),
                             maxLength: { value: 50, message: t('admin.coupons.codeTooLong') },
                             pattern: { value: CODE_PATTERN, message: t('admin.coupons.codeInvalid') },
+                            validate: (value: string) => !takenCodes.has(value) || t('admin.coupons.codeExists'),
                         })}
                     />
                 )}
@@ -105,7 +117,7 @@ export function CouponFormModal({ editing, onClose, onSaved }: CouponFormModalPr
                     {...register('discountAmount', {
                         valueAsNumber: true,
                         validate: (value: number) =>
-                            (Number.isFinite(value) && value > 0) || t('admin.coupons.discountInvalid'),
+                            (Number.isFinite(value) && value > 0 && hasAtMostTwoDecimals(value)) || t('admin.coupons.discountInvalid'),
                     })}
                 />
 

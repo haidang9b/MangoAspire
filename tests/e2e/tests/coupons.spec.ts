@@ -80,6 +80,10 @@ test.describe('an admin manages a coupon through the API', () => {
             const zero = await admin.put(`/api/coupons/${id}`, { data: { discountAmount: 0 } });
             expect(zero.status()).toBe(400);
 
+            // A fraction of a cent would reach the order total at checkout.
+            const fractional = await admin.put(`/api/coupons/${id}`, { data: { discountAmount: 2.555 } });
+            expect(fractional.status()).toBe(400);
+
             const updated = await admin.put(`/api/coupons/${id}`, { data: { discountAmount: 4 } });
             expect(updated.status(), await updated.text()).toBe(200);
             expect(await lookUpCoupon(anonymous, code)).toMatchObject({ discountAmount: 4, isActive: true });
@@ -206,25 +210,63 @@ test.describe('the coupons page as an admin', () => {
         expect(errors).toEqual([]);
     });
 
-    test('shows why a create was refused: a malformed code before sending, a duplicate after', async ({ page, gateway }) => {
+    test('catches a malformed code, extra decimals and a duplicate code without sending anything', async ({ page, gateway }) => {
         const admin = await gateway('admin');
         const code = uniqueCouponCode('DUP');
         const id = await createCoupon(admin, code, 1);
+
+        // Every mistake below is caught in the form, in the page's language, so none may reach
+        // the API (whose messages are English only).
+        const creates: string[] = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/coupons') creates.push(request.url());
+        });
 
         try {
             await page.goto('/admin/coupons');
             await page.getByRole('button', { name: '+ Create Coupon' }).click();
             const modal = page.locator('.modal');
+            const submit = modal.getByRole('button', { name: 'Create Coupon' });
 
             await modal.locator('#cm-code').fill('BAD CODE');
             await modal.locator('#cm-discount').fill('1');
-            await modal.getByRole('button', { name: 'Create Coupon' }).click();
+            await submit.click();
             await expect(modal).toContainText('Use only letters, digits, - and _.');
 
+            await modal.locator('#cm-code').fill(uniqueCouponCode('DEC'));
+            await modal.locator('#cm-discount').fill('2.555');
+            await submit.click();
+            await expect(modal).toContainText('at most 2 decimal places');
+
+            // Typed in another case: still the same code.
             await modal.locator('#cm-code').fill(code.toLowerCase());
-            await modal.getByRole('button', { name: 'Create Coupon' }).click();
-            await expect(modal.locator('.form-error')).toContainText('already exists');
+            await modal.locator('#cm-discount').fill('1');
+            await submit.click();
+            await expect(modal).toContainText('A coupon with this code already exists.');
+
             await expect(modal).toBeVisible();
+            expect(creates).toEqual([]);
+        } finally {
+            await setCouponStatus(admin, id, false);
+        }
+    });
+
+    test('says a code is taken in Vietnamese when the page is in Vietnamese', async ({ page, gateway }) => {
+        const admin = await gateway('admin');
+        const code = uniqueCouponCode('VI');
+        const id = await createCoupon(admin, code, 1);
+
+        try {
+            await page.goto('/admin/coupons');
+            await page.locator('select').filter({ has: page.locator('option[value="vi"]') }).selectOption('vi');
+            await page.getByRole('button', { name: '+ Tạo mã giảm giá' }).click();
+            const modal = page.locator('.modal');
+
+            await modal.locator('#cm-code').fill(code.toLowerCase());
+            await modal.locator('#cm-discount').fill('1');
+            await modal.getByRole('button', { name: 'Tạo mã giảm giá' }).click();
+
+            await expect(modal).toContainText('Đã có mã giảm giá dùng mã này.');
         } finally {
             await setCouponStatus(admin, id, false);
         }

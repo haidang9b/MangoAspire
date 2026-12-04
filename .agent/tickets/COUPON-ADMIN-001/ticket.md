@@ -119,6 +119,12 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
   so any browser test that asserts a clean console fails if it passes through the home page.
 - Removing a cart's last item deletes the cart header, and its coupon with it; `ApplyCoupon` needs a
   header, so the e2e cart test adds an item before applying.
+- Every checkout of the repo shares fixed Docker volume names (`mango-postgres-data`, ...) and fixed
+  host ports. Two worktrees can't run the AppHost at once: the second one's containers stay
+  "Created" ("port is already allocated") and its services wait forever. And persistent containers
+  outlive their AppHost, so a stopped stack can still block another.
+- `pnpm --dir tests/e2e test -g ...` fails: pnpm takes `-g` itself. Use
+  `pnpm --dir tests/e2e exec playwright test --grep ...`.
 
 ## Open Questions
 
@@ -140,3 +146,13 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
   adjacent additions; kept both. Added `tests/e2e/tests/coupons.spec.ts` (8 tests) and split the
   cart helpers in `tests/e2e/support/api.ts`. Ran the stack from this worktree: e2e 21 passed,
   .NET 311 passed. Only the memory promotion (Step 4) remains.
+- Second review (code-review skill) on the PR diff; user asked to fix all: whole-cent discounts
+  (AC-10), 400 on a duplicate-code race, one `NormalizeCode`, Swagger label, admin policy moved to
+  `Mango.Infrastructure`, and the form now catches duplicates and extra decimals itself so the
+  English-only API messages don't reach a Vietnamese page. E2E red first (duplicate answered by the
+  API in English), then green: 22 passed. A Vietnamese e2e test was checked by removing its string.
+- The stack wouldn't start: idle persistent containers from the `feat-low-stock-view` worktree held
+  the same fixed host ports (Postgres 5435, RabbitMQ 21660/15672). Stopped them for the run; they
+  could not be started again afterwards because the per-run Docker network they were attached to no
+  longer exists. Their data is in the named volumes; that worktree's next AppHost run should
+  reattach or recreate them.
