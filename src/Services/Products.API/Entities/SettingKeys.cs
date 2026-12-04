@@ -1,4 +1,4 @@
-namespace Products.API.Entities;
+﻿namespace Products.API.Entities;
 
 /// <summary>
 /// Keys of the settings this service seeds and reads.

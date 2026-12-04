@@ -1,4 +1,4 @@
-namespace Products.API.Tests.Features.Settings;
+﻿namespace Products.API.Tests.Features.Settings;
 
 public class GetSettingsTests
 {

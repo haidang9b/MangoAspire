@@ -1,4 +1,4 @@
-namespace Products.API.Entities;
+﻿namespace Products.API.Entities;
 
 /// <summary>
 /// A store-wide setting: a typed key/value pair edited on the admin settings page.

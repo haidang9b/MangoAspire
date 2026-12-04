@@ -1,4 +1,4 @@
-namespace Products.API.Tests.Data.EntityTypeConfigurations;
+﻿namespace Products.API.Tests.Data.EntityTypeConfigurations;
 
 public class SettingConfigurationTests
 {

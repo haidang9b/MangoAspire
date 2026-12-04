@@ -1,4 +1,4 @@
-using Mango.Core.Domain;
+﻿using Mango.Core.Domain;
 using Mango.Core.Exceptions;
 
 namespace Products.API.Tests.Features.Settings;

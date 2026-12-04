@@ -1,4 +1,4 @@
-namespace Products.API.Tests.Features.Products;
+﻿namespace Products.API.Tests.Features.Products;
 
 public class GetStockLevelsTests
 {

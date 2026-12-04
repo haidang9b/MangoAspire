@@ -1,4 +1,4 @@
-using Products.API.Features.Settings;
+﻿using Products.API.Features.Settings;
 
 namespace Products.API.Routes;
 
