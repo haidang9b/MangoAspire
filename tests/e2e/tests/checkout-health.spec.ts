@@ -1,9 +1,8 @@
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect } from '../support/fixtures';
 import { storageStatePath } from '../support/env';
 import {
     checkOutThroughCart,
     findProductInStock,
-    gateway,
     getCheckoutHealth,
     publishCartCheckedOut,
     type CheckoutHealth,
@@ -13,17 +12,17 @@ import {
 // CHECKOUT-HEALTH-001: specs/checkout-health-dashboard/acceptance-criteria.md
 
 test.describe('GET /api/checkout-health through the gateway', () => {
-    test('rejects an anonymous caller with 401', async () => {
+    test('rejects an anonymous caller with 401', async ({ gateway }) => {
         const anonymous = await gateway();
         expect((await anonymous.get('/api/checkout-health')).status()).toBe(401);
     });
 
-    test('forbids a customer with 403', async () => {
+    test('forbids a customer with 403', async ({ gateway }) => {
         const customer = await gateway('customer');
         expect((await customer.get('/api/checkout-health')).status()).toBe(403);
     });
 
-    test('returns the counts to an admin', async () => {
+    test('returns the counts to an admin', async ({ gateway }) => {
         const admin = await gateway('admin');
         const response = await admin.get('/api/checkout-health');
         expect(response.status()).toBe(200);
@@ -37,15 +36,9 @@ test.describe('GET /api/checkout-health through the gateway', () => {
 });
 
 test.describe('the saga records how far each checkout got', () => {
-    let admin: APIRequestContext;
-    let customer: APIRequestContext;
-
-    test.beforeAll(async () => {
-        admin = await gateway('admin');
-        customer = await gateway('customer');
-    });
-
-    test('a checkout through the cart completes and counts as payment succeeded', async () => {
+    test('a checkout through the cart completes and counts as payment succeeded', async ({ gateway }) => {
+        const admin = await gateway('admin');
+        const customer = await gateway('customer');
         const before = await getCheckoutHealth(admin);
         const product = await findProductInStock(customer);
 
@@ -60,7 +53,9 @@ test.describe('the saga records how far each checkout got', () => {
         expect(after.stockReserved).toBe(before.stockReserved + 1);
     });
 
-    test('a checkout for more than the stock stops at stock reservation', async () => {
+    test('a checkout for more than the stock stops at stock reservation', async ({ gateway }) => {
+        const admin = await gateway('admin');
+        const customer = await gateway('customer');
         const before = await getCheckoutHealth(admin);
         const product = await findProductInStock(customer);
 
@@ -80,7 +75,7 @@ test.describe('the saga records how far each checkout got', () => {
 test.describe('the dashboard as an admin', () => {
     test.use({ storageState: storageStatePath('admin') });
 
-    test('shows the same counts as the API, with a tooltip per bar and no console errors', async ({ page }) => {
+    test('shows the same counts as the API, with a tooltip per bar and no console errors', async ({ page, gateway }) => {
         const errors: string[] = [];
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
         page.on('pageerror', error => errors.push(error.message));

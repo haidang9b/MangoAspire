@@ -13,7 +13,9 @@
     "language": "Language",
     "all": "All",
     "page": "Page",
-    "of": "of"
+    "of": "of",
+    "retry": "Retry",
+    "pageLoadError": "This page couldn't be loaded. Reload to try again."
   },
   "nav": {
     "home": "Home",

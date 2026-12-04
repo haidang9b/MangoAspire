@@ -1,4 +1,4 @@
-import { test, expect, request } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { env, storageStatePath } from '../support/env';
 
 // Regressions found while building CHECKOUT-HEALTH-001.
@@ -9,6 +9,17 @@ test.describe('lazy-loaded admin pages', () => {
     test('the products admin page still loads on demand', async ({ page }) => {
         await page.goto('/admin/products');
         await expect(page.locator('.admin-page__title')).toBeVisible();
+    });
+
+    // A lazy chunk can fail to download (a deploy replaced it, the network dropped). Without an
+    // error boundary React unmounts the whole app and the admin sees a blank page.
+    test('a failed chunk download shows a retry button and keeps the app around it', async ({ page }) => {
+        await page.route(/AdminCheckoutHealthPage/, route => route.abort());
+
+        await page.goto('/admin/checkout-health');
+
+        await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+        await expect(page.getByRole('button', { name: /logout/i })).toBeVisible();
     });
 });
 
@@ -25,9 +36,8 @@ test.describe('global utility classes', () => {
 });
 
 test.describe('Refit clients resolve (generated, not reflection)', () => {
-    test('the Mango.Web home page renders', async () => {
-        const web = await request.newContext({ baseURL: env.webUrl, ignoreHTTPSErrors: true });
-        const response = await web.get('/');
+    test('the Mango.Web home page renders', async ({ request }) => {
+        const response = await request.get(`${env.webUrl}/`);
         expect(response.status(), 'Mango.Web resolves IProductsApi to render the home page').toBe(200);
     });
 });

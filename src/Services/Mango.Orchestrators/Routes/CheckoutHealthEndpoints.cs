@@ -15,9 +15,10 @@ public static class CheckoutHealthEndpoints
                 .WithTags("Checkout Health")
                 .RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy);
 
-            group.MapGet("/", async ([FromServices] ISender sender) =>
+            group.MapGet("/", async ([FromServices] ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetCheckoutHealth.Query());
+                // A closed admin tab cancels the aggregate query.
+                var result = await sender.SendAsync(new GetCheckoutHealth.Query(), cancellationToken);
                 return Results.Ok(result);
             })
             .WithName("GetCheckoutHealth");

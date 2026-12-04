@@ -13,7 +13,9 @@
     "language": "Ngôn ngữ",
     "all": "Tất cả",
     "page": "Trang",
-    "of": "của"
+    "of": "của",
+    "retry": "Thử lại",
+    "pageLoadError": "Không tải được trang này. Hãy tải lại để thử lại."
   },
   "nav": {
     "home": "Trang chủ",

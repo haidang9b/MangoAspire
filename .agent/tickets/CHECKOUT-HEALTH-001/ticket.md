@@ -4,7 +4,7 @@ kind: feature
 status: in_progress
 priority: normal
 createdUtc: 2026-12-04T14:40:23Z
-updatedUtc: 2026-12-04T15:19:53Z
+updatedUtc: 2026-12-04T15:37:37Z
 completedUtc: null
 tags: [checkout-saga, orchestrator, admin, spa, dashboard]
 ---
@@ -79,7 +79,8 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
 - Branch: `feat/checkout-health-dashboard`
 - Commits: `feat(checkout-saga): checkout health dashboard for admins (CHECKOUT-HEALTH-001)`,
   `fix(refit): use generated Refit clients in ShoppingCart.API and Mango.Web`,
-  `test(e2e): add Playwright suite against the running stack (CHECKOUT-HEALTH-001)`
+  `test(e2e): add Playwright suite against the running stack (CHECKOUT-HEALTH-001)`,
+  `fix(checkout-health): address review notes (CHECKOUT-HEALTH-001)`
 - PRs:
 - Files: see Touchpoints; plus `tests/e2e/`, `src/Services/ShoppingCart.API/`, `src/UI/Mango.Web/`
 - Docs: `specs/checkout-health-dashboard/`, `docs/CHECKOUT_SAGA.md`
@@ -161,3 +162,16 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
 - The first e2e runs were on Duende (launch-profile override). Re-ran with
   `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`:
   `pnpm --dir tests/e2e test` -> 12 passed (29.8s). Both providers verified.
+- `/code-review` (verdict approve, 1 Warning + 4 Suggestions), all applied at the user's request:
+  - Warning: lazy routes had no error boundary; a failed chunk download blanked the app. Wrote the
+    e2e test first (`page.route` aborts the dashboard chunk): failed on a blank page, then passed
+    with `components/RouteErrorBoundary` (resets on navigation, offers a reload). New
+    `common.retry` / `common.pageLoadError` keys; `common.retry` also fixes AdminProductsPage
+    showing the raw key.
+  - The endpoint passes the request's cancellation token to `SendAsync`.
+  - e2e: a `gateway` fixture disposes its request contexts; seed accounts and the RabbitMQ
+    password are read from the committed appsettings (JSONC via the TypeScript parser) instead of
+    copied; non-localhost targets are refused unless `E2E_ALLOW_REMOTE=1` (checked both ways).
+  - Verified: `dotnet build MangoAspire.sln` (0 errors, 108 warnings, none in changed projects),
+    `dotnet test MangoAspire.sln --no-build` 270 passed, SPA lint + build, e2e typecheck,
+    `pnpm --dir tests/e2e test` 13 passed (OpenIddict).

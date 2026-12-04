@@ -22,6 +22,9 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   on first visit, so a class another page relies on must not live in an admin stylesheet
   (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~295 kB +
   shared `components` chunk ~196 kB after the split.
+- `components/RouteErrorBoundary` wraps the routes' `Suspense` in `App.tsx`: a lazy chunk that fails
+  to download (deploy, network) would otherwise unmount the whole app. It resets on navigation;
+  `React.lazy` caches the failed import, so its button reloads the page.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
 

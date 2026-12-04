@@ -33,7 +33,7 @@ and set `E2E_BROWSER_CHANNEL=chromium`.
 |---|---|
 | `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each session to `.auth/` (git-ignored). |
 | `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
-| `tests/regressions.spec.ts` | The lazy-loaded admin products page, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
+| `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
 
 The saga tests compare the counters before and after, so they run one at a time and expect nobody
 else to check out meanwhile.
@@ -53,6 +53,13 @@ Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cove
 
 ## Settings
 
+The accounts and the RabbitMQ password default to the committed local-dev values, read from
+`src/Services/OpenIdentity.App/appsettings.json` (`SeedUsers`, which Identity.API shares) and
+`src/Mango.AppHost/appsettings.json` (`Parameters`), so they can't drift.
+
+Every URL must point at this machine. The suite places real orders, so it refuses any other host
+unless `E2E_ALLOW_REMOTE=1` is set.
+
 | Variable | Default |
 |---|---|
 | `E2E_SPA_URL` | `http://localhost:5173` |
@@ -60,6 +67,7 @@ Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cove
 | `E2E_WEB_URL` | `https://localhost:7188` (Mango.Web) |
 | `E2E_RABBITMQ_URL` | `http://localhost:15672` (management API) |
 | `E2E_RABBITMQ_USER` / `E2E_RABBITMQ_PASSWORD` | `guest` / the AppHost's `rabbitmq-password` parameter |
+| `E2E_ALLOW_REMOTE` | unset: only localhost targets are allowed |
 | `E2E_ADMIN_USER` / `E2E_ADMIN_PASSWORD` | the `SeedUsers:Admin` account |
 | `E2E_CUSTOMER_USER` / `E2E_CUSTOMER_PASSWORD` | the `SeedUsers:Customer` account |
 | `E2E_BROWSER_CHANNEL` | `msedge` |

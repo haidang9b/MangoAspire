@@ -56,15 +56,6 @@ export function oidcUser(role: Role): OidcUser {
     return JSON.parse(entry.value) as OidcUser;
 }
 
-/** A request context aimed at the gateway, carrying the role's bearer token (or none). */
-export function gateway(role?: Role): Promise<APIRequestContext> {
-    return request.newContext({
-        baseURL: env.gatewayUrl,
-        ignoreHTTPSErrors: true,
-        extraHTTPHeaders: role ? { Authorization: `Bearer ${oidcUser(role).access_token}` } : {},
-    });
-}
-
 async function json<T>(response: APIResponse, what: string): Promise<T> {
     if (!response.ok()) throw new Error(`${what} failed: ${response.status()} ${await response.text()}`);
     return (await response.json()) as T;
