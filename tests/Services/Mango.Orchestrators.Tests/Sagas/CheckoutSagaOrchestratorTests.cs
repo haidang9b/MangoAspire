@@ -1,12 +1,15 @@
-﻿using System.Text.Json;
+﻿using EventBus.Events;
+using Mango.Infrastructure.Outbox;
+using System.Text.Json;
 
 namespace Mango.Orchestrators.Tests.Sagas;
 
 public class CheckoutSagaOrchestratorTests
 {
-    private readonly Mock<IEventBus> _eventBusMock = new();
+    private readonly Mock<IOutbox> _outboxMock = new();
     private readonly Mock<ISagaRepository> _sagaRepositoryMock = new();
     private readonly List<OrderStatus> _savedStatuses = [];
+    private readonly List<string> _calls = [];
     private readonly CheckoutSagaOrchestrator _orchestrator;
 
     public CheckoutSagaOrchestratorTests()
@@ -14,13 +17,50 @@ public class CheckoutSagaOrchestratorTests
         // The orchestrator mutates the saga instance it loaded, so record the status at save time.
         _sagaRepositoryMock
             .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
-            .Callback<CheckoutSagaState>(saga => _savedStatuses.Add(saga.StatusId))
+            .Callback<CheckoutSagaState>(saga =>
+            {
+                _savedStatuses.Add(saga.StatusId);
+                _calls.Add("save");
+            })
             .Returns(Task.CompletedTask);
 
+        _outboxMock
+            .Setup(o => o.Enqueue(It.IsAny<IntegrationEvent>()))
+            .Callback<IntegrationEvent>(command => _calls.Add($"enqueue {command.GetType().Name}"));
+
         _orchestrator = new CheckoutSagaOrchestrator(
-            _eventBusMock.Object,
+            _outboxMock.Object,
             _sagaRepositoryMock.Object,
             NullLogger<CheckoutSagaOrchestrator>.Instance);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_CartCheckedOut_Then_EnqueuesCreateOrderBeforeSavingSaga()
+    {
+        // Arrange - the outbox and the repository share one SagaDbContext, so a command enqueued
+        // before SaveAsync commits in the same SaveChangesAsync as the saga state.
+        var checkedOut = JsonSerializer.Deserialize<CartCheckedOutEvent>(CreateSaga(OrderStatus.Started).ContextData)!;
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        _calls.ShouldBe(["enqueue CreateOrderCommand", "save"]);
+        _savedStatuses.ShouldBe([OrderStatus.Started]);
+    }
+
+    [Fact]
+    public async Task OnOrderCreatedAsync_When_OrderCreated_Then_EnqueuesReserveStockBeforeSavingSaga()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.Started);
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        _calls.ShouldBe(["enqueue ReserveProductStockCommand", "save"]);
+        _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
     }
 
     [Fact]
@@ -34,8 +74,9 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
+        _outboxMock.Verify(o => o.Enqueue(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _calls.ShouldBe(["enqueue CancelOrderCommand", "save"]);
     }
 
     [Fact]
@@ -49,10 +90,11 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
+        _outboxMock.Verify(o => o.Enqueue(It.Is<ReleaseProductStockCommand>(c =>
             c.CorrelationId == saga.Id)), Times.Once);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
+        _outboxMock.Verify(o => o.Enqueue(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
     }
 
     private CheckoutSagaState CreateSaga(OrderStatus status)
