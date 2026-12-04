@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-04T17:45:00Z
+updatedUtc: 2026-12-04T17:50:00Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -55,7 +55,7 @@ continued without an approval pause (see Session Log).*
      saga compensates). Release still conflicting → rethrow (dead-lettered, not marked processed;
      release has no failure event).
    - `UpdateProduct`: a conflict becomes `DataVerificationException` (400) instead of a 500.
-   - Migration `20261204172747_AddProductRowVersion`: model-only, emits no SQL.
+   - Migration `20261204174616_AddProductRowVersion`: model-only, emits no SQL.
 2. **ShoppingCart.API:** unique index `ix_cart_headers_user_id`. Migration
    `20261204172822_AddUniqueCartUserIndex` first deletes duplicate carts, keeping the most recently
    written one per user. `UpsertCart` recovers from the unique violation of a concurrent first add by
@@ -134,7 +134,7 @@ results are under Session Log.
   - [x] Implement the fix in the affected slice(s)
   - [x] Add or update a regression test that fails before the fix and passes after
 - [x] **Step 3 — Verification and quality**
-  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 325
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 355
         passed, 0 failed (no SPA change, so no pnpm run)
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 108 total, per-project counts
         identical to the baseline
@@ -147,13 +147,15 @@ results are under Session Log.
 
 ## Links
 - Branch: `fix/DATA-CONC-001-stock-concurrency`
-- Commits: `6dd0fb5` fix(products) stock concurrency · `cf6a9ab` fix(shopping-cart) unique cart per
-  user · `04fa2ff` perf(orders) user_id index · the ticket/memory commit that follows them
+- Commits (on `origin/master` 7629d78): `ec8f247` fix(products) stock concurrency · `a122178`
+  fix(shopping-cart) unique cart per user · `d1b0946` perf(orders) user_id index · `46fdf14`
+  docs(memory) ticket + memory · `7fa10a3` fix(products) regenerate migration after rebase · the
+  ticket update that follows them
 - PRs:
 - Files:
   - Products.API: `Entities/Product.cs`, `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
     `Features/Products/{ReserveProductStock,ReleaseProductStock,UpdateProduct}.cs`,
-    `Data/Migrations/20261204172747_AddProductRowVersion*.cs`, `ProductDbContextModelSnapshot.cs`
+    `Data/Migrations/20261204174616_AddProductRowVersion*.cs`, `ProductDbContextModelSnapshot.cs`
   - ShoppingCart.API: `Data/ShoppingCartDbContext.cs`, `Features/Carts/UpsertCart.cs`,
     `Data/Migrations/20261204172822_AddUniqueCartUserIndex*.cs`, `ShoppingCartDbContextModelSnapshot.cs`
   - Orders.API: `Data/EntityTypeConfigurations/OrderHeaderConfiguration.cs`,
@@ -244,7 +246,7 @@ results are under Session Log.
 - Migrations generated with `dotnet ef migrations add` (dotnet-ef 10.0.5, runtime 10.0.15). Key SQL
   from `dotnet ef migrations script`:
   - Products `AddProductRowVersion`: no DDL, only
-    `INSERT INTO "__EFMigrationsHistory" … ('20261204172747_AddProductRowVersion', '10.0.15')`.
+    `INSERT INTO "__EFMigrationsHistory" … ('20261204174616_AddProductRowVersion', '10.0.15')`.
   - ShoppingCart `AddUniqueCartUserIndex`: `LOCK TABLE cart_headers IN SHARE ROW EXCLUSIVE MODE;`
     → `CREATE TEMP TABLE duplicate_cart_headers ON COMMIT DROP AS SELECT id FROM (… ROW_NUMBER() OVER
     (PARTITION BY h.user_id ORDER BY LEAST(age(h.xmin), (SELECT MIN(age(d.xmin)) FROM cart_details d
@@ -269,14 +271,21 @@ results are under Session Log.
     `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`. `ALL CHECKS PASSED`.
 - The first harness run found the `IdentifiedBehavior` stale-write bug (Gotchas) and the lockstep
   retry starvation (Decisions); both fixed and re-measured as above.
-- Verification on the final tree:
+- `origin/master` advanced during the work (7629d78, LOW-STOCK-001, adds the Products migration
+  `20261204150654_AddSettings`). Rebased onto it. Only `ProductDbContextModelSnapshot.cs` overlapped,
+  and it merged cleanly. The row-version migration was regenerated with `dotnet ef migrations add`
+  so its designer includes `Setting`, renamed from `20261204172747_` to `20261204174616_`. The
+  regenerated snapshot was byte-identical to the merged one. `dotnet ef migrations script
+  20261204150654_AddSettings AddProductRowVersion` → history row only;
+  `has-pending-model-changes` → `No changes have been made to the model since the last migration.`
+- Verification on the final (rebased) tree:
   - `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`; per project
     Identity.API 82, Mango.Web 16, Products.API.Tests 5, Products.API 2, ShoppingCart.API 1,
     ShoppingCart.API.Tests 1, Orders.API.Tests 1 (identical to the baseline).
-  - `dotnet test MangoAspire.sln` → Products.API.Tests `Passed: 21`, ShoppingCart.API.Tests
+  - `dotnet test MangoAspire.sln` → Products.API.Tests `Passed: 51`, ShoppingCart.API.Tests
     `Passed: 20`, Orders.API.Tests `Passed: 8`, Coupons.API.Tests `Passed: 43`, ChatAgent.App.Tests
     `Passed: 217`, Mango.Orchestrators.Tests `Passed: 11`, EventBus.RabbitMQ.Tests `Passed: 3`,
-    Payments.API.Tests `Passed: 2`: 325 passed, 0 failed.
+    Payments.API.Tests `Passed: 2`: 355 passed, 0 failed (after the rebase onto 7629d78; 325 before it).
   - `dotnet format --verify-no-changes MangoAspire.sln --include <the 25 changed .cs files>` → exit
     code 0. The three touched Products test files had no BOM on master (`CHARSET`); fixed with
     `dotnet format whitespace` on those files only.
