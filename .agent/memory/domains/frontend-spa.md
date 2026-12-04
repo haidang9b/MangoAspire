@@ -28,6 +28,23 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
 
+## Auth tokens (SEC-SPA-001)
+
+- `auth/authConfig.ts`: oidc-client-ts keeps the user **and** the sign-in state in
+  `sessionStorage`, so tokens die with the tab and a new tab signs in again (silent through the IdP
+  cookie). `offline_access` stays: without a refresh token, silent renew falls back to the iframe
+  flow, which third-party-cookie blocking breaks. On load it deletes every `oidc.*` key earlier
+  versions left in `localStorage`.
+- `revokeTokensOnSignout` (refresh token first): `signoutRedirect()` throws **before** it removes
+  the user or redirects if discovery has no `revocation_endpoint` or the IdP rejects the call.
+  `logout` therefore falls back to `removeUser()` plus a second redirect, which skips revocation.
+- A silent-renew error calls `removeUser()`; `ProtectedRoute` / `AdminRoute` treat `user.expired`
+  as signed out (an expired user may have no `userInfo`, since the IdP's userinfo returns 401, so
+  `AdminRoute` checks expiry before waiting for it).
+- e2e: Playwright's `storageState` holds no `sessionStorage`. `auth.setup.ts` also writes
+  `.auth/<role>.session.json`, and the `test` from `tests/e2e/support/fixtures.ts` seeds it; a spec
+  that imports `test` from `@playwright/test` gets cookies only and lands on a signed-out SPA.
+
 ## Deliberate version holds (`~` ranges in `package.json`)
 
 `pnpm update` re-resolves everything in range **and rewrites manifest floors**, so these holds are

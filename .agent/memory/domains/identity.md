@@ -32,7 +32,21 @@ Redirect and post-logout URIs are pushed into whichever provider is active, usin
 own configuration shape: `OpenIddict__Clients__*` versus `IdentityServer__Clients__*`.
 
 - The SPA client is seeded **only** by `OpenIdentity.App`.
-- Duende declares its clients **statically** in `Identity.API` appsettings.
+- Duende declares its clients **statically** in `Identity.API/sd.json`, `mango-spa` included
+  (public, `AllowOfflineAccess`, hardcoded `localhost:5173` URIs).
+
+## Token revocation and refresh-token rotation (SEC-SPA-001)
+
+The SPA revokes its tokens on sign-out, so both providers must advertise `revocation_endpoint`.
+
+- **OpenIddict:** `SetRevocationEndpointUris("/connect/revoke")`, no passthrough. `mango-spa` needs
+  `Permissions.Endpoints.Revocation`. `DbInitializer` only creates missing clients, so a permission
+  added later must also be added to the existing row (it does this for the revocation permission).
+  Rolling refresh tokens are on (OpenIddict default: no `DisableRollingRefreshTokens()`), with a
+  30 s reuse leeway and a 14-day lifetime.
+- **Duende:** `connect/revocation` is on by default and CORS comes from the client's
+  `AllowedCorsOrigins`, so no change was needed. Duende 7 defaults `RefreshTokenUsage` to `ReUse`:
+  `mango-spa` refresh tokens are **not** rotated there (open question in SEC-SPA-001).
 
 ## Frontends
 
