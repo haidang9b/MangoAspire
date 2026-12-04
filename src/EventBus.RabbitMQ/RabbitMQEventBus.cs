@@ -276,7 +276,7 @@ public sealed class RabbitMQEventBus(
             routingKey: string.Empty);
     }
 
-    private async Task OnMessageReceived(object sender, BasicDeliverEventArgs eventArgs)
+    internal async Task OnMessageReceived(object sender, BasicDeliverEventArgs eventArgs)
     {
         static IEnumerable<string> ExtractTraceContextFromBasicProperties(IReadOnlyBasicProperties props, string key)
         {
@@ -307,13 +307,14 @@ public sealed class RabbitMQEventBus(
         var eventName = eventArgs.RoutingKey;
         var message = Encoding.UTF8.GetString(eventArgs.Body.Span);
 
+        // Never put the message body in a span, a log or an exception: events such as
+        // CartCheckedOutEvent carry card data. Known gap: a failed message, card data included,
+        // is still stored in full in the durable dead-letter queue until card data is tokenised.
         try
         {
-            activity?.SetTag("message", message);
-
             if (message.Contains("throw-fake-exception", StringComparison.InvariantCultureIgnoreCase))
             {
-                throw new InvalidOperationException($"Fake exception requested: \"{message}\"");
+                throw new InvalidOperationException($"Fake exception requested for event \"{eventName}\"");
             }
 
             await ProcessEventAsync(eventName, message);
@@ -325,7 +326,7 @@ public sealed class RabbitMQEventBus(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Error Processing message \"{Message}\"", message);
+            logger.LogWarning(ex, "Error processing message for event {EventName}", eventName);
 
             activity?.SetExceptionTags(ex);
 

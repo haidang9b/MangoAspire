@@ -1,0 +1,131 @@
+﻿using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace EventBus.RabbitMQ.Tests;
+
+public sealed class RabbitMQEventBusTests : IDisposable
+{
+    private const string CardNumber = "4111111111111111";
+
+    private readonly RecordingLogger<RabbitMQEventBus> _logger = new();
+    private readonly Mock<IIntegrationEventHandler> _handler = new();
+    private readonly List<Activity> _spans = [];
+    private readonly ActivityListener _listener;
+    private readonly ServiceProvider _provider;
+
+    public RabbitMQEventBusTests()
+    {
+        var services = new ServiceCollection();
+        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (_, _) => _handler.Object);
+        _provider = services.BuildServiceProvider();
+
+        _listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == RabbitMQTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = _spans.Add
+        };
+        ActivitySource.AddActivityListener(_listener);
+    }
+
+    public void Dispose()
+    {
+        _listener.Dispose();
+        _provider.Dispose();
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        var span = _spans.ShouldHaveSingleItem();
+        span.OperationName.ShouldBe("CardPaymentRequestedTestEvent receive");
+        string.Join(" | ", span.TagObjects.Select(t => $"{t.Key}={t.Value}")).ShouldNotContain(CardNumber);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerThrows_Then_LogsOmitCardData()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>()))
+            .ThrowsAsync(new InvalidOperationException("Payment gateway unavailable"));
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        var warning = _logger.Entries.Where(e => e.Level == LogLevel.Warning).ShouldHaveSingleItem();
+        warning.Text.ShouldContain("CardPaymentRequestedTestEvent");
+        warning.Text.ShouldContain("Payment gateway unavailable");
+        _logger.Entries.ShouldAllBe(e => !e.Text.Contains(CardNumber));
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_FakeExceptionRequested_Then_LogsOmitCardData()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "throw-fake-exception")));
+
+        // Assert
+        var warning = _logger.Entries.Where(e => e.Level == LogLevel.Warning).ShouldHaveSingleItem();
+        warning.Text.ShouldContain(nameof(InvalidOperationException));
+        _logger.Entries.ShouldAllBe(e => !e.Text.Contains(CardNumber));
+    }
+
+    private RabbitMQEventBus CreateBus()
+    {
+        var rabbitMQInfo = new RabbitMQInfo();
+        rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
+
+        return new RabbitMQEventBus(
+            _logger,
+            _provider,
+            Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
+            Options.Create(new EventBusSubscriptionInfo()),
+            Options.Create(rabbitMQInfo),
+            new RabbitMQTelemetry());
+    }
+
+    private static CardPaymentRequestedTestEvent PaymentRequested(string firstName) => new()
+    {
+        CardNumber = CardNumber,
+        Cvv = "737",
+        ExpiryMonthYear = "1230",
+        FirstName = firstName
+    };
+
+    private static BasicDeliverEventArgs Deliver(CardPaymentRequestedTestEvent @event) => new(
+        consumerTag: "payments-tests",
+        deliveryTag: 1,
+        redelivered: false,
+        exchange: "mango",
+        routingKey: "CardPaymentRequestedTestEvent",
+        properties: new BasicProperties(),
+        body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(@event)));
+}
+
+public sealed record CardPaymentRequestedTestEvent : IntegrationEvent
+{
+    public required string CardNumber { get; init; }
+
+    public required string Cvv { get; init; }
+
+    public required string ExpiryMonthYear { get; init; }
+
+    public required string FirstName { get; init; }
+}
