@@ -2,6 +2,7 @@
 using Mango.Core.Exceptions;
 using Mango.RestApis.Requests;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace ShoppingCart.API.Features.Carts;
 
@@ -80,42 +81,65 @@ public class UpsertCart
                     Count = request.Cart.Count
                 };
                 await dbContext.CartDetails.AddAsync(newDetails);
+
+                try
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+                {
+                    // A concurrent request for the same user created the cart between our read and
+                    // our insert; the unique index on cart_headers.user_id rejected ours. EF rolled
+                    // the insert back to its savepoint, so the transaction is still usable: add the
+                    // line to the winner's cart instead of failing the request.
+                    dbContext.ChangeTracker.Clear();
+
+                    var existingHeader = await dbContext.CartHeaders
+                        .FirstAsync(h => h.UserId == currentUser.UserId, cancellationToken);
+
+                    await AddOrIncrementLineAsync(existingHeader, request, cancellationToken);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
             }
             else
             {
-                var existingDetails = await dbContext.CartDetails
-                    .FirstOrDefaultAsync(d => d.CartHeaderId == cartHeader.Id && d.ProductId == request.Cart.ProductId, cancellationToken);
-
-                if (existingDetails == null)
-                {
-                    var newDetails = new CartDetails
-                    {
-                        CartHeaderId = cartHeader.Id,
-                        ProductId = request.Cart.ProductId,
-                        Count = request.Cart.Count
-
-                    };
-                    await dbContext.CartDetails.AddAsync(newDetails);
-                }
-                else
-                {
-                    // The validator bounds one request; it cannot see existing state, so the
-                    // cumulative total has to be checked here. Both caps together make integer
-                    // overflow unreachable.
-                    var newCount = existingDetails.Count + request.Cart.Count;
-                    if (newCount > MaxLineQuantity)
-                    {
-                        throw new DataVerificationException(
-                            $"A cart line is limited to {MaxLineQuantity} items.");
-                    }
-
-                    existingDetails.Count = newCount;
-                }
+                await AddOrIncrementLineAsync(cartHeader, request, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
 
-            await dbContext.SaveChangesAsync(cancellationToken);
-
             return ResultModel<bool>.Create(true);
+        }
+
+        private async Task AddOrIncrementLineAsync(CartHeader cartHeader, Command request, CancellationToken cancellationToken)
+        {
+            var existingDetails = await dbContext.CartDetails
+                .FirstOrDefaultAsync(d => d.CartHeaderId == cartHeader.Id && d.ProductId == request.Cart.ProductId, cancellationToken);
+
+            if (existingDetails == null)
+            {
+                var newDetails = new CartDetails
+                {
+                    CartHeaderId = cartHeader.Id,
+                    ProductId = request.Cart.ProductId,
+                    Count = request.Cart.Count
+
+                };
+                await dbContext.CartDetails.AddAsync(newDetails);
+            }
+            else
+            {
+                // The validator bounds one request; it cannot see existing state, so the
+                // cumulative total has to be checked here. Both caps together make integer
+                // overflow unreachable.
+                var newCount = existingDetails.Count + request.Cart.Count;
+                if (newCount > MaxLineQuantity)
+                {
+                    throw new DataVerificationException(
+                        $"A cart line is limited to {MaxLineQuantity} items.");
+                }
+
+                existingDetails.Count = newCount;
+            }
         }
     }
 }

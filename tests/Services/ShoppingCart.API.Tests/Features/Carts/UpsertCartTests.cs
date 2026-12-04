@@ -1,18 +1,63 @@
-﻿namespace ShoppingCart.API.Tests.Features.Carts;
+﻿using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+
+namespace ShoppingCart.API.Tests.Features.Carts;
 
 public class UpsertCartTests
 {
+    private readonly string _databaseName = Guid.NewGuid().ToString();
+    private readonly InMemoryDatabaseRoot _databaseRoot = new();
     private readonly Mock<ICurrentUserContext> _currentUserContextMock;
     private readonly ShoppingCartDbContext _dbContext;
 
     public UpsertCartTests()
     {
         _currentUserContextMock = new Mock<ICurrentUserContext>();
+        _dbContext = CreateDbContext();
+    }
 
+    /// <summary>A context on this test's in-memory store; contexts share the data.</summary>
+    private ShoppingCartDbContext CreateDbContext(params IInterceptor[] interceptors)
+    {
         var options = new DbContextOptionsBuilder<ShoppingCartDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .UseInMemoryDatabase(_databaseName, _databaseRoot)
+            .AddInterceptors(interceptors)
             .Options;
-        _dbContext = new ShoppingCartDbContext(options);
+        return new ShoppingCartDbContext(options);
+    }
+
+    /// <summary>
+    /// Simulates a concurrent request creating the user's cart between the handler's read and its
+    /// insert: on the first save it commits <c>competingWrite</c> through another context, then fails
+    /// the save the way PostgreSQL does when the unique index on <c>cart_headers.user_id</c> rejects the
+    /// second cart. EF InMemory does not enforce unique indexes, so it cannot raise this by itself.
+    /// </summary>
+    private sealed class ConcurrentCartCreationInterceptor(Func<Task> competingWrite) : SaveChangesInterceptor
+    {
+        public int ViolationsRaised { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (ViolationsRaised > 0)
+            {
+                return result;
+            }
+
+            ViolationsRaised++;
+            await competingWrite();
+
+            throw new DbUpdateException(
+                "An error occurred while saving the entity changes.",
+                new PostgresException(
+                    "duplicate key value violates unique constraint \"ix_cart_headers_user_id\"",
+                    "ERROR",
+                    "ERROR",
+                    PostgresErrorCodes.UniqueViolation));
+        }
     }
 
     /// <summary>
@@ -193,5 +238,47 @@ public class UpsertCartTests
 
         (await _dbContext.CartHeaders.AnyAsync()).ShouldBeFalse();
         (await _dbContext.CartDetails.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart()
+    {
+        // Arrange
+        var userId = "test-user-id";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+
+        var productId = await SeedProductAsync();
+        var winningCartId = Guid.NewGuid();
+
+        // The user's other request creates the cart after this handler found none.
+        var interceptor = new ConcurrentCartCreationInterceptor(async () =>
+        {
+            await using var otherRequest = CreateDbContext();
+            otherRequest.CartHeaders.Add(new CartHeader { Id = winningCartId, UserId = userId, CouponCode = string.Empty });
+            await otherRequest.SaveChangesAsync();
+        });
+        await using var handlerContext = CreateDbContext(interceptor);
+        var handler = new UpsertCart.Handler(handlerContext, _currentUserContextMock.Object);
+
+        var command = new UpsertCart.Command
+        {
+            Cart = new AddToCartRequestDto { ProductId = productId, Count = 2, CouponCode = null }
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeFalse();
+        result.Data.ShouldBeTrue();
+        interceptor.ViolationsRaised.ShouldBe(1);
+
+        await using var reader = CreateDbContext();
+        var cart = (await reader.CartHeaders.Where(h => h.UserId == userId).ToListAsync()).ShouldHaveSingleItem();
+        cart.Id.ShouldBe(winningCartId);
+
+        var line = (await reader.CartDetails.Where(d => d.CartHeaderId == winningCartId).ToListAsync()).ShouldHaveSingleItem();
+        line.ProductId.ShouldBe(productId);
+        line.Count.ShouldBe(2);
     }
 }
