@@ -28,6 +28,23 @@ public class CheckoutSagaOrchestrator(
         logger.LogInformation("Starting checkout saga for Cart: {CartId}, User: {UserId}",
             @event.CartId, @event.UserId);
 
+        var existing = await sagaRepository.FindBySourceEventIdAsync(@event.Id);
+        if (existing is not null)
+        {
+            if (existing.StatusId != OrderStatus.Started)
+            {
+                logger.LogInformation("Saga {SagaId}: ignoring replayed CartCheckedOutEvent {EventId} in status {Status}",
+                    existing.Id, @event.Id, existing.StatusId);
+                return;
+            }
+
+            // The earlier delivery may have saved the saga and then failed to publish.
+            logger.LogInformation("Saga {SagaId}: CartCheckedOutEvent {EventId} replayed. Re-publishing CreateOrderCommand",
+                existing.Id, @event.Id);
+            await PublishCreateOrderAsync(existing, @event);
+            return;
+        }
+
         var saga = new CheckoutSagaState
         {
             Id = Guid.NewGuid(),
@@ -41,17 +58,20 @@ public class CheckoutSagaOrchestrator(
         if (!await sagaRepository.TryStartAsync(saga))
         {
             logger.LogInformation(
-                "Ignoring duplicate checkout for Cart: {CartId}, Event: {EventId}: a saga already exists for this event or is still running for this cart",
+                "Ignoring duplicate checkout for Cart: {CartId}, Event: {EventId}: a saga already exists for this event, or a running or completed one for this cart",
                 @event.CartId, @event.Id);
             return;
         }
 
         logger.LogInformation("Saga {SagaId} created. Publishing CreateOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event)
+        await PublishCreateOrderAsync(saga, @event);
+    }
+
+    private Task PublishCreateOrderAsync(CheckoutSagaState saga, CartCheckedOutEvent @event)
+        => eventBus.PublishAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event)
         {
             Id = SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder)
         });
-    }
 
     #endregion
 
@@ -164,7 +184,8 @@ public class CheckoutSagaOrchestrator(
         logger.LogWarning("Payment failed for Saga: {SagaId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
 
-        // Saved before compensating, so a redelivered PaymentFailedEvent finds PaymentFailed and stops.
+        // Saved before compensating. A redelivered PaymentFailedEvent finds PaymentFailed and
+        // re-publishes the same two commands, so a compensation lost to a failed publish is redone.
         var saga = await TransitionAsync(@event.CorrelationId, nameof(PaymentFailedEvent),
             OrderStatus.StockReserved, OrderStatus.PaymentFailed);
         if (saga is null)
@@ -204,9 +225,12 @@ public class CheckoutSagaOrchestrator(
     #region Private Helpers
 
     /// <summary>
-    /// Moves the saga from <paramref name="expected"/> to <paramref name="next"/> and saves it.
-    /// Returns null, having changed nothing, when the saga is in any other status: the event is a
-    /// redelivery or arrived out of order. A concurrent update makes it reload and check again.
+    /// Moves the saga from <paramref name="expected"/> to <paramref name="next"/>, saves it and
+    /// returns it, and the caller publishes the step's commands. A saga already in
+    /// <paramref name="next"/> is a replay (a redelivery, or a retry after the publish failed): it is
+    /// returned unchanged, so the caller publishes the same commands again with the same ids, which
+    /// the consumers de-duplicate. Any other status returns null, having changed nothing: the event
+    /// is stale or out of order. A concurrent update makes it reload and check again.
     /// </summary>
     private async Task<CheckoutSagaState?> TransitionAsync(
         Guid correlationId,
@@ -218,6 +242,13 @@ public class CheckoutSagaOrchestrator(
         for (var attempt = 1; ; attempt++)
         {
             var saga = await GetSagaAsync(correlationId);
+            if (saga.StatusId == next)
+            {
+                logger.LogInformation("Saga {SagaId}: {Trigger} replayed in status {Status}. Re-publishing the step's commands",
+                    saga.Id, trigger, saga.StatusId);
+                return saga;
+            }
+
             if (saga.StatusId != expected)
             {
                 logger.LogInformation("Saga {SagaId}: ignoring {Trigger} in status {Status}; it expects {Expected}",

@@ -25,27 +25,14 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                 nullable: false,
                 defaultValue: 0u);
 
-            // Older unfinished duplicates for the same cart would block the partial unique index:
-            // keep the newest one running and close the rest as legacy Failed (6). Not undone by Down.
-            migrationBuilder.Sql(
-                """
-                UPDATE checkout_saga_states AS older
-                SET status_id = 6
-                WHERE older.status_id NOT IN (4, 6, 7, 8)
-                  AND EXISTS (
-                      SELECT 1
-                      FROM checkout_saga_states AS newer
-                      WHERE newer.cart_id = older.cart_id
-                        AND newer.status_id NOT IN (4, 6, 7, 8)
-                        AND (newer.updated_date, newer.id) > (older.updated_date, older.id));
-                """);
-
+            // Existing rows keep a NULL source_event_id, so the filter leaves them out and duplicate
+            // sagas the old code created for one cart cannot make this index fail to build.
             migrationBuilder.CreateIndex(
                 name: "ix_checkout_saga_states_cart_id",
                 table: "checkout_saga_states",
                 column: "cart_id",
                 unique: true,
-                filter: "status_id NOT IN (4, 6, 7, 8)");
+                filter: "status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "ix_checkout_saga_states_source_event_id",

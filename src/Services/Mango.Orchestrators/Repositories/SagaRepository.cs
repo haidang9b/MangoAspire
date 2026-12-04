@@ -43,12 +43,19 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
     }
 
+    public async Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId)
+    {
+        return await dbContext.CheckoutSagaStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.SourceEventId == sourceEventId);
+    }
+
     public async Task<bool> TryStartAsync(CheckoutSagaState saga)
     {
         var duplicate = await dbContext.CheckoutSagaStates
             .AsNoTracking()
             .AnyAsync(s => s.SourceEventId == saga.SourceEventId
-                || (s.CartId == saga.CartId && !CheckoutSagaState.TerminalStatuses.Contains(s.StatusId)));
+                || (s.CartId == saga.CartId && !CheckoutSagaState.FailedStatuses.Contains(s.StatusId)));
 
         if (duplicate)
         {

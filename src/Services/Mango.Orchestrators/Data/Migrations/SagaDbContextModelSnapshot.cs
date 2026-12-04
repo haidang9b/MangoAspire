@@ -71,7 +71,7 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                     b.HasIndex("CartId")
                         .IsUnique()
                         .HasDatabaseName("ix_checkout_saga_states_cart_id")
-                        .HasFilter("status_id NOT IN (4, 6, 7, 8)");
+                        .HasFilter("status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL");
 
                     b.HasIndex("SourceEventId")
                         .IsUnique()

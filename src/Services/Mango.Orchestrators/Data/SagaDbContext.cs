@@ -23,12 +23,13 @@ public class SagaDbContext : AppDbContextBase
             // A redelivered CartCheckedOutEvent cannot start a second saga.
             saga.HasIndex(s => s.SourceEventId).IsUnique();
 
-            // At most one unfinished saga per cart: a double-submitted checkout cannot start a
-            // second one, while a new checkout after a failed saga still can.
-            var terminal = string.Join(", ", CheckoutSagaState.TerminalStatuses.Select(status => (int)status));
+            // At most one running or completed saga per cart: a double-submitted checkout cannot
+            // start a second one, while a retry after a failed saga still can. Rows from before
+            // REL-SAGA-001 (no source event id) are left out, so existing data never blocks the index.
+            var failed = string.Join(", ", CheckoutSagaState.FailedStatuses.Select(status => (int)status));
             saga.HasIndex(s => s.CartId)
                 .IsUnique()
-                .HasFilter($"status_id NOT IN ({terminal})");
+                .HasFilter($"status_id NOT IN ({failed}) AND source_event_id IS NOT NULL");
         });
     }
 }

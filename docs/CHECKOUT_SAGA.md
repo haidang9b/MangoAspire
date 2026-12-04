@@ -160,27 +160,33 @@ so where they stopped is unknown.
 ## Idempotency
 
 RabbitMQ can deliver a message more than once, and a user can submit checkout twice. The saga
-treats every message as possibly duplicated, late or out of order.
+treats every message as possibly duplicated, late or out of order, and publishes at least once:
+a replayed event re-publishes the same commands with the same ids, and the consumers de-duplicate.
 
 ### Starting a saga
 
-`StartAsync` calls `ISagaRepository.TryStartAsync`, which refuses the start when either rule below
-already holds. A refused start is logged at Information and acknowledged; nothing is published.
+`StartAsync` first looks for a saga started by the same `CartCheckedOutEvent` id:
+
+- **Found, still `Started`:** a replay, perhaps after the first publish failed. It re-publishes
+  that saga's `CreateOrderCommand` with the same id and saves nothing.
+- **Found, further on:** logged at Information and acknowledged; nothing is published.
+- **Not found:** `ISagaRepository.TryStartAsync` inserts the saga unless one of the rules below
+  already holds. A refused start is logged at Information and acknowledged; nothing is published.
 
 | Rule | Covers | Enforced by |
 |------|--------|-------------|
 | One saga per `CartCheckedOutEvent` id (`source_event_id`) | Redelivery, even after the first saga finished | Unique index `ix_checkout_saga_states_source_event_id` |
-| One unfinished saga per `cart_id` | Double-submitted checkout | Partial unique index `ix_checkout_saga_states_cart_id`, `WHERE status_id NOT IN (4, 6, 7, 8)` |
+| One running or completed saga per `cart_id` | Double-submitted checkout, including a late replay of the refused second event | Partial unique index `ix_checkout_saga_states_cart_id`, `WHERE status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL` |
 
-The terminal statuses are `StockReservedFailed` (4), `Failed` (6), `Completed` (7) and
-`PaymentFailed` (8), listed once in `CheckoutSagaState.TerminalStatuses`. A cart whose saga
-finished can check out again. Both rules are checked before the insert; the indexes settle a race
-between two orchestrator instances.
+Only a failed saga (`StockReservedFailed` (4), `Failed` (6) or `PaymentFailed` (8), listed once in
+`CheckoutSagaState.FailedStatuses`) lets the same cart check out again. A completed checkout
+deletes its cart, so a later checkout always has a new `CartId`. Both rules are checked before the
+insert; the indexes settle a race between two orchestrator instances. The cart index leaves out rows
+created before REL-SAGA-001 (no `source_event_id`), so old duplicates never stop it from building.
 
 ### State guards
 
-Each handler moves the saga only from the status its step expects, saves the new status, then
-publishes. In any other status it logs at Information, acknowledges the message and does nothing.
+Each handler compares the saga's status with its step:
 
 | Event | Expected status | New status | Publishes |
 |-------|-----------------|------------|-----------|
@@ -190,9 +196,16 @@ publishes. In any other status it logs at Information, acknowledges the message 
 | `PaymentSucceededEvent` | `StockReserved` | `Completed` | `CompleteOrderCommand` |
 | `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
 
+- **Expected status:** saves the new status, then publishes.
+- **Already in the new status:** a replay. It publishes the same commands again with the same ids
+  and saves nothing, so a command lost to a failed publish, compensation included, is sent when the
+  event is redelivered or replayed from the dead-letter queue.
+- **Any other status:** the event is stale or out of order. It logs at Information, acknowledges
+  the message and does nothing.
+
 The saga row carries an optimistic concurrency token (PostgreSQL `xmin`). When two deliveries race,
 the losing save throws `DbUpdateConcurrencyException`; the orchestrator reloads the saga and checks
-the guard again, up to 3 attempts, so only one delivery publishes.
+again, up to 3 attempts. The loser then finds the new status and re-publishes like a replay.
 
 ### Command ids
 
@@ -200,28 +213,39 @@ Every command the saga publishes has a deterministic `Id`: a name-based (RFC 412
 of the saga's `CorrelationId` and a fixed step name (`SagaCommandId`).
 
 ```csharp
-await eventBus.PublishAsync(new CompleteOrderCommand(saga.Id, orderId)
+await eventBus.PublishAsync(new ReleaseProductStockCommand
 {
-    Id = SagaCommandId.For(saga.Id, SagaCommandId.CompleteOrder)
+    Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
+    CorrelationId = saga.Id,
+    Items = stockItems
 });
 ```
 
-A republished command keeps its id, so the processed-message check in Orders.API and Products.API
-(`IdentifiedBehavior`) drops it. Step names must never change.
+A re-published command keeps its id. Orders.API and Products.API run each command through the
+processed-message check (`IdentifiedBehavior`), keyed as follows. Step names must never change.
+
+| Command | Consumer | De-duplicated on |
+|---------|----------|------------------|
+| `CreateOrderCommand`, `CancelOrderCommand` | Orders.API | The command id |
+| `CompleteOrderCommand` | Orders.API | The `OrderId` (one completion per order) |
+| `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
+| `CreatePaymentCommand` | Payments.API | Nothing (see Payments) |
 
 ### Payments
 
-Payments.API has no database. It charges once per saga because the saga publishes one
-`CreatePaymentCommand` per checkout, and the simulated charge passes the `CorrelationId` as the
-provider's idempotency key; a real provider de-duplicates on it.
+Payments.API has no database and does not de-duplicate `CreatePaymentCommand`. The simulated
+charge only logs the `CorrelationId` as the idempotency key a real provider call would pass. A
+re-published payment command (a replayed `StockReservedEvent`, or the loser of a concurrent
+delivery) is therefore charged again in the simulation. A processed-message store in Payments.API
+is a follow-up.
 
 ### Known limits
 
-- Saving the new status and publishing the command are not atomic. If the publish fails after the
-  save, the saga stays in the new status and a redelivery is ignored. A transactional outbox
-  closes this gap.
-- Payments.API does not de-duplicate a redelivered `CreatePaymentCommand` itself; it relies on the
-  provider's idempotency key.
+- Saving the new status and publishing are not atomic. A command lost to a failed publish is sent
+  only when the event comes back. The consumer dead-letters a failed message instead of retrying
+  it, so that means a broker redelivery or a replay from the dead-letter queue. A transactional
+  outbox closes this gap.
+- Re-publishing is only as safe as the consumer's de-duplication, which Payments.API lacks.
 
 ## Checkout Health Dashboard
 

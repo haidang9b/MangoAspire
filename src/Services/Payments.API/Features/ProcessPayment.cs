@@ -39,10 +39,11 @@ public class ProcessPayment
             logger.LogInformation("Processing payment for Order {OrderId}, Amount: {Amount}",
                 request.OrderId, request.OrderTotal);
 
-            // Simulated provider call. The saga's CorrelationId is the idempotency key, one charge per
-            // checkout: a real provider de-duplicates on it, so a redelivered CreatePaymentCommand
-            // gets the first result back instead of a second charge. Payments keeps no
-            // processed-message store of its own (REL-SAGA-001 follow-up).
+            // Simulated provider call. The saga's CorrelationId is the idempotency key (one charge per
+            // checkout), but nothing is charged here, so it is only logged. A real provider call must
+            // pass it, so the provider can de-duplicate a redelivered or re-published
+            // CreatePaymentCommand. Until then, and until Payments has a processed-message store of
+            // its own (REL-SAGA-001 follow-up), nothing here stops a second charge.
             var idempotencyKey = request.CorrelationId;
             logger.LogInformation("Charging order {OrderId} with idempotency key {IdempotencyKey}",
                 request.OrderId, idempotencyKey);

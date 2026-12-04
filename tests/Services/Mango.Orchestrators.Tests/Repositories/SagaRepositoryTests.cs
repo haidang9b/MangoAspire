@@ -47,7 +47,8 @@ public class SagaRepositoryTests
     [InlineData(OrderStatus.Started)]
     [InlineData(OrderStatus.OrderCreated)]
     [InlineData(OrderStatus.StockReserved)]
-    public async Task TryStartAsync_When_CartHasUnfinishedSaga_Then_ReturnsFalse(OrderStatus status)
+    [InlineData(OrderStatus.Completed)]
+    public async Task TryStartAsync_When_CartHasRunningOrCompletedSaga_Then_ReturnsFalse(OrderStatus status)
     {
         // Arrange
         var cartId = Guid.NewGuid();
@@ -65,8 +66,7 @@ public class SagaRepositoryTests
     [InlineData(OrderStatus.StockReservedFailed)]
     [InlineData(OrderStatus.PaymentFailed)]
     [InlineData(OrderStatus.Failed)]
-    [InlineData(OrderStatus.Completed)]
-    public async Task TryStartAsync_When_CartsEarlierSagaFinished_Then_StartsNewSaga(OrderStatus status)
+    public async Task TryStartAsync_When_CartsEarlierSagaFailed_Then_StartsNewSaga(OrderStatus status)
     {
         // Arrange
         var cartId = Guid.NewGuid();
@@ -78,6 +78,34 @@ public class SagaRepositoryTests
         // Assert
         started.ShouldBeTrue();
         (await _dbContext.CheckoutSagaStates.CountAsync()).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task FindBySourceEventIdAsync_When_EventStartedASaga_Then_ReturnsThatSaga()
+    {
+        // Arrange
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        await SeedAsync(NewSaga(Guid.NewGuid(), Guid.NewGuid()));
+
+        // Act
+        var found = await _repository.FindBySourceEventIdAsync(saga.SourceEventId!.Value);
+
+        // Assert
+        found.ShouldNotBeNull().Id.ShouldBe(saga.Id);
+    }
+
+    [Fact]
+    public async Task FindBySourceEventIdAsync_When_NoSagaForEvent_Then_ReturnsNull()
+    {
+        // Arrange
+        await SeedAsync(NewSaga(Guid.NewGuid(), Guid.NewGuid()));
+
+        // Act
+        var found = await _repository.FindBySourceEventIdAsync(Guid.NewGuid());
+
+        // Assert
+        found.ShouldBeNull();
     }
 
     private async Task SeedAsync(CheckoutSagaState saga)

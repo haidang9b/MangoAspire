@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:24:32Z
-updatedUtc: 2026-12-04T17:35:51Z
+updatedUtc: 2026-12-04T17:54:48Z
 completedUtc: null
 tags: [checkout-saga, idempotency, rabbitmq, payments, reliability]
 ---
@@ -44,15 +44,19 @@ Verified by reading `master` at `194aba7` (no AppHost run: parallel agents share
 
 ### Fix
 1. **Saga start** (`Mango.Orchestrators`): store the source event id on the saga state
-   (`SourceEventId`; `CartId` is already stored). `ISagaRepository.TryStartAsync` refuses a start
-   when a saga already exists for the same event id, or a non-terminal saga exists for the same
-   cart. Two unique indexes back it so a race between replicas is safe: `source_event_id`, and
-   `cart_id` filtered to non-terminal statuses. A refused start is logged and acknowledged.
+   (`SourceEventId`; `CartId` is already stored). A saga already started by the same event and
+   still `Started` gets its `CreateOrderCommand` re-published (review fix 1); further on, the
+   event is ignored. Otherwise `ISagaRepository.TryStartAsync` refuses a start when a saga already
+   exists for the same event id, or a running or completed saga exists for the same cart (review
+   fix 2: only failed sagas allow a retry). Two unique indexes back it so a race between replicas is
+   safe: `source_event_id`, and `cart_id` filtered to non-failed statuses and non-NULL
+   `source_event_id`. A refused start is logged and acknowledged.
 2. **State guards:** each handler moves the saga only from the state its step expects
    (`Started → OrderCreated → StockReserved → Completed | PaymentFailed`,
-   `OrderCreated → StockReservedFailed`); otherwise it logs at Information and returns with no side
-   effect. The state is saved **before** the command is published, so only the delivery that
-   claimed the transition publishes.
+   `OrderCreated → StockReservedFailed`), saving the new state **before** publishing. A saga
+   already in the state the step produces is a replay: the same commands are re-published with
+   the same ids and nothing is saved (review fix 1). Any other state is logged at Information and
+   acknowledged with no side effect.
 3. **Concurrency:** `xmin` concurrency token on `CheckoutSagaState`. On
    `DbUpdateConcurrencyException` the repository forgets its stale copy and the orchestrator
    reloads and re-evaluates the guard, at most 3 attempts.
@@ -60,8 +64,8 @@ Verified by reading `master` at `194aba7` (no AppHost run: parallel agents share
    `CorrelationId` as namespace and a fixed step name (`create-order`, `reserve-stock`,
    `create-payment`, `complete-order`, `cancel-order`, `release-stock`). `IntegrationEvent.Id`
    already has a public setter, so the event bus needs no change.
-5. **Payments:** stays stateless. The simulated charge uses the `CorrelationId` as its idempotency
-   key, with a comment that a real provider de-duplicates on it.
+5. **Payments:** stays stateless. The simulated charge only logs the `CorrelationId` as the
+   idempotency key a real provider call must pass (wording corrected in review fix 3).
 6. **Hook:** deleted. Nothing in `src/`, `tests/` or `tests/e2e` needs it except the SEC-LOG-001
    unit test that proved the hook's message carried no card data; that test is replaced by one that
    proves a body containing the text is handled normally.
@@ -76,16 +80,21 @@ determinism and the RFC 4122 test vector. `tests/EventBus.RabbitMQ.Tests/RabbitM
 the hook is gone. The partial unique index needs real Postgres: manual steps below.
 
 ### Risks and open questions
-- **Save, then publish** is not atomic. If the publish fails after the save, the saga is stuck in
-  the new state and a replay is ignored by the guard. REL-OUTBOX-001 (transactional outbox) closes
-  this; until then it is the same exposure as today (a failed publish already dead-letters).
+- **Save, then publish** is not atomic. Since review fix 1, a command lost to a failed publish is
+  re-sent when its event comes back; the consumer dead-letters instead of retrying, so that needs a
+  broker redelivery or a dead-letter replay. REL-OUTBOX-001 (transactional outbox) closes the gap.
+- **Re-publishing `CreatePaymentCommand`** (a replayed `StockReservedEvent`, or the loser of a
+  concurrent delivery) charges again in the simulation: Payments has no de-duplication. It is only
+  as safe as the Payments processed-message store follow-up.
 - **Migration conflicts:** SEC-PCI-001 and REL-OUTBOX-001 also add Orchestrator migrations. The
   `SagaDbContextModelSnapshot.cs` must be regenerated at merge (`dotnet ef migrations add` on top of
   the merged branch, or hand-merge the snapshot and keep each migration's `Up`/`Down`).
-- **Existing data:** creating the partial unique index fails if two non-terminal sagas already share
-  a cart. The migration first marks all but the newest of such duplicates as legacy `Failed`.
-- **Terminal statuses** are listed once (`CheckoutSagaState.TerminalStatuses`) and the index filter
-  is built from that list; adding a terminal status changes the model and needs a migration.
+- **Existing data:** the cart index filter includes `source_event_id IS NOT NULL`, so rows from
+  before this migration (NULL) are left out and duplicates the old code created cannot stop the
+  index from building. The migration changes no data. Legacy rows still count in the app-level
+  pre-check.
+- **Failed statuses** are listed once (`CheckoutSagaState.FailedStatuses`) and the index filter
+  is built from that list; adding a failure status changes the model and needs a migration.
 - **Expected merge conflicts:** `SagaDbContextModelSnapshot.cs` (SEC-PCI-001, REL-OUTBOX-001);
   `CheckoutSagaOrchestrator.cs` `OnStockReservedAsync` (SEC-PCI-001 changes the
   `CreatePaymentCommand` arguments next to the new `Id` initialiser); the `CardNumber`/`CVV`
@@ -94,14 +103,34 @@ the hook is gone. The partial unique index needs real Postgres: manual steps bel
   (REL-OUTBOX-001 publisher confirms, different method); `docs/CHECKOUT_SAGA.md`.
 
 ### Follow-ups (not in this ticket)
-- **Payments processed-message store:** Payments.API still cannot recognise a broker redelivery
-  of the same `CreatePaymentCommand` itself (it has no database); today only the provider's
-  idempotency key would stop a second charge. The backlog's original step 4 (unique constraint on
-  `CorrelationId`/`OrderId`, return the earlier result) belongs there.
-- **Outbox (REL-OUTBOX-001):** makes save-then-publish atomic, so a stranded saga cannot occur.
-- **Integration test (TEST-INT-001):** run the manual SQL checks below in Testcontainers.
+- **Payments processed-message store:** Payments.API cannot recognise a redelivered or
+  re-published `CreatePaymentCommand` (it has no database), and the simulated charge only logs the
+  idempotency key, so nothing stops a second charge. The backlog's original step 4 (unique
+  constraint on `CorrelationId`/`OrderId`, return the earlier result) belongs there.
+- **Outbox (REL-OUTBOX-001):** makes save-then-publish atomic, so a command cannot be lost between
+  the save and the publish.
+- **Postgres-backed tests (TEST-INT-001, Testcontainers).** Skipped here by the review's
+  instruction. Add to `tests/Services/Mango.Orchestrators.Tests` against a real
+  `sagaorchestratorsdb` migrated with `AddSagaIdempotency`:
+  - `TryStartAsync_When_RacingInsertForSameSourceEventHitsUniqueIndex_Then_ReturnsFalseAndClearsTracker`:
+    insert a row with the same `source_event_id` from a second `SagaDbContext` after the pre-check
+    (or skip the pre-check by seeding between the check and the save); expect `false`, one row, and
+    an empty change tracker.
+  - `TryStartAsync_When_RacingInsertForSameCartHitsPartialIndex_Then_ReturnsFalse`: the same race
+    with a different event id and the same `cart_id`, the first row in `Started` or `Completed`.
+  - `CartIdIndex_When_EarlierSagaFailed_Then_AllowsSecondRowForCart`: statuses 4, 6 and 8 each
+    allow a second row for the cart; 0, 2, 3 and 7 raise 23505 on `ix_checkout_saga_states_cart_id`.
+  - `CartIdIndex_When_RowsHaveNoSourceEventId_Then_DuplicatesAreAllowed`: two legacy rows (NULL
+    `source_event_id`, status 0) for one cart insert fine.
+  - `SaveAsync_When_RowChangedSinceRead_Then_ThrowsConcurrencyExceptionAndNextGetAsyncSeesNewStatus`:
+    load the saga in context A, update it in context B, save A; expect
+    `DbUpdateConcurrencyException`, then `GetAsync` on A returns B's status.
+  - `OnPaymentSucceededAsync_When_TwoDeliveriesRace_Then_OneTransitionAndBothPublishSameId`: two
+    orchestrators on two contexts, `Task.WhenAll`; expect one `Completed` save and the same command
+    id from both.
 - `CompleteOrderCommandHandler` in Orders.API uses the `OrderId` as the processed-message id rather
-  than the command id; still idempotent per order, left as is.
+  than the command id; still idempotent per order, left as is (documented in
+  `docs/CHECKOUT_SAGA.md`).
 
 ### Manual verification of the indexes against real Postgres
 Not automated: Testcontainers belongs to TEST-INT-001, and the AppHost must not run while parallel
@@ -111,17 +140,24 @@ open `sagaorchestratorsdb` with `psql` from the Postgres container and run:
 ```sql
 -- 1. Schema: both indexes exist, the cart index is partial.
 SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'checkout_saga_states';
--- expect ix_checkout_saga_states_cart_id ... WHERE (status_id <> ALL (ARRAY[4, 6, 7, 8]))
+-- expect ix_checkout_saga_states_cart_id ...
+--   WHERE ((status_id <> ALL (ARRAY[4, 6, 8])) AND (source_event_id IS NOT NULL))
 -- and ix_checkout_saga_states_source_event_id (unique, full).
 
--- 2. A second unfinished saga for one cart is refused.
+-- 2. A second running saga for one cart is refused.
 INSERT INTO checkout_saga_states (id, cart_id, source_event_id, user_id, updated_date, context_data, status_id)
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000aa', gen_random_uuid(), 'manual', now(), '{}', 0);
 INSERT INTO checkout_saga_states (id, cart_id, source_event_id, user_id, updated_date, context_data, status_id)
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000aa', gen_random_uuid(), 'manual', now(), '{}', 2);
 -- expect: ERROR 23505 duplicate key value violates unique constraint "ix_checkout_saga_states_cart_id"
 
--- 3. Once the first is terminal, the cart may start again.
+-- 3a. A completed saga still blocks its cart.
+UPDATE checkout_saga_states SET status_id = 7 WHERE user_id = 'manual';
+INSERT INTO checkout_saga_states (id, cart_id, source_event_id, user_id, updated_date, context_data, status_id)
+VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000aa', gen_random_uuid(), 'manual', now(), '{}', 0);
+-- expect: ERROR 23505 ... "ix_checkout_saga_states_cart_id"
+
+-- 3b. Once the first has failed, the cart may start again.
 UPDATE checkout_saga_states SET status_id = 8 WHERE user_id = 'manual';
 INSERT INTO checkout_saga_states (id, cart_id, source_event_id, user_id, updated_date, context_data, status_id)
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000aa', gen_random_uuid(), 'manual', now(), '{}', 0);
@@ -133,10 +169,16 @@ SELECT gen_random_uuid(), gen_random_uuid(), source_event_id, 'manual', now(), '
 FROM checkout_saga_states WHERE user_id = 'manual' LIMIT 1;
 -- expect: ERROR 23505 ... "ix_checkout_saga_states_source_event_id"
 
+-- 4b. Legacy rows (no source_event_id) are outside the cart index.
+INSERT INTO checkout_saga_states (id, cart_id, user_id, updated_date, context_data, status_id)
+VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000bb', 'manual', now(), '{}', 0),
+       (gen_random_uuid(), '00000000-0000-0000-0000-0000000000bb', 'manual', now(), '{}', 0);
+-- expect: INSERT 0 2
+
 -- 5. xmin moves on every update (the concurrency token).
-SELECT xmin FROM checkout_saga_states WHERE user_id = 'manual' AND status_id = 0;
-UPDATE checkout_saga_states SET updated_date = now() WHERE user_id = 'manual' AND status_id = 0;
-SELECT xmin FROM checkout_saga_states WHERE user_id = 'manual' AND status_id = 0;  -- expect a different value
+SELECT xmin FROM checkout_saga_states WHERE user_id = 'manual' AND source_event_id IS NOT NULL AND status_id = 0;
+UPDATE checkout_saga_states SET updated_date = now() WHERE user_id = 'manual' AND source_event_id IS NOT NULL AND status_id = 0;
+SELECT xmin FROM checkout_saga_states WHERE user_id = 'manual' AND source_event_id IS NOT NULL AND status_id = 0;  -- expect a different value
 
 -- Clean up.
 DELETE FROM checkout_saga_states WHERE user_id = 'manual';
@@ -144,7 +186,7 @@ DELETE FROM checkout_saga_states WHERE user_id = 'manual';
 
 End to end: `tests/e2e/tests/checkout-health.spec.ts` ("the saga records how far each checkout
 got") drives a full checkout and a stock failure through the saga; both must still pass, and the
-orchestrator log should show no "ignoring" line for a single checkout.
+orchestrator log should show no "ignoring" or "replayed" line for a single checkout.
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -164,21 +206,37 @@ orchestrator log should show no "ignoring" line for a single checkout.
         `Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3`
         (`OnMessageReceived_When_BodyContainsFormerFaultHookText_Then_HandlesMessageNormally`).
         Both green after the fix.
+  - [x] Code review fixes (2026-12-05) — replay re-publishes (1), completed saga blocks its cart
+        (2), Payments key wording (3), CompleteOrder keying in the doc (4); see Decisions → Review
+        fixes. Red checks:
+        - pre-review `CheckoutSagaOrchestrator.cs` (HEAD before the fix) swapped in:
+          `Failed!  - Failed:    13, Passed:    48, Skipped:     0, Total:    61` (the replay,
+          redelivery-after-failed-publish, re-publish-on-race and `StartAsync` replay tests)
+        - the old "not terminal" cart rule put back in `SagaRepository.TryStartAsync`:
+          `Failed!  - Failed:     2, Passed:    59, Skipped:     0, Total:    61`
+          (`TryStartAsync_When_CartHasRunningOrCompletedSaga_Then_ReturnsFalse(status: Completed)`,
+          `StartAsync_When_RefusedEventReplayedAfterCartsSagaCompleted_Then_StartsNoSecondSaga`)
+        - all green after the fix.
 - [x] **Step 3 — Verification and quality**
-  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`:
-        352 passed, 0 failed (Payments.API.Tests 2, EventBus.RabbitMQ.Tests 3, Coupons.API.Tests 43,
-        ShoppingCart.API.Tests 17, Mango.Orchestrators.Tests 51, ChatAgent.App.Tests 217,
-        Orders.API.Tests 6, Products.API.Tests 13). No frontend change.
-  - [x] Zero compiler warnings (fix-warnings) — `dotnet build MangoAspire.sln --no-incremental`:
-        `108 Warning(s)`, `0 Error(s)`; per project identical to baseline, none in a touched project
-        (Mango.Orchestrators, Payments.API, EventBus.RabbitMQ and their tests).
-        `dotnet format MangoAspire.sln --verify-no-changes --include <the 15 changed .cs files>`:
-        exit 0.
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — first round: 352 passed, 0 failed.
+        After the review fixes, `dotnet test MangoAspire.sln`: 362 passed, 0 failed
+        (EventBus.RabbitMQ.Tests 3, Payments.API.Tests 2, Coupons.API.Tests 43,
+        Mango.Orchestrators.Tests 61, Orders.API.Tests 6, Products.API.Tests 13,
+        ShoppingCart.API.Tests 17, ChatAgent.App.Tests 217), e.g.
+        `Passed!  - Failed:     0, Passed:    61, Skipped:     0, Total:    61, Duration: 3 s - Mango.Orchestrators.Tests.dll (net11.0)`.
+        No frontend change.
+  - [x] Zero compiler warnings (fix-warnings) — `dotnet build MangoAspire.sln --no-incremental`
+        (both rounds): `108 Warning(s)`, `0 Error(s)`; per project identical to baseline, none in a
+        touched project (Mango.Orchestrators, Payments.API, EventBus.RabbitMQ and their tests).
+        `dotnet format MangoAspire.sln --verify-no-changes --include <changed .cs files>`: exit 0
+        (15 files in round one, the 11 changed in the review round).
+        `dotnet ef migrations has-pending-model-changes` (SagaDbContext): `No changes have been made
+        to the model since the last migration.`
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md`: new Idempotency
         section; Saga State Persistence now shows the real `CheckoutSagaState`
-  - [x] Conventional commit created — `acba57c`, `dcee870`, `aa1b33c`, plus the docs commit
-        `docs(checkout-saga): document saga idempotency rules (REL-SAGA-001)`
+  - [x] Conventional commit created — `acba57c`, `dcee870`, `aa1b33c`, `85069c0` (docs), plus the
+        review-fix commit `fix(checkout-saga): re-publish step commands on replay (REL-SAGA-001)`
   - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious —
         `.agent/memory/domains/checkout-saga.md` → Idempotency (REL-SAGA-001); the stale "Known doc
         drift" note is gone because the doc is fixed. `scripts/sync-agent-harness.ps1 -Check`:
@@ -188,7 +246,8 @@ orchestrator log should show no "ignoring" line for a single checkout.
 - Branch: `fix/REL-SAGA-001-idempotent-saga` (from `origin/master` at `194aba7`; master has since
   gained `7629d78` LOW-STOCK-001, which touches none of these files)
 - Commits: `acba57c` fix(checkout-saga), `dcee870` fix(payments), `aa1b33c` fix(eventbus),
-  docs(checkout-saga) (this file's commit)
+  `85069c0` docs(checkout-saga), then the review fix `fix(checkout-saga): re-publish step commands
+  on replay (REL-SAGA-001)` (this file's latest commit)
 - PRs: none (not pushed, by instruction)
 - Files:
   - `src/Services/Mango.Orchestrators/`: `Sagas/CheckoutSagaOrchestrator.cs`,
@@ -206,7 +265,8 @@ orchestrator log should show no "ignoring" line for a single checkout.
 
 ## Decisions
 - **Saga key:** the saga keeps a random `Id` (= `CorrelationId`) and gains `SourceEventId`, with
-  two unique indexes: `source_event_id` (full) and `cart_id` filtered to non-terminal statuses.
+  two unique indexes: `source_event_id` (full) and `cart_id` filtered to non-failed statuses and
+  non-NULL `source_event_id` (filter revised in review fix 2; it was "non-terminal").
   Rejected: making the saga `Id` the event id (covers redelivery but not a double-submit, which
   publishes two events); a full unique index on `cart_id` (would block a retry after a failed saga
   whose cart deletion did not commit). The full index on `source_event_id` was added on top of the
@@ -215,17 +275,19 @@ orchestrator log should show no "ignoring" line for a single checkout.
 - **`SourceEventId` is nullable, no backfill.** Existing rows predate it; backfilling from
   `ContextData` JSON would couple this migration to SEC-PCI-001's scrub of that column.
   Postgres allows many NULLs under a unique index.
-- **Existing duplicates:** the migration closes all but the newest unfinished saga per cart as
-  legacy `Failed` (6) so the partial index can be created. Rejected: a new `Superseded` status (needs
-  enum, health dashboard and SPA changes); deleting rows (loses history). In dev data this is
-  expected to touch no rows.
+- **Existing duplicates (revised in review fix 2):** first round, the migration closed all but the
+  newest *unfinished* saga per cart as legacy `Failed` (6). Once `Completed` also blocks a cart,
+  that clean-up would have to mark completed, charged orders as failed. Instead the cart index
+  filter adds `source_event_id IS NOT NULL`, so legacy rows are outside it and the migration
+  changes no data. Rejected: closing duplicates as `Failed` (misreports completed orders); a new
+  `Superseded` status (enum, health dashboard and SPA changes); deleting rows (loses history).
 - **Repository API:** `TryStartAsync` (existence check + insert + unique-violation catch) in the
   repository, guards and retry in the orchestrator. Keeps the Postgres-specific code in the one
   sanctioned repository and the state logic unit-testable with a mocked repository.
 - **Save before publish** in every handler, including `OnPaymentFailedAsync` (which used to publish
-  first). The save is what claims the transition; only the winner publishes. Rejected: publish
-  first (a lost race would publish twice). Gap: a publish failure after the save strands the saga,
-  closed by REL-OUTBOX-001.
+  first). The save is what claims the transition. Rejected: publish first (a lost race would
+  publish, and the saga could still fail to save). First round, a publish failure after the save
+  stranded the saga; review fix 1 makes a replay re-publish, see below.
 - **Concurrency retry:** `MaxTransitionAttempts = 3`, no delay. A conflict on one saga row means a
   concurrent delivery; after one reload the guard almost always stops it. On the third conflict
   the exception propagates and the message is dead-lettered.
@@ -240,7 +302,8 @@ orchestrator log should show no "ignoring" line for a single checkout.
   (no standard version); putting the helper in `EventBus` (only the saga needs it, and
   REL-OUTBOX-001 is editing that project).
 - **Payments:** no database (as briefed). The idempotency key is a local variable logged next to
-  the simulated call, so the code shows where a real provider call would pass it.
+  the simulated call, so the code shows where a real provider call would pass it. Nothing passes it
+  anywhere yet (review fix 3 corrected the wording).
 - **Hook:** deleted outright. `grep -rn "throw-fake-exception"` over `src/`, `tests/` (including
   `tests/e2e`), `scripts/` and `docs/` found only the hook itself, one unit test in
   `tests/EventBus.RabbitMQ.Tests` and audit/ticket prose. Rejected: keeping it behind a config flag
@@ -250,6 +313,39 @@ orchestrator log should show no "ignoring" line for a single checkout.
 - **No spec:** a bug ticket with no new user-facing behaviour (implement-ticket Step 1).
 - **Branch base:** kept at `194aba7` rather than rebasing on `7629d78`; that commit touches none
   of these files.
+
+### Review fixes (code review, 2026-12-05)
+1. **(Critical) Replay re-publishes instead of being dropped.** A saga already in the status a step
+   produces is a replay: `TransitionAsync` returns it unchanged and the handler publishes the same
+   commands with the same deterministic ids, with no second save. `StartAsync` first calls
+   `FindBySourceEventIdAsync`; a saga for the same event still in `Started` gets its
+   `CreateOrderCommand` re-published, later statuses ignore the event. Compensation is covered by
+   the same rule: a replayed `PaymentFailedEvent` / `StockReservationFailedEvent` on a
+   `PaymentFailed` / `StockReservedFailed` saga re-publishes release-stock and cancel-order. The
+   saga is now at-least-once; safe for Orders and Products, which de-duplicate on the stable ids
+   (`IdentifiedBehavior`; `CompleteOrderCommand` on the `OrderId`). **For `CreatePaymentCommand` it
+   is only as safe as Payments' de-duplication, which does not exist yet (tracked follow-up):** a
+   replayed `StockReservedEvent`, or the loser of a concurrent delivery, charges again in the
+   simulation. The loser of an `xmin` race now re-publishes too, rather than staying silent.
+   Rejected: telling "lost a race" apart from "previous publish failed" (not knowable without an
+   outbox); re-publishing for any later status (a replay after the saga moved on would resend
+   commands for a step that is already answered). The Polly `_pipeline.Execute(async …)` misuse in
+   `RabbitMQEventBus.cs` is left to REL-OUTBOX-001, as instructed.
+2. **(Low) Completed blocks the cart.** `CheckoutSagaState.TerminalStatuses` became
+   `FailedStatuses` (`StockReservedFailed`, `Failed`, `PaymentFailed`). `TryStartAsync` refuses a
+   start when the cart has any saga not in that list, and the partial index filter matches:
+   `status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL`. A refused double-submit replayed
+   after the first saga completes is still refused. A completed checkout deletes its cart, so this
+   never blocks a genuine new checkout. The unmerged `AddSagaIdempotency` migration was edited in
+   place (filter in `Up`, Designer and snapshot; the data clean-up removed) rather than adding a
+   second migration; `has-pending-model-changes` confirms the snapshot matches.
+3. **(Low) Payments wording.** The code comment and `docs/CHECKOUT_SAGA.md` now say the key is
+   only logged; a real provider call must pass it.
+4. **(Nit) CompleteOrder keying.** `docs/CHECKOUT_SAGA.md` has a table of what each consumer
+   de-duplicates on: `CompleteOrderCommand` on the `OrderId`. Orders.API code untouched.
+- **Skipped:** Postgres-backed tests for the unique-violation catch, the partial index and the
+  `xmin` reload (Testcontainers belongs to TEST-INT-001). The exact tests are listed under
+  Follow-ups.
 
 ## Gotchas
 - Npgsql maps `IsRowVersion()` on a `uint` to `xmin` (type `xid`) even under the snake-case naming
@@ -281,6 +377,12 @@ orchestrator log should show no "ignoring" line for a single checkout.
 - Lead's instructions mid-task: choose between options without asking (recorded under
   Decisions), and do not start the AppHost or run `tests/e2e`. E2E and the Postgres index checks
   are written up above for the lead to run.
+- Code review returned changes needed (1 Critical, 2 Low, 1 Nit). Applied all four (Decisions →
+  Review fixes). Rewrote the orchestrator tests: delivered-twice tests now expect one save and the
+  same command id published twice; out-of-order theories no longer use each step's own result
+  status (that is now a replay). 13 + 2 tests red against the pre-review code, 61/61 green after.
+  Build 0 errors / 108 warnings (baseline), tests 362/0, format exit 0, no pending model changes,
+  harness check OK. Not pushed.
 - Implemented the saga changes, generated `AddSagaIdempotency` with `dotnet ef migrations add`
   (dotnet-ef 10.0.5, global) and hand-added the duplicate clean-up SQL; checked the script.
   Red/green evidence in Step 2. Payments idempotency key, hook removal, docs and memory.
