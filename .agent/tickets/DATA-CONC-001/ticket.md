@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-04T17:50:00Z
+updatedUtc: 2026-12-04T18:12:00Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -47,19 +47,28 @@ continued without an approval pause (see Session Log).*
   one cart per user.
 
 ### Fix
+*Final state, review fixes included (see Decisions → Review fixes).*
+
 1. **Products.API:** `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin`
-   system column, so every `UPDATE`/`DELETE` of a product carries `WHERE xmin = @original`.
-   - `ReserveProductStock` / `ReleaseProductStock`: on `DbUpdateConcurrencyException`, detach the
-     stale products, wait a short jittered delay, then re-read, re-check and re-apply, up to 5
-     attempts. Reserve still conflicting → publish the existing `StockReservationFailedEvent` (the
-     saga compensates). Release still conflicting → rethrow (dead-lettered, not marked processed;
-     release has no failure event).
-   - `UpdateProduct`: a conflict becomes `DataVerificationException` (400) instead of a 500.
+   system column, so every tracked `UPDATE`/`DELETE` of a product carries `WHERE xmin = @original`.
+   - `ReserveProductStock`: detach tracked products at the start of every attempt. On
+     `DbUpdateConcurrencyException`, wait a short jittered delay, then re-read, re-check and
+     re-apply, up to 5 attempts. Still conflicting → publish the existing
+     `StockReservationFailedEvent`, and the saga compensates.
+   - `ReleaseProductStock`: one atomic `ExecuteUpdateAsync` (`available_stock = available_stock + n`)
+     per product, in product-id order. It cannot conflict, so it has no retry and no dead-letter
+     path.
+   - `UpdateProduct`: the optional `Version` from `ProductDto` (the version the admin form was
+     opened at) is set as the token's original value. A stale form → `DataVerificationException`
+     (400). Callers that omit it (Mango.Web) keep the old behaviour. The SPA admin form sends it.
+   - `DeleteProduct`: a conflict → `DataVerificationException` (400) instead of a 500.
    - Migration `20261204174616_AddProductRowVersion`: model-only, emits no SQL.
 2. **ShoppingCart.API:** unique index `ix_cart_headers_user_id`. Migration
-   `20261204172822_AddUniqueCartUserIndex` first deletes duplicate carts, keeping the most recently
-   written one per user. `UpsertCart` recovers from the unique violation of a concurrent first add by
-   reloading the winning cart and applying the line to it.
+   `20261204172822_AddUniqueCartUserIndex` first merges duplicate carts. Per user it keeps the cart
+   with a coupon, then the one with most lines, then the lowest id. It moves the other carts' lines
+   into the kept cart, collapses lines per product (counts summed, capped at 100), then deletes the
+   empty headers. `UpsertCart` recovers from the `ix_cart_headers_user_id` unique violation of a
+   concurrent first add by reloading the winning cart and applying the line to it.
 3. **Orders.API:** non-unique index `ix_order_headers_user_id`
    (`OrderHeaderConfiguration`, migration `20261204172944_AddOrderHeaderUserIdIndex`).
 
@@ -77,14 +86,24 @@ continued without an approval pause (see Session Log).*
     `..._When_ConcurrentReservationTakesLastUnit_Then_PublishesFailedEventAndDoesNotOversell`,
     `..._When_ConflictPersistsOnEveryAttempt_Then_PublishesFailedEventAfterMaxAttempts` (also asserts
     the context holds no pending changes afterwards).
-  - `ReleaseProductStockTests`: `..._When_ConcurrentReservation_Then_RetriesAndReleasesOntoFreshStock`,
-    `..._When_ConflictPersistsOnEveryAttempt_Then_ThrowsDbUpdateConcurrencyException`.
-  - `UpdateProductTests.HandleAsync_When_StockReservedConcurrently_Then_ThrowsDataVerificationExceptionAndKeepsReservation`.
-  - `UpsertCartTests.HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart`.
-- Fails before / passes after: with the `origin/master` handlers restored (plus a `MaxAttempts`
-  stub so the tests compile), `dotnet test tests/Services/Products.API.Tests` →
+  - `ReserveProductStockTests.HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce`
+    (review fix 3): fails without the attempt-start detach — `await ReadStockAsync(productId) should be`
+    6, `Failed: 1, Passed: 5`.
+  - `UpdateProductTests`: `..._When_StockReservedConcurrently_Then_ThrowsDataVerificationExceptionAndKeepsReservation`,
+    `..._When_FormVersionIsStale_Then_ThrowsDataVerificationExceptionAndKeepsStock`,
+    `..._When_FormVersionIsCurrent_Then_UpdatesProduct`.
+  - `DeleteProductTests.HandleAsync_When_StockReservedConcurrently_Then_ThrowsDataVerificationExceptionAndKeepsProduct`.
+  - `UpsertCartTests`: `..._When_CartCreatedConcurrently_Then_AddsLineToThatCart`,
+    `..._When_OtherUniqueConstraintViolated_Then_RethrowsDbUpdateException`.
+  - `ReleaseProductStockTests` was removed (review fix 2): EF InMemory cannot run the atomic
+    increment. Master's own release test against the new handler →
+    `System.InvalidOperationException : The methods 'ExecuteUpdate' and 'ExecuteUpdateAsync' are not supported by the current database provider.`
+    Release is proven against Postgres instead (Session Log); TEST-INT-001 should turn that harness
+    into a test.
+- Fails before / passes after (first round): with the `origin/master` handlers restored (plus a
+  `MaxAttempts` stub so the tests compile), `dotnet test tests/Services/Products.API.Tests` →
   `Failed!  - Failed:     6, Passed:    15, Skipped:     0, Total:    21` (all six new handler
-  tests); with the fix → `Passed!  - Failed:     0, Passed:    21`.
+  tests then); with the fix → `Passed!  - Failed:     0, Passed:    21`.
 
 #### Manual race test (real PostgreSQL; automate under TEST-INT-001)
 1. Start Postgres with the migrations applied (AppHost, or a throwaway `pgvector/pgvector:pg18`
@@ -109,19 +128,42 @@ results are under Session Log.
   migrations and regenerating the snapshot (or re-adding the later migration).
   `OrdersDbContextTests.HasPendingModelChanges_...` fails if the merged snapshot is wrong. This
   migration only adds `ix_order_headers_user_id`.
-- **Cart clean-up deletes data.** Users with duplicate carts lose the lines of the carts not kept.
-  That only affects carts created by the race. `Down` drops the index but cannot restore rows.
-- **Migration lock.** `AddUniqueCartUserIndex` takes `SHARE ROW EXCLUSIVE` on `cart_headers` for the
-  migration's transaction: cart writes wait during the deploy; reads continue.
-- **Bounded retries.** Under a burst on one product, a reservation can still exhaust its 5 attempts
-  with stock left, and its order is cancelled (under-sell, never over-sell). Measured: 30 parallel
-  reservations on stock 10 sold all 10 with 0 exhausted, in two runs.
-- **Release dead-letter.** A release that exhausts its attempts is dead-lettered for manual replay.
-  Measured: 10 parallel releases all applied.
-- **`DeleteProduct`** now also checks `xmin`: a reservation landing between its read and its delete
-  returns a 500 (`DbUpdateConcurrencyException`). The window is milliseconds; left unhandled.
-- **Merge overlap with SEC-XSS-001** in `UpdateProduct.cs`: this branch only touches the handler's
-  `SaveChangesAsync` and the usings, not the validator.
+- **Cart clean-up merges, does not reverse.** Duplicate carts' lines move into the kept cart. A
+  merged line above 100 is capped at 100, and a coupon on a non-kept header is lost only when two
+  duplicates hold different coupons. `Down` drops the index but does not split carts again.
+- **Migration lock.** `AddUniqueCartUserIndex` takes `SHARE ROW EXCLUSIVE` on `cart_headers` and
+  `cart_details` for the migration's transaction: cart writes wait during the deploy; reads continue.
+- **Bounded reservation retries under-sell under heavy contention.** Reservation stays optimistic
+  (lead's call). Every write to the row, releases included, moves `xmin`. Measured on Postgres:
+  30 parallel reservations on stock 10 sold all 10 with 0 exhausted, but in 40-way mixed traffic
+  (20 releases + 20 reservations of one product) 2–3 of 20 reservations exhausted their 5 attempts
+  with stock available. Those orders are cancelled through `StockReservationFailedEvent`; nothing is
+  oversold or lost. If that matters, see the follow-up on an atomic conditional decrement.
+- **SPA shows a generic error on a stale-form refusal.** The API answers 400 with the
+  `ResultModel` message, but `ProductFormModal`'s `catch` (axios rejects on 400) shows
+  `common.error`. The `catch` was left alone because SEC-XSS-001 edits it.
+- **Merge overlap with SEC-XSS-001:** `UpdateProduct.cs` (this branch adds the `Version` property
+  above the validator and changes the handler; the validator rules are untouched) and
+  `ProductFormModal.tsx` (one line in the update payload, not the `catch`). `ProductFormHelpers.ts`
+  is not touched.
+
+### Follow-ups (recorded, not fixed here)
+- `UpsertCart.AddOrIncrementLineAsync`: no unique `(cart_header_id, product_id)` and a
+  read-modify-write count, so concurrent adds of the same product to an existing cart can create
+  duplicate lines or lose an increment.
+- `IdentifiedBehavior` records processed messages after `TxBehavior` commits, outside the
+  transaction. A crash between the two replays the command.
+- `IdentifiedBehavior` on a redelivered command casts `ResultModel<object>` to the command's
+  `ResultModel<T>` and throws `InvalidCastException`. Pre-existing on master; found by the harness.
+  The duplicate is still not re-applied, but the redelivery is dead-lettered as an error.
+- `StockReservedEvent` is published before the transaction commits — REL-OUTBOX-001.
+- TEST-INT-001: commit the Postgres race harness (scratch, see Session Log) as integration tests:
+  reserve race, release contention and replay, version round-trip, cart migration merge, and
+  concurrent first add-to-cart.
+- Optional: if contention under-selling matters, move reservation to an atomic conditional
+  decrement (`UPDATE … SET available_stock = available_stock - n WHERE id = … AND available_stock >= n`)
+  once TEST-INT-001 can test it.
+- SPA: surface the 400 `errorMessage` from the product form (after SEC-XSS-001's `catch` change).
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -134,8 +176,9 @@ results are under Session Log.
   - [x] Implement the fix in the affected slice(s)
   - [x] Add or update a regression test that fails before the fix and passes after
 - [x] **Step 3 — Verification and quality**
-  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 355
-        passed, 0 failed (no SPA change, so no pnpm run)
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — after the review fixes:
+        `dotnet test MangoAspire.sln` 357 passed, 0 failed; `pnpm --dir src/UI/mango-ui lint` and
+        `build` exit 0 (Session Log)
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 108 total, per-project counts
         identical to the baseline
 - [x] **Step 4 — Documentation, memory and completion**
@@ -149,20 +192,24 @@ results are under Session Log.
 - Branch: `fix/DATA-CONC-001-stock-concurrency`
 - Commits (on `origin/master` 7629d78): `ec8f247` fix(products) stock concurrency · `a122178`
   fix(shopping-cart) unique cart per user · `d1b0946` perf(orders) user_id index · `46fdf14`
-  docs(memory) ticket + memory · `7fa10a3` fix(products) regenerate migration after rebase · the
-  ticket update that follows them
+  docs(memory) ticket + memory · `7fa10a3` fix(products) regenerate migration after rebase ·
+  `2233063` docs(ticket) evidence · `7fdac5c` fix(products) address review findings · the ticket
+  commit after it
 - PRs:
 - Files:
-  - Products.API: `Entities/Product.cs`, `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
-    `Features/Products/{ReserveProductStock,ReleaseProductStock,UpdateProduct}.cs`,
+  - Products.API: `Entities/Product.cs`, `Dtos/ProductDto.cs`,
+    `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
+    `Features/Products/{ReserveProductStock,ReleaseProductStock,UpdateProduct,DeleteProduct,GetProducts,GetProductById}.cs`,
     `Data/Migrations/20261204174616_AddProductRowVersion*.cs`, `ProductDbContextModelSnapshot.cs`
   - ShoppingCart.API: `Data/ShoppingCartDbContext.cs`, `Features/Carts/UpsertCart.cs`,
     `Data/Migrations/20261204172822_AddUniqueCartUserIndex*.cs`, `ShoppingCartDbContextModelSnapshot.cs`
   - Orders.API: `Data/EntityTypeConfigurations/OrderHeaderConfiguration.cs`,
     `Data/Migrations/20261204172944_AddOrderHeaderUserIdIndex*.cs`, `OrdersDbContextModelSnapshot.cs`
+  - SPA: `src/UI/mango-ui/src/types/product.ts`, `src/api/productsApi.ts`,
+    `src/pages/AdminProductsPage/ProductFormModal.tsx`
   - Tests: `tests/Services/Products.API.Tests/Data/{ProductDbContextTests,ConflictingWriteInterceptor}.cs`,
-    `.../Features/Products/{Reserve,Release}ProductStockTests.cs`, `UpdateProductTests.cs`;
-    `tests/Services/ShoppingCart.API.Tests/Data/ShoppingCartDbContextTests.cs`,
+    `.../Features/Products/{ReserveProductStock,UpdateProduct,DeleteProduct}Tests.cs` (the
+    `ReleaseProductStockTests.cs` file is deleted); `tests/Services/ShoppingCart.API.Tests/Data/ShoppingCartDbContextTests.cs`,
     `.../Features/Carts/UpsertCartTests.cs`; `tests/Services/Orders.API.Tests/Data/OrdersDbContextTests.cs`
 - Docs: none
 - Memory: `.agent/memory/domains/checkout-saga.md` (Stock concurrency), `.agent/memory/index.md`
@@ -182,26 +229,69 @@ results are under Session Log.
 - **Reserve out of attempts publishes `StockReservationFailedEvent` and returns a failure
   `ResultModel` rather than throwing.** That matches the handler's existing failure paths: a throw
   dead-letters the command and the saga never hears, so the order would hang instead of being
-  cancelled. Release has no failure event, so it rethrows and the message is dead-lettered for
-  replay.
+  cancelled. Release has no failure event, so it rethrew and the message was dead-lettered.
+  *(Release part superseded by review fix 2.)*
 - **`UpdateProduct` conflict → `DataVerificationException` (400)**, the existing business-error
   mapping, rather than a new 409 path in `GlobalExceptionHandler` (shared infrastructure, out of
   scope).
-- **Duplicate-cart clean-up keeps the cart with the smallest `age(xmin)` over its header and lines.**
-  `cart_headers` has no timestamp, so that age (the newest transaction to touch the cart) stands in
-  for "most recently updated", with the id as a tie-break. Rejected: merging duplicate carts (more
-  SQL; the brief asked to keep one), and keeping the cart with most lines (not "most recent").
-- **The clean-up uses a temp table (`ON COMMIT DROP`) and three statements, not one statement with
-  data-modifying CTEs**, so the loser set is computed once and the `ON DELETE CASCADE` foreign key on
-  `cart_details` never meets rows already deleted in the same statement.
-- **`LOCK TABLE cart_headers IN SHARE ROW EXCLUSIVE MODE`** at the start of that migration stops a
-  running instance from inserting a duplicate between the clean-up and `CREATE UNIQUE INDEX`.
+- ~~**Duplicate-cart clean-up keeps the cart with the smallest `age(xmin)`**~~ — *superseded by
+  review fix 5*: `age(xmin)` wraps for frozen tuples and means nothing after a restore, and
+  deleting lines lost data.
+- **The clean-up uses temp tables (`ON COMMIT DROP`) and separate statements, not one statement with
+  data-modifying CTEs**, so the keep/duplicate mapping is computed once and the `ON DELETE CASCADE`
+  foreign key on `cart_details` never meets rows already changed in the same statement.
+- **`LOCK TABLE … IN SHARE ROW EXCLUSIVE MODE`** at the start of that migration stops a running
+  instance from inserting a duplicate cart or line between the merge and `CREATE UNIQUE INDEX`. It
+  covers both `cart_headers` and `cart_details` since review fix 5.
 - **Indexes are configured where each service already configures entities:** inline in
   `ShoppingCartDbContext.OnModelCreating`, and a new `OrderHeaderConfiguration` in Orders
   (`EntityTypeConfigurations/`, as Products and Orders do). `OrderHeader.cs` is untouched because
   SEC-PCI-001 edits it.
 - **Model tests use each service's design-time factory** (`UseNpgsql(...).UseSnakeCaseNamingConvention()`),
   the configuration the migrations are generated from, and read `IDesignTimeModel`.
+
+### Review fixes (code review approved; the lead decided these fixes, 2026-12-04)
+1. **Admin edit overwrote reservations (Medium).** `ProductDto.Version` (from `GetProducts` /
+   `GetProductById`) is round-tripped. `UpdateProduct.Command.Version` (`uint?`) is set as the
+   token's original value, so a stale form → `DataVerificationException` "This product changed since
+   you opened it. Reload it and try again." Absent → old behaviour (Mango.Web keeps working).
+   - SPA: `Product.version?` and `UpdateProductRequest.version?`, and `ProductFormModal` sends
+     `version: editing.version`.
+   - **Deviation from the suggested SPA files:** `FormState` / `productToForm` in
+     `ProductFormHelpers.ts` are not touched. The modal's `editing` prop already is the product as
+     loaded, so its `version` is exactly the version the form opened at. `FormState` holds only
+     input strings. This also leaves SEC-XSS-001's file alone.
+   - `Version` is DTO-only. The products table still has no `version`/`xmin` column (harness), so the
+     CDC payload is unchanged.
+2. **A release could be lost after 5 conflicts (Medium).** It is now an atomic
+   `ExecuteUpdateAsync` increment per product, ordered by product id so two multi-product releases
+   lock rows in the same order. It still moves `xmin`, so stale admin edits and reservations still
+   conflict.
+   - No provider sniffing in production code. The InMemory release tests are deleted.
+   - Reservation stays on the optimistic retry (tested; exhaustion compensates).
+   - `ExecuteUpdateAsync` runs at once inside `TxBehavior`'s transaction. `IdentifiedBehavior` still
+     records one processed message per release, and a redelivered Id is applied once (harness).
+     Release publishes no events.
+3. **Execution-strategy re-run could double-decrement (Low).** `ReserveProductStock` detaches
+   tracked `Product` entries at the start of every attempt.
+   - Checked first: `IdentifiedBehavior` only runs `AnyAsync` (no tracking) before the handler, and
+     Logging/Validation/Tx add no entities.
+   - Even so, only `Product` entries are detached; no blanket `ChangeTracker.Clear()`, so a future
+     pending entity is not dropped.
+4. **Delete racing a reservation → 500 (Low).** `DeleteProduct` maps `DbUpdateConcurrencyException`
+   to `DataVerificationException`.
+5. **Duplicate-cart clean-up could pick the wrong cart and lost lines (Low).** The migration (not
+   yet merged, so edited in place) now merges instead of deleting lines:
+   - It keeps the header with a coupon, then the one with most lines, then the lowest id.
+   - It moves the other carts' lines over and collapses per product (sum, capped at
+     `UpsertCart.MaxLineQuantity` = 100).
+   - It then deletes the empty duplicate headers.
+   - Rejected: copying a non-kept coupon onto the kept header (more SQL for a case that needs two
+     duplicates with different coupons), and inserting only missing products (it would double-count
+     when the kept cart already had duplicate lines).
+6. **Unique-violation catch matched any constraint (Nit).** `UpsertCart` now also requires
+   `ConstraintName == "ix_cart_headers_user_id"`. Real name verified on Postgres:
+   `SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
 
 ## Gotchas
 - `IdentifiedBehavior` runs outside `TxBehavior` and calls `SaveChangesAsync` on the same scoped
@@ -223,9 +313,8 @@ results are under Session Log.
   serialization error, so the transaction remains usable for the retry.
 
 ## Open Questions
-- Should the admin product form round-trip `Version`, so an edit based on stale stock is refused
-  rather than overwriting reservations made while the form was open? That needs the DTO, the SPA and
-  Mango.Web forms (SEC-XSS-001 territory). Not done here.
+- ~~Should the admin product form round-trip `Version`?~~ — resolved by review fix 1 for the SPA.
+  Mango.Web's admin form still omits it (old behaviour).
 - Saga-state concurrency (the backlog's "and to the saga state") is REL-SAGA-001's, per the brief.
 
 ## Blockers
@@ -289,3 +378,58 @@ results are under Session Log.
   - `dotnet format --verify-no-changes MangoAspire.sln --include <the 25 changed .cs files>` → exit
     code 0. The three touched Products test files had no BOM on master (`CHARSET`); fixed with
     `dotnet format whitespace` on those files only.
+- **Review fixes.** Code review approved with findings; the lead decided the six fixes and the
+  follow-ups (Decisions → Review fixes; Risks → Follow-ups). No rebase (the branch already contains
+  master 7629d78).
+  - Real-Postgres harness re-run: throwaway `pgvector/pgvector:pg18` container named
+    `dataconc001-review-26916` on random host port 127.0.0.1:46448, removed afterwards. Command:
+    `RACE_PG_PORT=46448 dotnet run --no-build` in the scratch `racecheck` project. Output lines:
+    - `[PASS] products table has no physical xmin/version column (CDC payload unchanged)`
+    - `[PASS] exactly one of two succeeded, stock 0, one StockReserved + one StockReservationFailed in 25/25 rounds`
+    - `successes=10 finalStock=0 conflictsRetried=51 exhausted=0` → `[PASS] no oversell`
+    - Release (atomic increment), 30 parallel: `errors=0 stock=30 processedMessagesRecorded=30` →
+      `[PASS] every release applied` and `[PASS] IdentifiedBehavior recorded one processed message per release`
+    - Replay of one release Id: `stock=2; second delivery: InvalidCastException (pre-existing IdentifiedBehavior bug)`
+      → `[PASS] a redelivered release (same Id) is applied once`
+    - Mixed 20 releases + 20 reservations, stock 10, three runs:
+      `releaseErrors=0 reserved=18 stock=12 exhausted=2`, then `reserved=17 stock=13 exhausted=3` twice;
+      every run `[PASS] stock == 10 + releases - successful reservations` and
+      `[PASS] reservation events match outcomes`. Failure reason in all cases: `Stock changed
+      concurrently; reservation could not be applied` (see Risks).
+    - Multi-product releases in opposite orders, 20 parallel: `errors=0 stocks=[20,20] deadlocksLogged=0`
+    - Version round-trip: `form opened: stock=10 version=1985 (products.xmin=1985)` →
+      `[PASS] ProductDto.Version is the row's xmin`; after a checkout reserved 3:
+      `save stale form with version: refused: This product changed since you opened it. Reload it and try again.; stock 7`;
+      `save reloaded form (version 1987): ok; stock 15`;
+      `save without version (Mango.Web-style caller): ok; stock 9`.
+    - Cart migration merge: `headers: user-a:a10 | user-b:b20(SAVE10) | user-c:c10 | user-d:d10 | user-e:e10`,
+      `lines: a10/a11x1 | a10/a12x5 | a10/a22x1 | b20/b11x3 | b20/b12x1 | b20/b13x1 | c10/c11x3 | c10/c12x1 | e10/e11x100`
+      → `[PASS] one cart per user: coupon first, then most lines, then lowest id`,
+      `[PASS] duplicates' lines merged into the kept cart (counts summed per product, capped at 100); other carts untouched`;
+      `CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`.
+    - `duplicate insert: SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
+    - `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`;
+      `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`; `ALL CHECKS PASSED`.
+  - `dotnet ef migrations script 20260808105625_AddCdcReplayFenceAndStreamOffsets AddUniqueCartUserIndex`
+    → `LOCK TABLE cart_headers, cart_details IN SHARE ROW EXCLUSIVE MODE;` →
+    `CREATE TEMP TABLE duplicate_cart_headers ON COMMIT DROP AS SELECT id, keep_id …` →
+    `UPDATE cart_details d SET cart_header_id = dch.keep_id …` →
+    `CREATE TEMP TABLE merged_cart_lines ON COMMIT DROP AS SELECT DISTINCT ON (d.cart_header_id, d.product_id) …` →
+    `UPDATE cart_details d SET count = LEAST(m.total, 100) …` → `DELETE FROM cart_details d USING merged_cart_lines m …` →
+    `DELETE FROM cart_headers WHERE id IN (SELECT id FROM duplicate_cart_headers);` →
+    `CREATE UNIQUE INDEX ix_cart_headers_user_id ON cart_headers (user_id);`
+  - Verification on the review-fix tree:
+    - `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`; per project
+      Identity.API 82, Mango.Web 16, Products.API.Tests 5, Products.API 2, ShoppingCart.API 1,
+      ShoppingCart.API.Tests 1, Orders.API.Tests 1 (unchanged).
+    - `dotnet test MangoAspire.sln` → Products.API.Tests `Passed: 52`, ShoppingCart.API.Tests
+      `Passed: 21`, Orders.API.Tests `Passed: 8`, Coupons.API.Tests `Passed: 43`,
+      ChatAgent.App.Tests `Passed: 217`, Mango.Orchestrators.Tests `Passed: 11`,
+      EventBus.RabbitMQ.Tests `Passed: 3`, Payments.API.Tests `Passed: 2`: 357 passed, 0 failed.
+    - `dotnet format --verify-no-changes MangoAspire.sln --include <the 29 .cs files changed vs origin/master>`
+      → exit code 0.
+    - `dotnet ef migrations has-pending-model-changes` for Products.API, ShoppingCart.API and
+      Orders.API → `No changes have been made to the model since the last migration.` (each).
+    - `pnpm install --dir src/UI/mango-ui --frozen-lockfile`, then `pnpm --dir src/UI/mango-ui lint`
+      → `eslint .`, exit 0; `pnpm --dir src/UI/mango-ui build` → `✓ built in 261ms`, exit 0.
+    - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`, exit code 0.
