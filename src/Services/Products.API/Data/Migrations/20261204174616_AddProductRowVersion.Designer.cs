@@ -12,7 +12,7 @@ using Products.API.Data;
 namespace Products.API.Data.Migrations
 {
     [DbContext(typeof(ProductDbContext))]
-    [Migration("20261204172747_AddProductRowVersion")]
+    [Migration("20261204174616_AddProductRowVersion")]
     partial class AddProductRowVersion
     {
         /// <inheritdoc />
@@ -616,6 +616,39 @@ namespace Products.API.Data.Migrations
                             Name = "Kheer",
                             Price = 6.99m,
                             Version = 0u
+                        });
+                });
+
+            modelBuilder.Entity("Products.API.Entities.Setting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("value");
+
+                    b.Property<string>("ValueType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("value_type");
+
+                    b.HasKey("Key")
+                        .HasName("pk_settings");
+
+                    b.ToTable("settings", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Key = "inventory.reorder_threshold",
+                            Value = "10",
+                            ValueType = "Integer"
                         });
                 });
 
