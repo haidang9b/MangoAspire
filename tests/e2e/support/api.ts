@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { request, type APIRequestContext, type APIResponse } from '@playwright/test';
-import { accounts, env, storageStatePath, type Role } from './env';
+import { accounts, env, sessionStoragePath, type Role } from './env';
 
 export interface ResultModel<T> {
     data: T;
@@ -44,16 +44,16 @@ interface OidcUser {
     profile: { sub: string };
 }
 
-interface StorageState {
-    origins: { origin: string; localStorage: { name: string; value: string }[] }[];
+/** The SPA's sessionStorage for this role, saved during setup. */
+export function savedSessionStorage(role: Role): Record<string, string> {
+    return JSON.parse(readFileSync(sessionStoragePath(role), 'utf8')) as Record<string, string>;
 }
 
 /** The OIDC user the SPA stored for this role during setup. */
 export function oidcUser(role: Role): OidcUser {
-    const state = JSON.parse(readFileSync(storageStatePath(role), 'utf8')) as StorageState;
-    const entry = state.origins.flatMap(origin => origin.localStorage).find(item => item.name.startsWith('oidc.user:'));
+    const entry = Object.entries(savedSessionStorage(role)).find(([name]) => name.startsWith('oidc.user:'));
     if (!entry) throw new Error(`No OIDC session for ${role}; the setup project must run first.`);
-    return JSON.parse(entry.value) as OidcUser;
+    return JSON.parse(entry[1]) as OidcUser;
 }
 
 async function json<T>(response: APIResponse, what: string): Promise<T> {
