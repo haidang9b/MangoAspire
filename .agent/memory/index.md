@@ -17,7 +17,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 
 - Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring →
   `.agent/memory/domains/identity.md`
-- Checkout across services, saga state, compensation, `CorrelationId` →
+- Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
+  (`xmin`) →
   `.agent/memory/domains/checkout-saga.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`

@@ -35,6 +35,21 @@ Note the order: the order is created **before** stock is reserved.
 - `Failed` is legacy: rows saved before CHECKOUT-HEALTH-001, when both failures wrote it. Their
   failure step is unrecoverable (both paths ran after `OrderCreated`).
 
+## Stock concurrency (`Products.API`)
+
+- `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin` system column: no
+  physical column and no DDL, so the Debezium `products` payload is unchanged.
+- `ReserveProductStock` / `ReleaseProductStock` retry a `DbUpdateConcurrencyException` (re-read,
+  re-check, re-apply) with jittered backoff. Reserve out of attempts → `StockReservationFailedEvent`
+  (normal compensation). Release out of attempts → rethrown → dead-lettered, not marked processed.
+- Admin `UpdateProduct` conflict → `DataVerificationException` (400). It only covers the read→save
+  window inside the request; the stock typed into the admin form is still last-write-wins.
+- Gotcha: `IdentifiedBehavior` sits outside `TxBehavior` and calls `SaveChangesAsync` on the same
+  scoped `DbContext` after the handler returns. Entities a handler leaves tracked and modified (for
+  example on a failure result) are saved then, outside the transaction.
+- Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
+  stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
+
 ## Read side
 
 - `Features/CheckoutHealth/GetCheckoutHealth.cs` → `GET /api/checkout-health` (gateway route
