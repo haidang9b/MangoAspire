@@ -19,6 +19,7 @@ no unit-test runner, so its AC maps to lint/build plus the Playwright suite. "In
 | AC-7 |      x       |      x      |            |        |
 | AC-8 |              |      x      |     x      |        |
 | AC-9 |      x       |      x      |            |        |
+| AC-10|      x       |      x      |            |        |
 
 ## Scenarios
 - Priority 1: list returns active and inactive coupons; create saves an active upper-cased coupon;

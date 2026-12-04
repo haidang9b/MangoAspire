@@ -82,7 +82,7 @@ public record CouponDto
 }
 ```
 
-- **Rules:** a code is 1–50 characters from `[A-Za-z0-9_-]`, is stored upper-case, is unique ignoring case (checked by the handler; the index is on the stored value), and cannot be changed after creation (carts hold it). `discountAmount` must be greater than 0. There is no delete: deactivate instead, because orders keep the code as text.
+- **Rules:** a code is 1–50 characters from `[A-Za-z0-9_-]`, is stored upper-case, is unique ignoring case (checked by the handler; the unique index on the stored value catches two admins creating it at once, which also answers `400`), and cannot be changed after creation (carts hold it). `discountAmount` must be greater than 0 with at most 2 decimal places, since checkout subtracts it from the order total as-is. There is no delete: deactivate instead, because orders keep the code as text.
 - **Separate writes:** the discount and the active flag are changed by different endpoints, so an admin page that loaded one value before another admin changed it never writes it back.
 - **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code or an unknown id; `401` without a token; `403` without the admin role or `mango` scope.
 - **Deactivation:** an inactive coupon reads as unknown to the public lookup, so `ShoppingCart.API` refuses to apply it and refuses checkout for a cart that already holds it.

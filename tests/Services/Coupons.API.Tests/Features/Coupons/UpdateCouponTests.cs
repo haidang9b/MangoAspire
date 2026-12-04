@@ -88,6 +88,20 @@ public class UpdateCouponTests
     }
 
     [Fact]
+    public void Validate_When_DiscountHasMoreThanTwoDecimals_Then_IsInvalid()
+    {
+        // Arrange
+        var validator = new UpdateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new UpdateCoupon.Command { Id = Guid.NewGuid(), DiscountAmount = 2.555m });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(UpdateCoupon.Command.DiscountAmount));
+    }
+
+    [Fact]
     public void Validate_When_IdIsEmpty_Then_IsInvalid()
     {
         // Arrange

@@ -22,7 +22,11 @@ public class UpdateCoupon
             public Validator()
             {
                 RuleFor(x => x.Id).NotEmpty();
-                RuleFor(x => x.DiscountAmount).GreaterThan(0);
+                // Whole cents only, as in CreateCoupon.
+                RuleFor(x => x.DiscountAmount)
+                    .GreaterThan(0)
+                    .PrecisionScale(18, 2, ignoreTrailingZeros: true)
+                    .WithMessage("Discount amount may have at most 2 decimal places.");
             }
         }
 

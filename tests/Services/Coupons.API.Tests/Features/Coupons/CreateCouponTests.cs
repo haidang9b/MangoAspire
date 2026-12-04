@@ -1,4 +1,7 @@
-﻿using Mango.Core.Exceptions;
+﻿using System.Globalization;
+using Mango.Core.Exceptions;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 
 namespace Coupons.API.Tests.Features.Coupons;
 
@@ -50,6 +53,35 @@ public class CreateCouponTests
         // Assert
         exception.Message.ShouldContain("already exists");
         (await _dbContext.Coupons.CountAsync()).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_UniqueIndexRejectsAConcurrentDuplicate_Then_ThrowsDataVerificationException()
+    {
+        // Arrange: another admin inserted the same code between this handler's check and its
+        // insert, so the database's unique index refuses the save.
+        var options = new DbContextOptionsBuilder<CouponDbContext>()
+            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .AddInterceptors(new UniqueViolationOnSave())
+            .Options;
+        var handler = new CreateCoupon.Command.Handler(new CouponDbContext(options));
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(new CreateCoupon.Command { Code = "RACE10", DiscountAmount = 10 }, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldContain("already exists");
+    }
+
+    private sealed class UniqueViolationOnSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => throw new DbUpdateException(
+                "An error occurred while saving the entity changes.",
+                new PostgresException("duplicate key value violates unique constraint \"ix_coupons_code\"",
+                    "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
     }
 
     [Fact]
@@ -114,6 +146,38 @@ public class CreateCouponTests
         // Assert
         result.IsValid.ShouldBeFalse();
         result.Errors.ShouldContain(e => e.PropertyName == nameof(CreateCoupon.Command.Code));
+    }
+
+    [Theory]
+    [InlineData("2.555")]   // a fraction of a cent would reach the order total at checkout
+    [InlineData("0.001")]
+    public void Validate_When_DiscountHasMoreThanTwoDecimals_Then_IsInvalid(string amount)
+    {
+        // Arrange
+        var validator = new CreateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new CreateCoupon.Command { Code = "SUMMER10", DiscountAmount = decimal.Parse(amount, CultureInfo.InvariantCulture) });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(CreateCoupon.Command.DiscountAmount));
+    }
+
+    [Theory]
+    [InlineData("2.5")]
+    [InlineData("2.50")]
+    [InlineData("12.99")]
+    public void Validate_When_DiscountHasAtMostTwoDecimals_Then_IsValid(string amount)
+    {
+        // Arrange
+        var validator = new CreateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new CreateCoupon.Command { Code = "SUMMER10", DiscountAmount = decimal.Parse(amount, CultureInfo.InvariantCulture) });
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
     }
 
     [Theory]

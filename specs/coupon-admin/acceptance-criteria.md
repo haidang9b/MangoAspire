@@ -15,7 +15,7 @@ sub-item, with each test or command in backticks.
   - Evidence: xUnit `HandleAsync_When_CodeIsNew_Then_SavesActiveCouponWithUpperCasedCode` (upper-casing); the SPA trims before sending and the validator refuses surrounding whitespace (`Validate_When_CodeIsMalformed_Then_IsInvalid`).
 - [x] AC-3: Given a coupon `SUMMER10` exists, when an admin creates `summer10`, then the request is
   refused with "already exists" and nothing is saved.
-  - Evidence: xUnit `HandleAsync_When_CodeExistsInAnotherCase_Then_ThrowsDataVerificationException`.
+  - Evidence: xUnit `HandleAsync_When_CodeExistsInAnotherCase_Then_ThrowsDataVerificationException`; when two admins create it at once, `HandleAsync_When_UniqueIndexRejectsAConcurrentDuplicate_Then_ThrowsDataVerificationException`.
 - [x] AC-4: Given a create request with an empty code, a code over 50 characters, a code with
   characters other than letters, digits, `-` and `_`, or an amount of zero or less, when it is
   validated, then it is refused.
@@ -41,6 +41,10 @@ sub-item, with each test or command in backticks.
 - [x] AC-9: Given an existing coupon, when an admin sets its status (`PUT /api/coupons/{id}/status`),
   then only its active flag changes; an unknown id is refused with "Coupon not found".
   - Evidence: xUnit `HandleAsync_When_Deactivated_Then_IsInactiveAndDiscountUnchanged`, `HandleAsync_When_Reactivated_Then_IsActive`, `HandleAsync_When_CouponNotFound_Then_ThrowsDataVerificationException` (in `SetCouponStatusTests.cs`).
+
+- [x] AC-10: Given a discount amount with more than 2 decimal places, when an admin creates a coupon
+  or updates its discount, then it is refused, so a fraction of a cent never reaches an order total.
+  - Evidence: xUnit `Validate_When_DiscountHasMoreThanTwoDecimals_Then_IsInvalid` (CreateCoupon and UpdateCoupon), `Validate_When_DiscountHasAtMostTwoDecimals_Then_IsValid`.
 
 ## Non-functional
 - [x] Security: no new unauthenticated surface; every write endpoint requires the `Admin` policy

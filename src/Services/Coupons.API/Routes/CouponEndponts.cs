@@ -36,8 +36,8 @@ public static class CouponEndponts
             adminGroup.MapPost("/", async (CreateCoupon.Command command, ISender sender) =>
             {
                 var result = await sender.SendAsync(command);
-                // Points at the lookup, which is by code (stored upper-case), not by id.
-                return Results.Created($"/api/coupons/{command.Code.ToUpperInvariant()}", result);
+                // Points at the lookup, which is by stored code, not by id.
+                return Results.Created($"/api/coupons/{CreateCoupon.NormalizeCode(command.Code)}", result);
             });
 
             // Discount and status are separate writes, so neither sends back a stale copy of the other.
