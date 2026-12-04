@@ -17,12 +17,12 @@ namespace Mango.SagaOrchestrators.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.2")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("Mango.SagaOrchestrators.Entities.CheckoutSagaState", b =>
+            modelBuilder.Entity("Mango.Orchestrators.Entities.CheckoutSagaState", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()

@@ -30,7 +30,7 @@ public class CompleteOrderTests
             LastName = "L",
             Email = "E",
             Phone = "P",
-            CardNumber = "1234",
+            CardLast4 = "1234",
             CouponCode = "DISCOUNT10",
             OrderDetails = new List<OrderDetails>()
         };

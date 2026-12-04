@@ -1,3 +1,5 @@
+﻿using Orders.API.Entities;
+
 namespace Orders.API.Tests.Features.Orders;
 
 public class CreateOrderTests
@@ -30,11 +32,10 @@ public class CreateOrderTests
             Email = "john.doe@example.com",
             CartTotalItems = 2,
             OrderTotal = 100.50m,
-            CardNumber = "1234567812345678",
+            PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+            CardLast4 = "5678",
             CouponCode = "SAVE10",
-            CVV = "123",
             DiscountTotal = 10m,
-            ExpiryMonthYear = "12/25",
             Phone = "1234567890",
             PickupDate = DateTime.Now.AddDays(1),
             CartDetails = new List<CartCheckedOutEvent.CartDetailsDto>
@@ -62,9 +63,25 @@ public class CreateOrderTests
         savedOrder.UserId.ShouldBe(cartEvent.UserId);
         savedOrder.OrderDetails.ShouldNotBeEmpty();
         savedOrder.OrderDetails.Count.ShouldBe(1);
+        savedOrder.CardLast4.ShouldBe("5678");
 
         _integrationEventServiceMock.Verify(x =>
             x.AddAndSaveEventAsync(It.Is<OrderCreatedEvent>(e => e.CorrelationId == correlationId && e.OrderId == result.Data)),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData("CardNumber")]
+    [InlineData("CVV")]
+    [InlineData("ExpiryMonthYear")]
+    [InlineData("PaymentToken")]
+    public void OrderHeader_When_Inspected_Then_StoresNoCardDataOrToken(string field)
+    {
+        // Arrange
+        var properties = typeof(OrderHeader).GetProperties();
+
+        // Act & Assert - only the last four digits are kept on an order.
+        properties.ShouldNotContain(p => string.Equals(p.Name, field, StringComparison.OrdinalIgnoreCase));
+        properties.ShouldContain(p => p.Name == nameof(OrderHeader.CardLast4));
     }
 }

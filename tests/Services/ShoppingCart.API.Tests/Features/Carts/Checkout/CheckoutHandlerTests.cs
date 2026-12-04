@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging.Abstractions;
 using ShoppingCart.API.Features.Carts.Checkout;
+using System.Text.Json;
 
 namespace ShoppingCart.API.Tests.Features.Carts;
 
@@ -248,6 +249,86 @@ public class CheckoutHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_PublishesPaymentTokenAndLast4InsteadOfCard()
+    {
+        // Arrange
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId);
+
+        var published = CapturePublishedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111 1111 1111 1234", "737"), CancellationToken.None);
+
+        // Assert
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.PaymentToken.ShouldStartWith("tok_");
+        checkedOut.PaymentToken.Length.ShouldBeGreaterThan("tok_".Length);
+        checkedOut.PaymentToken.ShouldNotContain("4111111111111234");
+        checkedOut.CardLast4.ShouldBe("1234");
+        JsonSerializer.Serialize(checkedOut).ShouldNotContain("4111111111111234");
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_SameCardChecksOutTwice_Then_PublishesDifferentTokens()
+    {
+        // Arrange - a token derived from the card (e.g. a hash) would repeat; a random one must not.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+
+        var published = CapturePublishedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await SeedCartAsync(userId);
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+        await SeedCartAsync(userId);
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+
+        // Assert
+        published.Count.ShouldBe(2);
+        published[0].PaymentToken.ShouldNotBe(published[1].PaymentToken);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CardNumberHasFewerThanFourDigits_Then_PublishesNullCardLast4()
+    {
+        // Arrange
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId);
+
+        var published = CapturePublishedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("12-3", "1"), CancellationToken.None);
+
+        // Assert
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.CardLast4.ShouldBeNull();
+        checkedOut.PaymentToken.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Theory]
+    [InlineData("CardNumber")]
+    [InlineData("CVV")]
+    [InlineData("ExpiryMonthYear")]
+    public void CartCheckedOutEvent_When_Inspected_Then_HasNoCardDataProperty(string cardField)
+    {
+        // Arrange
+        var properties = typeof(CartCheckedOutEvent).GetProperties();
+
+        // Act & Assert - the event is stored by the saga and queued in RabbitMQ.
+        properties.ShouldNotContain(p => string.Equals(p.Name, cardField, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task HandleAsync_When_CartNotFound_Then_ThrowsDataVerificationException()
     {
         // Arrange
@@ -272,6 +353,43 @@ public class CheckoutHandlerTests
         await Should.ThrowAsync<DataVerificationException>(async () =>
             await handler.HandleAsync(requestDto, CancellationToken.None));
     }
+
+    /// <summary>Seeds a one-line cart for the user; checkout deletes it, so call it per checkout.</summary>
+    private async Task SeedCartAsync(string userId)
+    {
+        var productId = await SeedProductAsync(10.00m);
+        var cartHeaderId = Guid.NewGuid();
+
+        _dbContext.CartHeaders.Add(new CartHeader { Id = cartHeaderId, UserId = userId, CouponCode = "" });
+        _dbContext.CartDetails.Add(new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = productId, Count = 1 });
+        await _dbContext.SaveChangesAsync();
+    }
+
+    private List<CartCheckedOutEvent> CapturePublishedEvents()
+    {
+        var published = new List<CartCheckedOutEvent>();
+        _eventBusMock
+            .Setup(bus => bus.PublishAsync(It.IsAny<CartCheckedOutEvent>()))
+            .Callback<CartCheckedOutEvent>(published.Add)
+            .Returns(Task.CompletedTask);
+
+        return published;
+    }
+
+    private static CheckoutDto CreateCheckout(string cardNumber, string cvv) => new()
+    {
+        CheckoutRequestDto = new CheckoutRequestDto
+        {
+            FirstName = "Test",
+            LastName = "User",
+            Email = "test@user.com",
+            Phone = "1234567890",
+            CardNumber = cardNumber,
+            CVV = cvv,
+            ExpiryMonthYear = "12/30",
+            OrderTotal = 10.00m
+        }
+    };
 
     /// <summary>
     /// Seeds a replicated product. Totals are now computed from these prices rather than taken

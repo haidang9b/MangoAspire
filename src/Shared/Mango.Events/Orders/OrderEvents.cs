@@ -21,7 +21,7 @@ public record CancelOrderCommand(Guid CorrelationId, Guid OrderId, string Reason
 
 public record CompleteOrderCommand(Guid CorrelationId, Guid OrderId) : IntegrationEvent;
 
-public record CreatePaymentCommand(Guid CorrelationId, Guid OrderId, decimal OrderTotal, string CardNumber, string CVV, string ExpiryMonthYear, string Email) : IntegrationEvent;
+public record CreatePaymentCommand(Guid CorrelationId, Guid OrderId, decimal OrderTotal, string PaymentToken, string? CardLast4, string Email) : IntegrationEvent;
 
 
 public record ReserveProductStockCommand : IntegrationEvent

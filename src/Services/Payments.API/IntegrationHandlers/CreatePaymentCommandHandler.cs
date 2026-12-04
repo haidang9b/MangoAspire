@@ -17,9 +17,8 @@ public class CreatePaymentCommandHandler(
             CorrelationId = @event.CorrelationId,
             OrderId = @event.OrderId,
             OrderTotal = @event.OrderTotal,
-            CardNumber = @event.CardNumber,
-            CVV = @event.CVV,
-            ExpiryMonthYear = @event.ExpiryMonthYear,
+            PaymentToken = @event.PaymentToken,
+            CardLast4 = @event.CardLast4,
             Email = @event.Email
         });
     }

@@ -30,6 +30,7 @@ public class CheckoutSagaOrchestrator(
             CartId = @event.CartId,
             UserId = @event.UserId,
             StatusId = OrderStatus.Started,
+            // The event carries a payment token, never the card, so this state holds no card data.
             ContextData = SerializeContext(@event),
         };
 
@@ -86,9 +87,8 @@ public class CheckoutSagaOrchestrator(
             saga.Id,
             saga.OrderId.GetValueOrDefault(),
             context.OrderTotal,
-            context.CardNumber,
-            context.CVV,
-            context.ExpiryMonthYear ?? "",
+            context.PaymentToken,
+            context.CardLast4,
             context.Email
         ));
     }

@@ -24,11 +24,14 @@ public record CartCheckedOutEvent : IntegrationEvent
 
     public required string Email { get; set; }
 
-    public required string CardNumber { get; set; }
+    /// <summary>
+    /// Opaque token standing in for the card. Never derived from the card number; the card itself
+    /// never leaves ShoppingCart.API.
+    /// </summary>
+    public required string PaymentToken { get; set; }
 
-    public required string CVV { get; set; }
-
-    public string? ExpiryMonthYear { get; set; }
+    /// <summary>Last four digits of the card, for display only; null when unknown.</summary>
+    public string? CardLast4 { get; set; }
 
     public int CartTotalItems { get; set; }
 

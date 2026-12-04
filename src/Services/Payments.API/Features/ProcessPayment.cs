@@ -10,9 +10,9 @@ public class ProcessPayment
         public required Guid CorrelationId { get; init; }
         public required Guid OrderId { get; init; }
         public required decimal OrderTotal { get; init; }
-        public required string CardNumber { get; init; }
-        public required string CVV { get; init; }
-        public required string ExpiryMonthYear { get; init; }
+        /// <summary>Opaque token for the card; Payments never receives the card itself.</summary>
+        public required string PaymentToken { get; init; }
+        public string? CardLast4 { get; init; }
         public required string Email { get; init; }
     }
 
@@ -23,8 +23,7 @@ public class ProcessPayment
             RuleFor(x => x.CorrelationId).NotEmpty();
             RuleFor(x => x.OrderId).NotEmpty();
             RuleFor(x => x.OrderTotal).GreaterThan(0);
-            RuleFor(x => x.CardNumber).NotEmpty();
-            RuleFor(x => x.CVV).NotEmpty();
+            RuleFor(x => x.PaymentToken).NotEmpty();
         }
     }
 

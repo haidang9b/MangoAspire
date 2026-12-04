@@ -168,9 +168,9 @@ export async function publishCartCheckedOut(role: Role, product: Product, count:
         PickupDate: new Date(Date.now() + 86_400_000).toISOString(),
         Phone: '111111111111',
         Email: accounts[role].userName,
-        CardNumber: '4111111111111111',
-        CVV: '123',
-        ExpiryMonthYear: '12/30',
+        // The event carries a payment token, never the card (SEC-PCI-001).
+        PaymentToken: `tok_${randomUUID().replaceAll('-', '')}`,
+        CardLast4: '1111',
         CartTotalItems: count,
         CartDetails: [{ Id: randomUUID(), CartHeaderId: cartId, Count: count, ProductId: product.id }],
     };

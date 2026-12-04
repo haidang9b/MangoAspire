@@ -4,6 +4,8 @@ namespace Mango.Orchestrators.Tests.Sagas;
 
 public class CheckoutSagaOrchestratorTests
 {
+    private const string PaymentToken = "tok_0123456789abcdef0123456789abcdef";
+
     private readonly Mock<IEventBus> _eventBusMock = new();
     private readonly Mock<ISagaRepository> _sagaRepositoryMock = new();
     private readonly List<OrderStatus> _savedStatuses = [];
@@ -55,6 +57,59 @@ public class CheckoutSagaOrchestratorTests
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
     }
 
+    [Fact]
+    public async Task StartAsync_When_CartCheckedOut_Then_StoresContextWithTokenAndNoCardData()
+    {
+        // Arrange
+        CheckoutSagaState? saved = null;
+        _sagaRepositoryMock
+            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
+            .Callback<CheckoutSagaState>(saga => saved = saga)
+            .Returns(Task.CompletedTask);
+
+        var checkedOut = new CartCheckedOutEvent
+        {
+            CartId = Guid.NewGuid(),
+            UserId = "user-1",
+            CouponCode = "",
+            FirstName = "First",
+            LastName = "Last",
+            Email = "user@example.com",
+            PaymentToken = PaymentToken,
+            CardLast4 = "1111",
+        };
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        saved.ShouldNotBeNull();
+        saved.ContextData.ShouldContain(PaymentToken);
+        saved.ContextData.ShouldNotContain("CardNumber", Case.Insensitive);
+        saved.ContextData.ShouldNotContain("CVV", Case.Insensitive);
+        saved.ContextData.ShouldNotContain("ExpiryMonthYear", Case.Insensitive);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_StockReserved_Then_PublishesPaymentCommandWithTokenAndLast4()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.OrderCreated);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.StockReserved]);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CreatePaymentCommand>(c =>
+            c.CorrelationId == saga.Id &&
+            c.OrderId == saga.OrderId &&
+            c.OrderTotal == 42.50m &&
+            c.PaymentToken == PaymentToken &&
+            c.CardLast4 == "1111" &&
+            c.Email == "user@example.com")), Times.Once);
+    }
+
     private CheckoutSagaState CreateSaga(OrderStatus status)
     {
         var cartId = Guid.NewGuid();
@@ -66,8 +121,9 @@ public class CheckoutSagaOrchestratorTests
             FirstName = "First",
             LastName = "Last",
             Email = "user@example.com",
-            CardNumber = "4111111111111111",
-            CVV = "123",
+            OrderTotal = 42.50m,
+            PaymentToken = PaymentToken,
+            CardLast4 = "1111",
             CartDetails = [new CartCheckedOutEvent.CartDetailsDto { ProductId = Guid.NewGuid(), Count = 2 }],
         };
 
