@@ -19,6 +19,12 @@ public static class SettingEndpoints
                 return Results.Ok(result);
             });
 
+            group.MapPut("/", async (UpdateSetting.Command command, ISender sender) =>
+            {
+                var result = await sender.SendAsync(command);
+                return Results.Ok(result);
+            });
+
             return group;
         }
     }
