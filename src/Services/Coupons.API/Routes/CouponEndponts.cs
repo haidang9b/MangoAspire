@@ -1,5 +1,5 @@
-﻿using Coupons.API.Extensions;
-using Coupons.API.Features.Coupons;
+﻿using Coupons.API.Features.Coupons;
+using Mango.Infrastructure.Extensions;
 
 namespace Coupons.API.Routes;
 

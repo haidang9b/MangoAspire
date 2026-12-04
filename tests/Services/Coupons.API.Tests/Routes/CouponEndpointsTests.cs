@@ -1,5 +1,5 @@
-﻿using Coupons.API.Extensions;
-using Coupons.API.Routes;
+﻿using Coupons.API.Routes;
+using Mango.Infrastructure.Extensions;
 using Mediator.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;

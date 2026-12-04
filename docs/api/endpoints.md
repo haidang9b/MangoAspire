@@ -58,7 +58,7 @@ options.AddPolicy("ApiScope", policy =>
 Use this pattern for any new scope-based policy. A plain `policy.RequireClaim("scope", "mango")` silently passes under Duende and fails under OpenIddict.
 
 ### Admin Policy
-Admin-only endpoints use an `Admin` policy: the `mango` scope (whitespace-split, as above) **and** the admin role. The role arrives as `role`, or as `ClaimTypes.Role` once JwtBearer maps inbound claims, and its letter case differs between providers, so the policy accepts either claim type and compares case-insensitively. Both providers put the role in the access token.
+Admin-only endpoints use the shared `Admin` policy from `Mango.Infrastructure.Extensions.AuthorizationOptionsExtensions` (register it with `options.AddAdminPolicy()`, require it with `RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy)`): the `mango` scope (whitespace-split, as above) **and** the admin role. The role arrives as `role`, or as `ClaimTypes.Role` once JwtBearer maps inbound claims, and its letter case differs between providers, so the policy accepts either claim type and compares case-insensitively. Both providers put the role in the access token.
 
 ## Coupons.API
 

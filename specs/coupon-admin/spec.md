@@ -38,9 +38,9 @@ away: it can no longer be applied to a cart, and a cart that already holds it is
   `AuthorizationController.GetDestinations`). The check is only as strong as registration: today
   both providers let a new account pick the Admin role, tracked in
   `.agent/tickets/SEC-REGISTER-001/ticket.md`.
-- The admin policy is a copy of the one on the unmerged `feat/checkout-health-dashboard` branch
-  (`Mango.Orchestrators/Extensions/AuthorizationOptionsExtensions.cs`), not a move to shared code,
-  so the two branches do not conflict. Consolidating the two copies is follow-up work.
+- The admin policy is shared with Mango.Orchestrators' checkout health endpoint, in
+  `Mango.Infrastructure/Extensions/AuthorizationOptionsExtensions.cs`. (It started as a copy while
+  the two branches were unmerged, and was moved after the merge.)
 - Deactivation needs no change in ShoppingCart: `ApplyCoupon` and `CheckoutHandler` already treat a
   null lookup payload as an invalid coupon.
 - Codes are stored upper-case and limited to letters, digits, `-` and `_` (max 50, matching

@@ -1,8 +1,13 @@
 ﻿using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 
-namespace Mango.Orchestrators.Extensions;
+namespace Mango.Infrastructure.Extensions;
 
+/// <summary>
+/// The <c>Admin</c> policy shared by every service with admin-only endpoints (Mango.Orchestrators'
+/// checkout health, Coupons.API's coupon admin). Register it with <c>AddAdminPolicy()</c> and
+/// require it with <c>RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy)</c>.
+/// </summary>
 public static class AuthorizationOptionsExtensions
 {
     public const string AdminPolicy = "Admin";

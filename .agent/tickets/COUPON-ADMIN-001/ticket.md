@@ -86,8 +86,9 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
 - Deactivate rather than delete: orders keep the coupon code as text.
 - Codes are immutable after creation; a rename would break every cart that already applied it.
 - Codes are stored upper-case and restricted to `[A-Za-z0-9_-]`; the lookup stays case-sensitive.
-- Admin policy copied, not moved to shared code, to avoid conflicting with the unmerged
-  checkout-health branch.
+- Admin policy first copied from the unmerged checkout-health branch, then moved to
+  `Mango.Infrastructure/Extensions/AuthorizationOptionsExtensions.cs` once both were on this branch
+  (review follow-up); its tests stay in `Mango.Orchestrators.Tests`.
 - The review found that self-registration lets anyone pick the Admin role (pre-existing, in both
   identity providers), which makes the admin endpoints reachable by anyone. User chose a separate
   ticket: `.agent/tickets/SEC-REGISTER-001/ticket.md`. Until it lands, the coupon admin's

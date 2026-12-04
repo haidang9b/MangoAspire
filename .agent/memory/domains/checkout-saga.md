@@ -38,8 +38,9 @@ Note the order: the order is created **before** stock is reserved.
 ## Read side
 
 - `Features/CheckoutHealth/GetCheckoutHealth.cs` → `GET /api/checkout-health` (gateway route
-  `checkout-health-route`), the service's only HTTP endpoint. Policy `Admin`
-  (`Extensions/AuthorizationOptionsExtensions.cs`): `mango` scope + `role` = admin, case-insensitive.
+  `checkout-health-route`), the service's only HTTP endpoint. Policy `Admin`, shared with Coupons.API
+  (`src/Shared/Mango.Infrastructure/Extensions/AuthorizationOptionsExtensions.cs`): `mango` scope +
+  `role` = admin, case-insensitive. Its tests are in `Mango.Orchestrators.Tests/Extensions/AdminPolicyTests.cs`.
   Feeds the SPA page `/admin/checkout-health`.
 - A new `OrderStatus` value must also be mapped in that handler, or it only counts as checked out.
 
