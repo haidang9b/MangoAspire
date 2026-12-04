@@ -31,10 +31,16 @@ graph LR
 ```
 
 ### 1. Publishing Flow
+Services with a database never call `PublishAsync` from a handler. They write the event to a
+**transactional outbox** in the same transaction as the business change, and a relay publishes it
+after commit — see [Transactional outbox](#transactional-outbox). The relay, and Payments.API (which
+has no database), then publish like this:
+
 1.  **Serialization**: When `PublishAsync<T>(event)` is called, the event object is serialized to JSON.
 2.  **Routing**: The event's class name (e.g., `OrderCreatedEvent`) is used as the **Routing Key**.
 3.  **Delivery**: The message is sent to a RabbitMQ **Exchange** (named in `appsettings.json`, e.g., `orders-events`).
-4.  **Resilience**: If the connection is lost, a persistent channel and `ResiliencePipeline` ensure retries.
+4.  **Publisher confirms**: the publish channel has confirms and confirm tracking enabled, so `PublishAsync` completes only when the broker has accepted the message, and throws on a nack. A message the broker confirms but cannot route to any queue (`basic.return`, e.g. an event nobody subscribes to) is logged as a warning and not retried.
+5.  **Resilience**: a failed publish is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time; then the exception surfaces to the caller.
 
 ### 2. Subscribing Flow
 1.  **Registration**: In `Program.cs`, `AddSubscription<TEvent, THandler>` registers the handler in the DI container and maps the event type to the routing key.
@@ -124,6 +130,104 @@ Configure the connection settings.
 
 ---
 
+## Transactional outbox
+
+Publishing from inside a handler is not atomic with the database: a save that fails after the
+publish leaves other services acting on something that never happened, and a publish that fails
+after the save loses the event. The outbox (`src/Shared/Mango.Infrastructure/Outbox/`) closes both
+gaps. ShoppingCart.API, Products.API, Orders.API and Mango.Orchestrators use it.
+
+```mermaid
+graph LR
+    Handler -->|Enqueue + SaveChangesAsync| DB[(outbox_messages)]
+    DB -->|commit wakes| Relay[OutboxRelay]
+    Relay -->|PublishAsync, confirmed| Exchange{Exchange}
+```
+
+1. **Enqueue** — `IOutbox.Enqueue(event)` adds an `OutboxMessage` to the handler's own `DbContext`.
+   The handler's `SaveChangesAsync` writes it in the same transaction as the business change. A
+   rollback or a failed save leaves no row, so nothing is published.
+2. **Wake** — `OutboxInterceptor` signals the relay once rows are committed: on `TransactionCommitted`
+   inside `TxBehavior` (or Orders' `TransactionBehavior`), or straight after `SaveChanges` when no
+   transaction is open (the saga's repository).
+3. **Relay** — `OutboxRelay<TDbContext>`, a `BackgroundService` per service, claims due rows
+   (`Pending`, or `InProgress` with an expired claim), publishes each, and marks it `Published`. A
+   failed publish goes back to `Pending` with exponential backoff; after `MaxAttempts` it becomes
+   `Failed` and is kept for inspection. Without a signal the relay polls every `PollInterval`.
+4. **Claim** — compare-and-set on the row's `concurrency_stamp`, so two instances never publish the
+   same row; a crashed relay's claim expires after `ClaimDuration`.
+5. **Prune** — `Published` rows older than `PublishedRetention` are deleted every `PruneInterval`.
+
+**Delivery is at least once.** The row's `id` is the event's own `IntegrationEvent.Id`, so a retry
+republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages).
+
+### Table `outbox_messages`
+
+| Column | Notes |
+| --- | --- |
+| `id` | The event's `Id` (primary key) |
+| `event_type` | `Namespace.Type, Assembly`, used to deserialize |
+| `content` | The JSON payload. Checkout events still carry card data; never log it |
+| `state` | `0` Pending, `1` InProgress, `2` Published, `3` Failed |
+| `attempts`, `next_attempt_at`, `last_error` | Retry bookkeeping; `next_attempt_at` is the claim expiry while InProgress |
+| `created_at`, `published_at` | Indexed with `state` as `(state, created_at)` |
+| `transaction_id` | The DB transaction that wrote it (indexed), for correlating with logs |
+
+### Adopting it in a service (DI requirements)
+
+```csharp
+// Extensions/IServiceCollectionExtensions.cs
+services.AddPostgresDbContext<MyDbContext>(connectionString,
+    doMoreDbContextOptionsConfigure: (sp, options) => options.AddInterceptors(
+        sp.GetRequiredService<PerformanceInterceptor>(),
+        sp.GetRequiredService<OutboxInterceptor>()));
+services.AddOutbox<MyDbContext>(); // IOutbox, the relay, OutboxOptions
+
+// MyDbContext.OnModelCreating
+modelBuilder.ApplyOutboxConfiguration();
+```
+
+Then add a migration and register `AddRabbitMQEventBus` as usual — the relay publishes through `IEventBus`.
+
+### Configuration (`appsettings.json`, optional — defaults shown)
+
+```json
+"Outbox": {
+  "BatchSize": 20,
+  "PollInterval": "00:00:05",
+  "ClaimDuration": "00:05:00",
+  "MaxAttempts": 20,
+  "RetryBaseDelay": "00:00:01",
+  "RetryMaxDelay": "00:05:00",
+  "PublishedRetention": "1.00:00:00",
+  "PruneInterval": "01:00:00"
+}
+```
+
+Keep `ClaimDuration` above the bus's worst-case publish time, its own retries included.
+
+### Operating it
+
+```sql
+-- What is stuck or failed?
+SELECT id, event_type, state, attempts, next_attempt_at, last_error
+FROM outbox_messages WHERE state IN (0, 1, 3) ORDER BY created_at;
+
+-- Retry a Failed row once the cause is fixed.
+UPDATE outbox_messages SET state = 0, attempts = 0, next_attempt_at = now() WHERE id = '<id>';
+```
+
+### How to test
+
+- Unit tests: `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj`
+  (relay, claim, backoff, pruning, interceptor) and
+  `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj` (confirms and retries).
+- Manually, with the AppHost running: stop the RabbitMQ container, check out a cart — the request
+  succeeds and the row waits as `Pending` in `outbox_messages` with a growing `attempts`. Start
+  RabbitMQ again and the saga continues within the retry delay.
+
+---
+
 ## Switching Implementations
 
 To switch from RabbitMQ to Azure Service Bus (or vice versa), you need to update two places:
@@ -175,18 +279,26 @@ public record OrderCreatedEvent(Guid OrderId, string UserId) : IntegrationEvent;
 ```
 
 ### Publishing
-Inject `IEventBus` and call `PublishAsync`.
+In a service with a database, inject `IOutbox` and enqueue the event **before** the handler's
+`SaveChangesAsync`, so the event and the business change commit together:
 
 ```csharp
-public class OrderService(IEventBus eventBus)
+internal class Handler(OrdersDbContext dbContext, IOutbox outbox)
+    : IRequestHandler<Command, ResultModel<Guid>>
 {
-    public async Task CreateOrder(Order order)
+    public async Task<ResultModel<Guid>> HandleAsync(Command request, CancellationToken cancellationToken)
     {
-        // ... business logic ...
-        await eventBus.PublishAsync(new OrderCreatedEvent(order.Id, order.UserId));
+        dbContext.OrderHeaders.Add(orderHeader);
+        outbox.Enqueue(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id));
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return ResultModel<Guid>.Create(orderHeader.Id);
     }
 }
 ```
+
+Only a service without a database (today, Payments.API) injects `IEventBus` and calls
+`PublishAsync` directly, and it must not do so inside a database transaction.
 
 ### Handling
 Implement `IIntegrationEventHandler<T>`.

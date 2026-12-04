@@ -28,6 +28,22 @@ Correlation is carried by the saga `Id`, propagated as `CorrelationId` on every 
 
 Note the order: the order is created **before** stock is reserved.
 
+## Publishing (transactional outbox, REL-OUTBOX-001)
+
+- Every saga hop except Payments writes its message to `outbox_messages` via `IOutbox.Enqueue`
+  (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
+  `docs/EVENT_BUS.md#transactional-outbox`.
+- **Orchestrator ordering matters:** `outbox.Enqueue(cmd)` must come *before*
+  `sagaRepository.SaveAsync(saga)`. `Enqueue` only adds to the change tracker; the repository's
+  `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command atomically. Enqueue after
+  the save and the command is silently never written.
+- Outbox PK = the event's own `Id`. Enqueuing a command whose `Id` already exists (e.g. a
+  deterministic command Id re-sent on redelivery) fails the whole step's save — so a saga state
+  guard must run before enqueue.
+- Payments.API has no DB: it still publishes directly (no outbox) — a follow-up.
+- Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
+  `IdentifiedBehavior`, the orchestrator does not.
+
 ## Compensation
 
 - Stock reservation fails → `CancelOrderCommand` → status `StockReservedFailed`.
