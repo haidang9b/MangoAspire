@@ -1,0 +1,48 @@
+{
+    "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)",
+    "tolerance":  0.1,
+    "skills":  {
+                   "add-feature-slice":  {
+                                             "with_skill_pass_rate":  0.93,
+                                             "without_skill_pass_rate":  0.93,
+                                             "verdict":  "neutral",
+                                             "evals_sha":  "7600ad17fad4",
+                                             "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                         },
+                   "analyze-requirement":  {
+                                               "with_skill_pass_rate":  0.89,
+                                               "without_skill_pass_rate":  0.89,
+                                               "verdict":  "neutral",
+                                               "evals_sha":  "5d9d7ab1eb4b",
+                                               "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                           },
+                   "code-review":  {
+                                       "with_skill_pass_rate":  1,
+                                       "without_skill_pass_rate":  0.85,
+                                       "verdict":  "helps",
+                                       "evals_sha":  "c0d005d73c13",
+                                       "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                   },
+                   "create-unit-test":  {
+                                            "with_skill_pass_rate":  1,
+                                            "without_skill_pass_rate":  1,
+                                            "verdict":  "neutral",
+                                            "evals_sha":  "746e01dda5fa",
+                                            "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                        },
+                   "generate-commit":  {
+                                           "with_skill_pass_rate":  1,
+                                           "without_skill_pass_rate":  1,
+                                           "verdict":  "neutral",
+                                           "evals_sha":  "49c3972afcb0",
+                                           "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                       },
+                   "run-tests":  {
+                                     "with_skill_pass_rate":  1,
+                                     "without_skill_pass_rate":  1,
+                                     "verdict":  "neutral",
+                                     "evals_sha":  "170b4187a7e6",
+                                     "source":  "run 20261116-185611 at a8e4ae8, 1 run per config (HARNESS-NATIVE-001 Task 11)"
+                                 }
+               }
+}
