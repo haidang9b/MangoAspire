@@ -71,8 +71,8 @@ stateDiagram-v2
     StockReserveFailed --> CancelOrderCommand
     
     Completed --> [*]
-    PaymentFailed --> [*] : Status = Failed
-    StockReserveFailed --> [*] : Status = Failed
+    PaymentFailed --> [*] : Status = PaymentFailed
+    StockReserveFailed --> [*] : Status = StockReservedFailed
 ```
 
 ## Flow Description
@@ -81,10 +81,10 @@ stateDiagram-v2
 2. **Order Creation**: The Order Service creates the order and publishes `OrderCreatedEvent`.
 3. **Stock Reservation**: The Saga requests stock reservation via `ReserveProductStockCommand`.
    - **Success**: `StockReservedEvent` triggers payment creation.
-   - **Failure**: `StockReservationFailedEvent` triggers `CancelOrderCommand` and ends the saga as `Failed`.
+   - **Failure**: `StockReservationFailedEvent` triggers `CancelOrderCommand` and ends the saga as `StockReservedFailed`.
 4. **Payment**: The Saga requests payment via `CreatePaymentCommand`.
    - **Success**: `PaymentSucceededEvent` triggers `CompleteOrderCommand` to finalize the order, then marks the saga as `Completed`.
-   - **Failure**: `PaymentFailedEvent` triggers `ReleaseProductStockCommand` and `CancelOrderCommand`, ending the saga as `Failed`.
+   - **Failure**: `PaymentFailedEvent` triggers `ReleaseProductStockCommand` and `CancelOrderCommand`, ending the saga as `PaymentFailed`.
 
 ## Events & Commands
 
@@ -149,10 +149,21 @@ builder.AddRabbitMQEventBus("eventbus")
 
 The saga implements compensating transactions for failures:
 
-| Failure Point | Compensation Actions |
-|--------------|---------------------|
-| Stock Reservation Failed | Cancel Order |
-| Payment Failed | Release Stock + Cancel Order |
+| Failure Point | Compensation Actions | Final saga status |
+|--------------|---------------------|-------------------|
+| Stock Reservation Failed | Cancel Order | `StockReservedFailed` |
+| Payment Failed | Release Stock + Cancel Order | `PaymentFailed` |
+
+Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
+so where they stopped is unknown.
+
+## Checkout Health Dashboard
+
+`GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)
+counts saga rows by status and returns how many checkouts reached each step — checked out →
+order created → stock reserved → payment succeeded — how many are still in progress, and where
+the failed ones stopped (stock reservation, payment, or unknown for legacy `Failed` rows).
+The SPA shows it to admins at `/admin/checkout-health`.
 
 ## Saga State Persistence
 

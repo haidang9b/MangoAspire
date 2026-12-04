@@ -1,0 +1,11 @@
+﻿global using EventBus.Abstractions;
+global using Mango.Events.Orders;
+global using Mango.Orchestrators.Data;
+global using Mango.Orchestrators.Entities;
+global using Mango.Orchestrators.Enums;
+global using Mango.Orchestrators.Repositories;
+global using Mango.Orchestrators.Sagas;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.Extensions.Logging.Abstractions;
+global using Moq;
+global using Shouldly;
