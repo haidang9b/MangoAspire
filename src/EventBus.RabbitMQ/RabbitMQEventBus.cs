@@ -308,7 +308,8 @@ public sealed class RabbitMQEventBus(
         var message = Encoding.UTF8.GetString(eventArgs.Body.Span);
 
         // Never put the message body in a span, a log or an exception: events such as
-        // CartCheckedOutEvent carry card data. The dead-letter queue keeps the full message.
+        // CartCheckedOutEvent carry card data. Known gap: a failed message, card data included,
+        // is still stored in full in the durable dead-letter queue until card data is tokenised.
         try
         {
             if (message.Contains("throw-fake-exception", StringComparison.InvariantCultureIgnoreCase))

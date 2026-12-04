@@ -26,10 +26,13 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
 - `UI/mango-ui/` — React 19 + Vite + TypeScript SPA. See
   `.agent/memory/domains/frontend-spa.md`.
 
-## Tests (`tests/Services/`)
+## Tests
 
-`ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`, `Payments.API.Tests`,
-`Products.API.Tests`, `ShoppingCart.API.Tests`. xUnit + Moq + Shouldly.
+- `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`,
+  `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
+- `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry).
+
+All use xUnit + Moq + Shouldly.
 
 ## Project-wide invariants
 

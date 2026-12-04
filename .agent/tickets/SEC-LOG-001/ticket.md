@@ -82,11 +82,12 @@ green after; `dotnet build MangoAspire.sln`; `dotnet test MangoAspire.sln`;
 
 ## Links
 - Branch: `fix/SEC-LOG-001-redact-card-data` (from `origin/master` at `8181772`)
-- Commits: `fix(eventbus): stop leaking card data to traces and logs (SEC-LOG-001)`
+- Commits: `fix(eventbus): stop leaking card data to traces and logs (SEC-LOG-001)`,
+  `fix(eventbus): address review notes (SEC-LOG-001)`
 - PRs:
 - Files: `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`, `tests/EventBus.RabbitMQ.Tests/`
 - Docs:
-- Memory:
+- Memory: `.agent/memory/architecture.md` (Tests section)
 
 ## Decisions
 - The user asked to "fix #5" after a brainstorm that blamed `LoggingBehavior`'s `{@Command}`.
@@ -113,3 +114,9 @@ green after; `dotnet build MangoAspire.sln`; `dotnet test MangoAspire.sln`;
   re-add `EventBus.RabbitMQ.csproj` and refuses).
 - The user approved the corrected scope and asked for the commit. Left open: promoting the
   `{@X}` gotcha into memory, and the PR.
+- Review (`/ship`, review only, no `gh`): no Critical/Warning findings. Applied the three the user
+  approved: the consumer comment now names the dead-letter queue as a known CVV-storage gap, the
+  tests dispose their service provider, and `.agent/memory/architecture.md` lists the new test
+  project. New tests 3/3, format clean on touched files, harness check OK. Committed as
+  `fix(eventbus): address review notes (SEC-LOG-001)`.
+  Left as is: the `throw-fake-exception` hook fires on user-entered text (pre-existing).

@@ -14,9 +14,14 @@ public sealed class RabbitMQEventBusTests : IDisposable
     private readonly Mock<IIntegrationEventHandler> _handler = new();
     private readonly List<Activity> _spans = [];
     private readonly ActivityListener _listener;
+    private readonly ServiceProvider _provider;
 
     public RabbitMQEventBusTests()
     {
+        var services = new ServiceCollection();
+        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (_, _) => _handler.Object);
+        _provider = services.BuildServiceProvider();
+
         _listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == RabbitMQTelemetry.ActivitySourceName,
@@ -26,7 +31,11 @@ public sealed class RabbitMQEventBusTests : IDisposable
         ActivitySource.AddActivityListener(_listener);
     }
 
-    public void Dispose() => _listener.Dispose();
+    public void Dispose()
+    {
+        _listener.Dispose();
+        _provider.Dispose();
+    }
 
     [Fact]
     public async Task OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData()
@@ -80,15 +89,12 @@ public sealed class RabbitMQEventBusTests : IDisposable
 
     private RabbitMQEventBus CreateBus()
     {
-        var services = new ServiceCollection();
-        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (_, _) => _handler.Object);
-
         var rabbitMQInfo = new RabbitMQInfo();
         rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
 
         return new RabbitMQEventBus(
             _logger,
-            services.BuildServiceProvider(),
+            _provider,
             Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
             Options.Create(new EventBusSubscriptionInfo()),
             Options.Create(rabbitMQInfo),
