@@ -72,7 +72,7 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: the repo's rule is "no new warnings", not zero; the solution build has the same 108 distinct warning lines as the baseline
   - [ ] Manual SPA pass in the running AppHost: AC-16 to AC-21 and Accessibility (needs a signed-in admin; not run here, see Session Log)
-  - [ ] Final whole-branch review
+  - [x] Final whole-branch review: "with fixes", no Critical. Fixed the lazy-route error boundary and the threshold-line contrast in `849053b`; nine minors deferred (listed in the hand-off).
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation
   - [x] Conventional commit created
