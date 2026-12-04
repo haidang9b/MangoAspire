@@ -1,19 +1,1 @@
 /* Cleared vite boilerplate */
-/* Shown while a lazy-loaded route's chunk downloads */
-.route-loading {
-  padding: 3rem 1rem;
-  text-align: center;
-  color: var(--text-sub);
-}
-
-/* Shown when a route fails to render, e.g. a lazy chunk could not be downloaded */
-.route-error__reload {
-  margin-top: 0.75rem;
-  padding: 0.5rem 1.25rem;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-surface);
-  color: var(--text-main);
-  font-weight: 600;
-  cursor: pointer;
-}

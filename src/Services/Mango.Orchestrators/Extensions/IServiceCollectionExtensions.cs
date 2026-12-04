@@ -1,10 +1,13 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using Mango.Core.Options;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Orchestrators.Data;
 using Mediator.Abstractions;
 using Mediator.Extensions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Mango.Orchestrators.Extensions;
 
@@ -43,6 +46,19 @@ public static class IServiceCollectionExtensions
 
             services.AddCurrentUserContext();
 
+            var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
+                ?? new ServiceUrlsOptions();
+
+            services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+                .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+                {
+                    options.Authority = serviceUrls.IdentityApp;
+                    options.TokenValidationParameters = new TokenValidationParameters
+                    {
+                        ValidateAudience = false
+                    };
+                });
+
             services.AddAuthorization(options =>
             {
                 options.AddPolicy("ApiScope", policy =>
@@ -54,6 +70,8 @@ public static class IServiceCollectionExtensions
                         .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                         .Contains("mango"));
                 });
+
+                options.AddAdminPolicy();
             });
             return services;
         }

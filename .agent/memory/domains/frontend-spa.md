@@ -9,14 +9,22 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - TypeScript **strict**, no `any`. ESLint config: `eslint.config.js`.
 - Path alias `@/` is configured in `vite.config.ts` and `tsconfig`. Prefer alias imports and
   `import type` for type-only imports.
-- **No test runner is configured.** Verify with `pnpm lint` + `pnpm build` only — do not invent test
-  commands.
+- **No unit test runner is configured.** Verify with `pnpm lint` + `pnpm build` — do not invent test
+  commands. End-to-end checks live in `tests/e2e` (Playwright, needs the running stack).
 - API client code lives in `src/UI/mango-ui/src/api/` and is consumed through hooks and components.
 - Reuse the existing contexts before adding a global: `AuthContext`, plus the cart, theme and
   notification patterns.
 - Localization is i18next / react-i18next, EN + VI (`docs/frontend/i18n.md`). State management is
   Context API + custom hooks — Redux was deliberately not adopted
   (`docs/frontend/state-management.md`).
+- Admin pages are `React.lazy` routes in `App.tsx` (CHECKOUT-HEALTH-001) and are left out of the
+  `pages/index.ts` barrel, which would pull them back into the main chunk. Their CSS loads only
+  on first visit, so a class another page relies on must not live in an admin stylesheet
+  (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~295 kB +
+  shared `components` chunk ~196 kB after the split.
+- `components/RouteErrorBoundary` wraps the routes' `Suspense` in `App.tsx`: a lazy chunk that fails
+  to download (deploy, network) would otherwise unmount the whole app. It resets on navigation;
+  `React.lazy` caches the failed import, so its button reloads the page.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
 
@@ -29,25 +37,7 @@ what keep a security refresh from also shipping unrelated upgrades:
   rules that fail lint on 6 existing sites (SEC-DEPS-001).
 - `react`, `react-dom`, `@types/react`, `@types/react-dom ~19.2.x` — React 19.3 grows the JS
   bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk was ~494 kB on 19.2) (SEC-DEPS-002).
-  Since LOW-STOCK-001 lazy-loads the admin pages, the build emits a ~294 kB main chunk plus a
-  ~197 kB shared `components` chunk, so the chunk-size reason no longer binds; re-check before
-  relying on it.
-
-## Lazy admin routes (LOW-STOCK-001)
-
-- `App.tsx` loads every admin page (`AdminProductsPage`, `AdminInventoryPage`,
-  `AdminSettingsPage`) with `React.lazy` behind one `Suspense` around `<Routes>`. A new admin page
-  follows the same pattern.
-- Admin pages are **not** in the `@/pages` barrel: a static import through it pulls the page and
-  its CSS back into the main chunk.
-- The shared admin styles (`admin-page`, `skeleton-row`, `admin-error`, `btn-*`) live in
-  `AdminProductsPage.css`, which now ships only in a lazy chunk. Every admin page imports it
-  explicitly, or a direct visit renders unstyled.
-- `useFetch` caches per key for 60 s and serves stale data first. Admin pages that must be current
-  (stock levels, settings) pass `{ ttl: 0 }`.
-- Server business errors arrive as HTTP 400 with a `ResultModel<string>` body
-  (`errorMessage`), not ProblemDetails, and axios throws on them. Handle that in `api/` (see
-  `updateSetting` in `src/UI/mango-ui/src/api/settingsApi.ts`), not in components.
+  The admin-page split above may leave room now; re-measure before lifting the hold.
 
 `pnpm add pkg@~x.y.z` saves the range with `^` (default save-prefix) — set `~` by hand, then
 `pnpm install`.
@@ -57,3 +47,14 @@ what keep a security refresh from also shipping unrelated upgrades:
 `minimatch` 10.x (GHSA-g3hv-75wg-m249, moderate, lint-time only via typescript-eslint): fixed only
 in 11.0.1, outside typescript-eslint's `^10.2.2` range. Not overridden; recheck when
 typescript-eslint widens the range.
+
+## Admin pages that reuse the products page styles (LOW-STOCK-001)
+
+- The shared admin styles (`admin-page`, `skeleton-row`, `admin-error`, `btn-*`) live in
+  `AdminProductsPage.css`, which ships only with that lazy page. `AdminInventoryPage` and
+  `AdminSettingsPage` import it explicitly, or a direct visit renders unstyled.
+- `useFetch` caches per key for 60 s and serves stale data first. Admin pages that must be current
+  (stock levels, settings) pass `{ ttl: 0 }`.
+- Server business errors arrive as HTTP 400 with a `ResultModel<string>` body
+  (`errorMessage`), not ProblemDetails, and axios throws on them. Handle that in `api/` (see
+  `updateSetting` in `src/UI/mango-ui/src/api/settingsApi.ts`), not in components.

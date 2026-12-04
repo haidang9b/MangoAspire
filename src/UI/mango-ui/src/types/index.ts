@@ -5,4 +5,5 @@ export type * from './order';
 export type * from './product';
 export type * from './user';
 export type * from './coupon';
+export type * from './checkoutHealth';
 export type * from './setting';

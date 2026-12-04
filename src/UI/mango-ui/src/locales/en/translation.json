@@ -15,14 +15,14 @@
     "page": "Page",
     "of": "of",
     "retry": "Retry",
-    "loadFailed": "This page could not be loaded.",
-    "reload": "Reload"
+    "pageLoadError": "This page couldn't be loaded. Reload to try again."
   },
   "nav": {
     "home": "Home",
     "cart": "Cart",
     "orders": "Orders",
     "admin": "Admin",
+    "checkoutHealth": "Checkout health",
     "login": "Login",
     "logout": "Logout",
     "inventory": "Inventory",
@@ -94,6 +94,40 @@
     "title": "Admin Dashboard",
     "createProduct": "Create Product",
     "deleteConfirm": "Are you sure you want to delete this product?"
+  },
+  "checkoutHealth": {
+    "title": "Checkout health",
+    "subtitle": "How far checkouts get through the checkout saga, across all checkouts so far.",
+    "refresh": "Refresh",
+    "loadError": "Could not load checkout health.",
+    "empty": "No checkouts yet.",
+    "tiles": {
+      "checkedOut": "Checkouts",
+      "completed": "Completed",
+      "inProgress": "In progress",
+      "failed": "Failed",
+      "shareOfCheckouts": "{{percent}} of checkouts"
+    },
+    "steps": {
+      "title": "Steps reached",
+      "description": "Checkouts that reached each step, in the order the saga runs them.",
+      "checkedOut": "Checked out",
+      "orderCreated": "Order created",
+      "stockReserved": "Stock reserved",
+      "paymentSucceeded": "Payment succeeded",
+      "detailFirst": "{{percent}} of checkouts",
+      "detail": "{{percent}} of checkouts · {{previous}} of the step before"
+    },
+    "failures": {
+      "title": "Where failed checkouts stopped",
+      "description": "The step each failed checkout could not get past.",
+      "failedAtStockReservation": "Stock reservation",
+      "failedAtPayment": "Payment",
+      "failedAtUnknownStep": "Unknown step",
+      "detail": "{{percent}} of failed checkouts",
+      "unknownHint": "failed before the step was recorded",
+      "none": "No failed checkouts."
+    }
   },
   "inventory": {
     "title": "Inventory",

@@ -1,0 +1,73 @@
+# End-to-end checks (`tests/e2e`)
+
+Playwright tests that drive the **running** stack: the SPA in a real browser, the gateway, the
+identity provider's login page, RabbitMQ and the checkout saga. They don't start anything
+themselves.
+
+## Run
+
+1. Start the stack and wait until the SPA (`http://localhost:5173`) and the gateway
+   (`https://localhost:7000`) answer:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-app.ps1
+   ```
+
+   Either identity provider works: both create the same seed accounts and login form.
+2. From the repo root, in a second terminal:
+
+   ```powershell
+   pnpm install --dir tests/e2e
+   pnpm --dir tests/e2e test          # run everything
+   pnpm --dir tests/e2e typecheck     # strict TypeScript, no browser needed
+   pnpm --dir tests/e2e report        # open the last HTML report
+   ```
+
+The browser is the installed Microsoft Edge (`channel: msedge`), so nothing is downloaded. To use
+Playwright's Chromium instead, run `pnpm --dir tests/e2e exec playwright install chromium` once
+and set `E2E_BROWSER_CHANNEL=chromium`.
+
+## What runs
+
+| File | Covers |
+|---|---|
+| `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each session to `.auth/` (git-ignored). |
+| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
+| `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
+
+The saga tests compare the counters before and after, so they run one at a time and expect nobody
+else to check out meanwhile.
+
+## Side effects on the local dev data
+
+The tests use the seed **customer** account and change real data:
+
+- each run empties that customer's cart, then places one order for 1 unit of the first product in
+  stock (stock goes down by 1);
+- the over-stock case publishes a `CartCheckedOutEvent` straight to the `carts.events` exchange
+  (the cart rejects more than the stock up front), which creates a cancelled order;
+- the checkout-health counters only ever grow.
+
+Payment failures are not covered here: they need `PaymentOptions:PaymentSucceeded=false` in
+Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cover that path.
+
+## Settings
+
+The accounts and the RabbitMQ password default to the committed local-dev values, read from
+`src/Services/OpenIdentity.App/appsettings.json` (`SeedUsers`, which Identity.API shares) and
+`src/Mango.AppHost/appsettings.json` (`Parameters`), so they can't drift.
+
+Every URL must point at this machine. The suite places real orders, so it refuses any other host
+unless `E2E_ALLOW_REMOTE=1` is set.
+
+| Variable | Default |
+|---|---|
+| `E2E_SPA_URL` | `http://localhost:5173` |
+| `E2E_GATEWAY_URL` | `https://localhost:7000` |
+| `E2E_WEB_URL` | `https://localhost:7188` (Mango.Web) |
+| `E2E_RABBITMQ_URL` | `http://localhost:15672` (management API) |
+| `E2E_RABBITMQ_USER` / `E2E_RABBITMQ_PASSWORD` | `guest` / the AppHost's `rabbitmq-password` parameter |
+| `E2E_ALLOW_REMOTE` | unset: only localhost targets are allowed |
+| `E2E_ADMIN_USER` / `E2E_ADMIN_PASSWORD` | the `SeedUsers:Admin` account |
+| `E2E_CUSTOMER_USER` / `E2E_CUSTOMER_PASSWORD` | the `SeedUsers:Customer` account |
+| `E2E_BROWSER_CHANNEL` | `msedge` |

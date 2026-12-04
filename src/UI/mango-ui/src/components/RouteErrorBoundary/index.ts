@@ -1,1 +1,1 @@
-export * from './RouteErrorBoundary';
+export { RouteErrorBoundary } from './RouteErrorBoundary';

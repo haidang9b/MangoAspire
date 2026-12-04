@@ -1,10 +1,13 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import './RouteErrorBoundary.css';
 
 interface BoundaryProps {
-    /** A change (the route's path) clears a caught error, so navigating away recovers. */
+    /** A new value (the next route) clears the error, so the other links keep working. */
     resetKey: string;
+    message: string;
+    retryLabel: string;
     children: ReactNode;
 }
 
@@ -20,39 +23,41 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
     }
 
     componentDidCatch(error: Error, info: ErrorInfo) {
-        console.error('Route failed to render', error, info.componentStack);
+        console.error('Route failed to render:', error, info.componentStack);
     }
 
-    componentDidUpdate(prevProps: BoundaryProps) {
-        if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
+    componentDidUpdate(previous: BoundaryProps) {
+        if (this.state.failed && previous.resetKey !== this.props.resetKey) {
             this.setState({ failed: false });
         }
     }
 
     render() {
-        return this.state.failed ? <RouteLoadError /> : this.props.children;
+        if (!this.state.failed) return this.props.children;
+
+        // React.lazy keeps a failed import, so recovering means loading the page again.
+        return (
+            <div className="route-error" role="alert">
+                <p className="route-error__message">{this.props.message}</p>
+                <button className="route-error__retry" onClick={() => window.location.reload()}>
+                    {this.props.retryLabel}
+                </button>
+            </div>
+        );
     }
 }
 
-function RouteLoadError() {
-    const { t } = useTranslation();
-
-    return (
-        <div className="route-loading" role="alert">
-            <p>{t('common.loadFailed')}</p>
-            <button type="button" className="route-error__reload" onClick={() => window.location.reload()}>
-                {t('common.reload')}
-            </button>
-        </div>
-    );
-}
-
 /**
- * Catches render errors from the routes, above all a lazy page whose chunk fails to download
- * (a flaky network, or a tab left open across a redeploy that changed the chunk hashes). Without
- * it React unmounts the whole app to a blank page.
+ * Keeps a page that fails to load or render, such as a lazy route whose chunk didn't download,
+ * from blanking the whole app: the navbar stays and the page offers a reload.
  */
 export function RouteErrorBoundary({ children }: { children: ReactNode }) {
     const { pathname } = useLocation();
-    return <Boundary resetKey={pathname}>{children}</Boundary>;
+    const { t } = useTranslation();
+
+    return (
+        <Boundary resetKey={pathname} message={t('common.pageLoadError')} retryLabel={t('common.retry')}>
+            {children}
+        </Boundary>
+    );
 }
