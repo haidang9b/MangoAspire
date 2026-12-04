@@ -41,9 +41,14 @@ export function Navbar() {
                                 {t('nav.orders')}
                             </Link>
                             {hasRole(userInfo?.role, Roles.Admin) && (
-                                <Link to={ROUTES.ADMIN_PRODUCTS} className="navbar__link" style={{ marginRight: '15px' }}>
-                                    ⚙️ {t('nav.admin')}
-                                </Link>
+                                <>
+                                    <Link to={ROUTES.ADMIN_PRODUCTS} className="navbar__link" style={{ marginRight: '15px' }}>
+                                        ⚙️ {t('nav.admin')}
+                                    </Link>
+                                    <Link to={ROUTES.ADMIN_INVENTORY} className="navbar__link" style={{ marginRight: '15px' }}>
+                                        {t('nav.inventory')}
+                                    </Link>
+                                </>
                             )}
                             <span className="navbar__user-name">
                                 {userInfo?.given_name || userInfo?.name || user.profile.name || user.profile.email || 'User'}

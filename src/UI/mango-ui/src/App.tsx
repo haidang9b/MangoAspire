@@ -25,6 +25,9 @@ import './App.css';
 const AdminProductsPage = lazy(() =>
   import('@/pages/AdminProductsPage').then(m => ({ default: m.AdminProductsPage }))
 );
+const AdminInventoryPage = lazy(() =>
+  import('@/pages/AdminInventoryPage').then(m => ({ default: m.AdminInventoryPage }))
+);
 
 function App() {
   const { t } = useTranslation();
@@ -88,6 +91,14 @@ function App() {
                     element={
                       <AdminRoute>
                         <AdminProductsPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.ADMIN_INVENTORY}
+                    element={
+                      <AdminRoute>
+                        <AdminInventoryPage />
                       </AdminRoute>
                     }
                   />

@@ -13,7 +13,8 @@
     "language": "Ngôn ngữ",
     "all": "Tất cả",
     "page": "Trang",
-    "of": "của"
+    "of": "của",
+    "retry": "Thử lại"
   },
   "nav": {
     "home": "Trang chủ",
@@ -21,7 +22,8 @@
     "orders": "Đơn hàng",
     "admin": "Quản trị",
     "login": "Đăng nhập",
-    "logout": "Đăng xuất"
+    "logout": "Đăng xuất",
+    "inventory": "Kho hàng"
   },
   "products": {
     "title": "Sản phẩm",
@@ -89,5 +91,14 @@
     "title": "Bảng điều khiển",
     "createProduct": "Tạo sản phẩm",
     "deleteConfirm": "Bạn có chắc chắn muốn xóa sản phẩm này?"
+  },
+  "inventory": {
+    "title": "Kho hàng",
+    "summary_other": "{{count}} trên {{total}} sản phẩm đang dưới ngưỡng đặt hàng {{threshold}}.",
+    "reorderAt": "Ngưỡng đặt hàng: {{threshold}}",
+    "lowStock": "Sắp hết hàng",
+    "changeThreshold": "Đổi ngưỡng",
+    "empty": "Chưa có sản phẩm nào.",
+    "chartLabel": "Tồn kho theo sản phẩm"
   }
 }

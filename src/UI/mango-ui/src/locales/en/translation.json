@@ -13,7 +13,8 @@
     "language": "Language",
     "all": "All",
     "page": "Page",
-    "of": "of"
+    "of": "of",
+    "retry": "Retry"
   },
   "nav": {
     "home": "Home",
@@ -21,7 +22,8 @@
     "orders": "Orders",
     "admin": "Admin",
     "login": "Login",
-    "logout": "Logout"
+    "logout": "Logout",
+    "inventory": "Inventory"
   },
   "products": {
     "title": "Products",
@@ -89,5 +91,15 @@
     "title": "Admin Dashboard",
     "createProduct": "Create Product",
     "deleteConfirm": "Are you sure you want to delete this product?"
+  },
+  "inventory": {
+    "title": "Inventory",
+    "summary_one": "{{count}} of {{total}} products is below the reorder threshold of {{threshold}}.",
+    "summary_other": "{{count}} of {{total}} products are below the reorder threshold of {{threshold}}.",
+    "reorderAt": "Reorder at {{threshold}}",
+    "lowStock": "Low stock",
+    "changeThreshold": "Change threshold",
+    "empty": "No products yet.",
+    "chartLabel": "Stock by product"
   }
 }
