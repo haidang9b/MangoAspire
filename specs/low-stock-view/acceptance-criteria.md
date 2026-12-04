@@ -10,40 +10,55 @@ sub-item, with each test or command in backticks:
 
 ## Settings storage and API
 
-- [ ] AC-1: Given a freshly migrated products database, when `GET /api/settings` is called, then it
+- [x] AC-1: Given a freshly migrated products database, when `GET /api/settings` is called, then it
   returns `inventory.reorder_threshold` with value `10` and type `Integer`.
-- [ ] AC-2: Given settings exist, when `GetSettings` runs, then every setting is returned with its
+  - Evidence: throwaway Postgres + `Products.API` + `Mango.Gateway` run locally on 2026-12-04: `AddSettings` applied, then `psql -c "select key, value, value_type from settings"` -> `inventory.reorder_threshold | 10 | Integer`, and `curl $GATEWAY/api/settings` -> HTTP 200 with that row. xUnit `EnsureCreated_When_DatabaseIsNew_Then_ContainsReorderThresholdSetting`.
+- [x] AC-2: Given settings exist, when `GetSettings` runs, then every setting is returned with its
   key, value and type name, ordered by key.
-- [ ] AC-3: Given an `Integer` setting, when `UpdateSetting` receives `" 007 "`, then it stores and
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_SettingsExist_Then_ReturnsAllOrderedByKey`.
+- [x] AC-3: Given an `Integer` setting, when `UpdateSetting` receives `" 007 "`, then it stores and
   returns `"7"`.
-- [ ] AC-4: Given an `Integer` setting, when `UpdateSetting` receives `"abc"` or `"1.5"`, then it
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_IntegerHasWhitespaceAndLeadingZeros_Then_StoresNormalizedValue`. Live: `curl -X PUT $GATEWAY/api/settings` with `" 007 "` -> HTTP 200, value `"7"`.
+- [x] AC-4: Given an `Integer` setting, when `UpdateSetting` receives `"abc"` or `"1.5"`, then it
   throws `DataVerificationException` and the stored value is unchanged.
-- [ ] AC-5: Given a `Decimal` setting, when `UpdateSetting` receives `"2.50"`, then it is accepted
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_IntegerIsInvalid_Then_ThrowsAndKeepsValue` (`"abc"`, `"1.5"`). Live: `"abc"` -> HTTP 400.
+- [x] AC-5: Given a `Decimal` setting, when `UpdateSetting` receives `"2.50"`, then it is accepted
   and stored in invariant form; `"two"` is rejected with `DataVerificationException`.
-- [ ] AC-6: Given a `Boolean` setting, when `UpdateSetting` receives `"TRUE"`, then it stores
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_DecimalIsValid_Then_StoresInvariantValue`, `HandleAsync_When_DecimalIsInvalid_Then_Throws`, `HandleAsync_When_DecimalUsesCommaSeparator_Then_Throws`.
+- [x] AC-6: Given a `Boolean` setting, when `UpdateSetting` receives `"TRUE"`, then it stores
   `"true"`; `"yes"` is rejected with `DataVerificationException`.
-- [ ] AC-7: Given a `Char` setting, when `UpdateSetting` receives `"x"`, then it is stored; `""` or
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_BooleanIsUpperCase_Then_StoresLowerCase`, `HandleAsync_When_BooleanIsInvalid_Then_Throws`.
+- [x] AC-7: Given a `Char` setting, when `UpdateSetting` receives `"x"`, then it is stored; `""` or
   `"xy"` is rejected with `DataVerificationException`.
-- [ ] AC-8: Given a `Text` setting, when `UpdateSetting` receives any string up to 500 characters,
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_CharIsSingleCharacter_Then_Stores`, `HandleAsync_When_CharIsNotSingleCharacter_Then_Throws`.
+- [x] AC-8: Given a `Text` setting, when `UpdateSetting` receives any string up to 500 characters,
   then it is stored as given.
-- [ ] AC-9: Given no setting with the key, when `UpdateSetting` runs, then it throws
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_TextIsGiven_Then_StoresAsGiven` (padded string and 500 characters).
+- [x] AC-9: Given no setting with the key, when `UpdateSetting` runs, then it throws
   `DataVerificationException`.
-- [ ] AC-10: Given `inventory.reorder_threshold`, when `UpdateSetting` receives `"-1"`, then it
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_KeyDoesNotExist_Then_Throws`. Live: key `nope` -> HTTP 400.
+- [x] AC-10: Given `inventory.reorder_threshold`, when `UpdateSetting` receives `"-1"`, then it
   throws `DataVerificationException`; `"0"` is accepted.
-- [ ] AC-11: Given an `UpdateSetting.Command` with an empty key, a key over 100 characters, a null
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_ReorderThresholdIsNegative_Then_Throws`, `HandleAsync_When_ReorderThresholdIsZero_Then_Stores`. Live: `"-1"` -> HTTP 400.
+- [x] AC-11: Given an `UpdateSetting.Command` with an empty key, a key over 100 characters, a null
   value or a value over 500 characters, when validated, then the validator reports an error.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `Validate_When_KeyIsEmpty_Then_HasError`, `Validate_When_KeyExceeds100Characters_Then_HasError`, `Validate_When_ValueIsNull_Then_HasError`, `Validate_When_ValueExceeds500Characters_Then_HasError`, `Validate_When_KeyAndValueAreValid_Then_IsValid`. Live: null value -> HTTP 400.
 
 ## Stock levels
 
-- [ ] AC-12: Given products and a threshold of 10, when `GetStockLevels` runs, then every product is
+- [x] AC-12: Given products and a threshold of 10, when `GetStockLevels` runs, then every product is
   returned with `IsLowStock` true exactly when stock is below 10 (stock 9 is low, 10 is not), along
   with `ReorderThreshold` = 10.
-- [ ] AC-13: Given products, when `GetStockLevels` runs, then they are sorted by stock ascending,
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_StockIsBelowThreshold_Then_FlagsLowStock`. Live on Postgres: threshold 7, `curl $GATEWAY/api/products/stock-levels` -> stock 5 low, stock 7 not low.
+- [x] AC-13: Given products, when `GetStockLevels` runs, then they are sorted by stock ascending,
   then by name.
-- [ ] AC-14: Given the threshold setting is missing or unparsable, when `GetStockLevels` runs, then
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_ProductsExist_Then_SortsByStockThenName`. Live: first rows `(Samosa, 5)`, `(Paneer Tikka, 7)`, `(Aloo Gobi, 30)`.
+- [x] AC-14: Given the threshold setting is missing or unparsable, when `GetStockLevels` runs, then
   it uses 10.
-- [ ] AC-15: Given the gateway is running, when the SPA calls `/api/settings` and
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 42. xUnit `HandleAsync_When_ThresholdSettingIsMissing_Then_UsesDefaultOfTen`, `HandleAsync_When_ThresholdSettingIsUnparsable_Then_UsesDefaultOfTen`.
+- [x] AC-15: Given the gateway is running, when the SPA calls `/api/settings` and
   `/api/products/stock-levels`, then both reach `Products.API`.
+  - Evidence: throwaway Postgres + `Products.API` + `Mango.Gateway` run locally on 2026-12-04: `curl $GATEWAY/api/settings` and `curl $GATEWAY/api/products/stock-levels` through `Mango.Gateway` -> HTTP 200 from `Products.API` (34 products). The SPA's axios client targets the same gateway.
 
 ## SPA
 
@@ -60,17 +75,21 @@ sub-item, with each test or command in backticks:
   `AdminRoute` keeps them out and the navbar shows neither link.
 - [ ] AC-21: Given the Vietnamese language is selected, when either new page renders, then its
   labels come from `locales/vi`.
-- [ ] AC-22: Given the change, when `pnpm --dir src/UI/mango-ui lint` and `build` run, then both
+- [x] AC-22: Given the change, when `pnpm --dir src/UI/mango-ui lint` and `build` run, then both
   pass and the build reports no chunk over 500 kB.
-- [ ] AC-23: Given the change, when `pnpm --dir src/UI/mango-ui build` runs, then the three admin
+  - Evidence: `pnpm --dir src/UI/mango-ui lint` -> exit 0. `pnpm --dir src/UI/mango-ui build` -> exit 0, largest chunk `index-*.js` 294.31 kB, no chunk-size warning.
+- [x] AC-23: Given the change, when `pnpm --dir src/UI/mango-ui build` runs, then the three admin
   pages are emitted as separate chunks and the main `index-*.js` chunk is smaller than the
   494.12 kB baseline.
+  - Evidence: `pnpm --dir src/UI/mango-ui build` -> `AdminProductsPage-*.js` 8.33 kB, `AdminInventoryPage-*.js` 3.01 kB, `AdminSettingsPage-*.js` 3.35 kB; main `index-*.js` 294.31 kB, below the 494.11 kB baseline.
 
 ## Non-functional
-- [ ] Performance: `GET /api/products/stock-levels` issues two queries (setting, products) and
+- [x] Performance: `GET /api/products/stock-levels` issues two queries (setting, products) and
   returns the 34-product catalogue unpaged.
-- [ ] Security: the `settings` table is not in the Debezium table include list; `PUT /api/settings`
+  - Evidence: throwaway Postgres + `Products.API` + `Mango.Gateway` run locally on 2026-12-04: the API's EF log for one `curl $GATEWAY/api/products/stock-levels` shows exactly two commands, `SELECT s.value FROM settings` and `SELECT ... p.available_stock < @threshold AS "IsLowStock" FROM products`; 34 products returned unpaged.
+- [x] Security: the `settings` table is not in the Debezium table include list; `PUT /api/settings`
   is no less protected than the existing `PUT /api/products`.
+  - Evidence: `grep -n "table.include.list" src/Mango.AppHost/init-configs/products/application.properties` -> `public.products,public.catalog_types,public.debezium_signal` (no `settings`). `PUT /api/settings` is mapped in `SettingEndpoints` exactly like `PUT /api/products`: no auth in either.
 - [ ] Accessibility: the low-stock state is conveyed by icon, text and position, not colour alone;
   both themes keep the label text at WCAG AA contrast.
 

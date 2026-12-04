@@ -9,7 +9,7 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 
 - **`identitydb`**: Schema dedicated to user accounts, roles, claims, and OAuth grants.
 - **`openidentitydb`**: Independent schema for the OpenIddict-based authentication service.
-- **`productdb`**: Master schema for Products and Catalog Types.
+- **`productdb`**: Master schema for Products, Catalog Types and store-wide Settings (see [Store settings](#store-settings)).
 - **`shoppingcartdb`**: Extremely transient database for storing cart session data.
 - **`orderdb`**: Master transaction log managing order states.
 - **`coupondb`**: Stores static promotional data.
@@ -17,6 +17,26 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 - **`chatagentdb`**: Conversation history for `ChatAgent.App`.
 
 Only one of `identitydb` / `openidentitydb` is in use per run, determined by the `IdentityType` switch — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). Both databases are declared in `Mango.AppHost`, but only the selected provider's project is started and referenced.
+
+### Store settings
+
+`productdb.settings` holds store-wide, typed key/value settings, edited on the SPA's admin settings page (`/admin/settings`).
+
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `key` | `varchar(100)` | Primary key, e.g. `inventory.reorder_threshold`. |
+| `value` | `varchar(500)` | Always text, normalised for its type. |
+| `value_type` | `varchar(20)` | `Text`, `Char`, `Integer`, `Decimal` or `Boolean`, stored by name. |
+
+The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`). New keys arrive with a migration, never from the UI. The table is deliberately absent from Debezium's include list, so no other service sees it.
+
+| Endpoint | Request | Response |
+| :--- | :--- | :--- |
+| `GET /api/settings` | — | `200`, `ResultModel<SettingDto[]>` ordered by key. |
+| `PUT /api/settings` | `{ "key": "...", "value": "..." }` | `200`, `ResultModel<SettingDto>` with the normalised value. `400`, `ResultModel<string>` for an unknown key, a value that does not parse as the setting's type (invariant culture, no thousands separators), or a negative reorder threshold. |
+| `GET /api/products/stock-levels` | — | `200`, `ResultModel<StockLevelsDto>`: the reorder threshold, and every product's stock with `isLowStock` (stock strictly below the threshold), lowest first. Falls back to a threshold of 10 when the setting is missing or unparsable. |
+
+`SettingDto` is `{ key, value, valueType }`. The gateway routes `/api/settings` to `products-api`. Like every `Products.API` endpoint, these carry no authentication today; the SPA only shows them to admins.
 
 The PostgreSQL container runs with `-c wal_level=logical`. Debezium's `pgoutput` plugin requires logical decoding, and `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument instead.
 

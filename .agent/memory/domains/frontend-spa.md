@@ -28,7 +28,26 @@ what keep a security refresh from also shipping unrelated upgrades:
 - `eslint-plugin-react-hooks ~7.0.1` — 7.1.x adds `purity` / `refs` / `set-state-in-effect`
   rules that fail lint on 6 existing sites (SEC-DEPS-001).
 - `react`, `react-dom`, `@types/react`, `@types/react-dom ~19.2.x` — React 19.3 grows the JS
-  bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk is ~494 kB on 19.2) (SEC-DEPS-002).
+  bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk was ~494 kB on 19.2) (SEC-DEPS-002).
+  Since LOW-STOCK-001 lazy-loads the admin pages, the build emits a ~294 kB main chunk plus a
+  ~197 kB shared `components` chunk, so the chunk-size reason no longer binds; re-check before
+  relying on it.
+
+## Lazy admin routes (LOW-STOCK-001)
+
+- `App.tsx` loads every admin page (`AdminProductsPage`, `AdminInventoryPage`,
+  `AdminSettingsPage`) with `React.lazy` behind one `Suspense` around `<Routes>`. A new admin page
+  follows the same pattern.
+- Admin pages are **not** in the `@/pages` barrel: a static import through it pulls the page and
+  its CSS back into the main chunk.
+- The shared admin styles (`admin-page`, `skeleton-row`, `admin-error`, `btn-*`) live in
+  `AdminProductsPage.css`, which now ships only in a lazy chunk. Every admin page imports it
+  explicitly, or a direct visit renders unstyled.
+- `useFetch` caches per key for 60 s and serves stale data first. Admin pages that must be current
+  (stock levels, settings) pass `{ ttl: 0 }`.
+- Server business errors arrive as HTTP 400 with a `ResultModel<string>` body
+  (`errorMessage`), not ProblemDetails, and axios throws on them. Handle that in `api/` (see
+  `updateSetting` in `src/UI/mango-ui/src/api/settingsApi.ts`), not in components.
 
 `pnpm add pkg@~x.y.z` saves the range with `^` (default save-prefix) — set `~` by hand, then
 `pnpm install`.

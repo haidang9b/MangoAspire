@@ -1,7 +1,7 @@
 ---
 id: LOW-STOCK-001
 kind: feature
-status: awaiting_approval
+status: in_progress
 priority: normal
 createdUtc: 2026-12-04T00:00:00Z
 updatedUtc: 2026-12-04T00:00:00Z
@@ -61,28 +61,30 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - [x] Context search: identify backend and frontend touchpoints
   - [x] Write the technical blueprint above (`specs/low-stock-view/plan.md`)
   - [x] Present clarifying questions to the user
-  - [ ] Blueprint approved by the user
-- [ ] **Step 2 — Implementation (full-stack)**
-  - [ ] Backend slice: command/query, handler, validator, DTOs, route
-  - [ ] Persistence: DbContext configuration and EF Core migration
-  - [ ] Frontend: React UI and api/ client calls
-  - [ ] Sync TypeScript interfaces with backend DTOs
+  - [x] Blueprint approved by the user
+- [x] **Step 2 — Implementation (full-stack)**
+  - [x] Backend slice: command/query, handler, validator, DTOs, route
+  - [x] Persistence: DbContext configuration and EF Core migration
+  - [x] Frontend: React UI and api/ client calls
+  - [x] Sync TypeScript interfaces with backend DTOs
 - [ ] **Step 3 — Verification and quality**
-  - [ ] Backend tests written and `dotnet test` passing
-  - [ ] `pnpm lint` and `pnpm build` passing for the SPA
-  - [ ] Zero compiler warnings (fix-warnings)
+  - [x] Backend tests written and `dotnet test` passing
+  - [x] `pnpm lint` and `pnpm build` passing for the SPA
+  - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: the repo's rule is "no new warnings", not zero; the solution build has the same 108 distinct warning lines as the baseline
+  - [ ] Manual SPA pass in the running AppHost: AC-16 to AC-21 and Accessibility (needs a signed-in admin; not run here, see Session Log)
+  - [ ] Final whole-branch review
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the implementation
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+  - [x] Sync `/docs` with the implementation
+  - [x] Conventional commit created
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`
 
 ## Links
 - Branch: `worktree-feat-low-stock-view` (worktree `.claude/worktrees/feat-low-stock-view`)
-- Commits:
+- Commits: `88da3d0` (spec), `e435d64`, `ec15bad`, `ce182d5`, `9bbe609` (backend), `62d0aa1`, `e99d8a7`, `399a632` (SPA), `f2db731` (format)
 - PRs:
-- Files:
-- Docs:
-- Memory:
+- Files: see the Files blocks in `specs/low-stock-view/plan.md`
+- Docs: `docs/infrastructure/database-schema.md` (Store settings)
+- Memory: `.agent/memory/domains/frontend-spa.md` (Lazy admin routes)
 
 ## Decisions
 - Store-wide threshold in a general, typed key/value `settings` table in `Products.API`, not a
@@ -99,6 +101,15 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   `DataVerificationException`, not ProblemDetails as `AGENTS.md` states.
 - The `@/pages` barrel must not re-export a lazy page, or the static import keeps it in the main
   chunk.
+- After lazy-loading, the shared admin styles in `AdminProductsPage.css` ship only in a lazy chunk;
+  every admin page must import that file, or a direct visit renders unstyled.
+- `dotnet ef` run from the repo root picks `docker-compose.dcproj` as the startup project; pass
+  `--startup-project src/Services/Products.API`.
+- New `.cs` files need a UTF-8 BOM (`.editorconfig` CHARSET). `dotnet format --verify-no-changes`
+  already fails on master for about 25 older files, so check only the files you touch, with
+  `--include`.
+- The AppHost uses fixed host ports and fixed named volumes (`mango-postgres-data`), so a second
+  AppHost from a worktree collides with a running one or shares its database.
 
 ## Open Questions
 
@@ -110,3 +121,17 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   answered by the user.
 - Baseline in the worktree: solution builds with 108 distinct warning lines; `Products.API.Tests`
   13/13 pass; SPA lint passes; main chunk 494.11 kB.
+- Implemented Tasks 1–8 inline (plan `specs/low-stock-view/plan.md`). Results:
+  - Solution build: same 108 warning lines as the baseline, none new.
+  - `dotnet test MangoAspire.sln`: 287 passed, 0 failed (Products.API.Tests 42).
+  - `dotnet format` is clean for every branch `.cs` file.
+  - SPA lint passes. Build: main chunk 294.31 kB, three admin chunks.
+- Live check without the AppHost, because the user's Aspire containers were running on the same
+  fixed ports and volumes: a throwaway Postgres plus `Products.API` and `Mango.Gateway` run
+  directly. Confirmed:
+  - the migration and its seed;
+  - both endpoints through the gateway;
+  - the 400 `ResultModel` bodies;
+  - normalisation of `" 007 "` to `"7"`;
+  - the strictly-below flag on Npgsql, computed in two SQL commands.
+- Still manual: AC-16 to AC-21 and Accessibility, which need the SPA with a signed-in admin.
