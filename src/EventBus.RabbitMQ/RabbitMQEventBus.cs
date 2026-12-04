@@ -11,6 +11,7 @@ using Polly;
 using Polly.Retry;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
@@ -43,6 +44,10 @@ public sealed class RabbitMQEventBus(
 
     private readonly string _dlxExchangeName = $"{options.Value.DomainName}.dlx";
     private readonly string _dlqQueueName = $"{options.Value.SubscriptionClientName}.dlx";
+
+    private static readonly CreateChannelOptions PublishChannelOptions = new(
+        publisherConfirmationsEnabled: true,
+        publisherConfirmationTrackingEnabled: true);
 
     private bool _disposed;
 
@@ -83,7 +88,9 @@ public sealed class RabbitMQEventBus(
 
         var activityName = $"{routingKey} publish";
 
-        await _pipeline.Execute(async () =>
+        // ExecuteAsync, not Execute: the synchronous overload took the async lambda's Task as its
+        // result, so a failed publish was never retried.
+        await _pipeline.ExecuteAsync(async _ =>
         {
             using var activity = _activitySource.StartActivity(activityName, ActivityKind.Client);
 
@@ -121,7 +128,10 @@ public sealed class RabbitMQEventBus(
                 if (_publishChannel is null || !_publishChannel.IsOpen)
                 {
                     _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
-                    _publishChannel = await _rabbitMQConnection.CreateChannelAsync();
+
+                    // Publisher confirms: BasicPublishAsync completes only once the broker has
+                    // taken the message, and throws on a nack, so the outbox keeps the row for retry.
+                    _publishChannel = await _rabbitMQConnection.CreateChannelAsync(PublishChannelOptions);
 
                     // Declare exchange only when re-creating channel to ensure it exists
                     await _publishChannel.ExchangeDeclareAsync(exchange: _exchangeName, type: ExchangeType.Direct);
@@ -133,6 +143,13 @@ public sealed class RabbitMQEventBus(
                     mandatory: true,
                     basicProperties: properties,
                     body: body);
+            }
+            catch (PublishException ex) when (ex.IsReturn)
+            {
+                // Confirmed, but no queue is bound for this routing key (an event nobody subscribes
+                // to, such as OrderCancelledEvent). Before confirms the broker dropped it silently;
+                // retrying cannot route it, so count it as published and say so.
+                logger.LogWarning("Event {EventName} was not routed to any queue on exchange {Exchange}", routingKey, _exchangeName);
             }
             catch (Exception ex)
             {
@@ -457,9 +474,12 @@ public sealed class RabbitMQEventBus(
             .AddRetry(retryOptions)
             .Build();
 
+        // Capped like the connection retry in StartAsync. Uncapped, the default 10 retries could hold
+        // one publish for over half an hour; capped, about three minutes, after which the outbox
+        // relay takes over the retrying.
         static TimeSpan? GenerateDelay(int attempt)
         {
-            return TimeSpan.FromSeconds(Math.Pow(2, attempt));
+            return TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt), 30));
         }
     }
 
