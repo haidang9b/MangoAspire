@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Exceptions;
+using System.Text.RegularExpressions;
 
 namespace Products.API.Features.Products;
 
@@ -29,7 +30,12 @@ public class UpdateProduct
                 RuleFor(x => x.Id).NotEmpty();
                 RuleFor(x => x.Name).NotEmpty();
                 RuleFor(x => x.Price).GreaterThan(0);
-                RuleFor(x => x.Description).NotEmpty();
+                // Descriptions are plain text (SEC-XSS-001): reject anything that starts a tag or comment.
+                // Plain text such as "<3" still passes.
+                RuleFor(x => x.Description)
+                    .NotEmpty()
+                    .Must(d => d is null || !Regex.IsMatch(d, @"<\s*[a-zA-Z/!]"))
+                    .WithMessage("Description must be plain text; HTML markup is not allowed.");
                 //RuleFor(x => x.CategoryName).NotEmpty();
                 RuleFor(x => x.ImageUrl).NotEmpty();
                 RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
