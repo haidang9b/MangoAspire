@@ -49,8 +49,8 @@ public class CreateProductTests
     [InlineData("Sweet <b>mango</b> lassi")]
     [InlineData("Line one<br/>Line two")]
     [InlineData("Ends with a closing tag</p>")]
-    [InlineData("< script>alert(1)</script>")]
     [InlineData("<!-- hidden -->")]
+    [InlineData("<?xml")]
     public void Validate_When_DescriptionContainsHtml_Then_IsInvalid(string description)
     {
         // Arrange
@@ -72,6 +72,22 @@ public class CreateProductTests
     [InlineData("Fish & chips")]
     [InlineData("Line one\nLine two")]
     public void Validate_When_DescriptionIsPlainText_Then_IsValid(string description)
+    {
+        // Arrange
+        var validator = new CreateProduct.Command.Validator();
+
+        // Act
+        var result = validator.Validate(CreateCommand(description));
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("a < b")]
+    [InlineData("Price < RM10")]
+    [InlineData("<3")]
+    public void Validate_When_LessThanIsFollowedBySpaceOrDigit_Then_IsValid(string description)
     {
         // Arrange
         var validator = new CreateProduct.Command.Validator();

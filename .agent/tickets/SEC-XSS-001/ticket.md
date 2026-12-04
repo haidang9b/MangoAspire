@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:20:00Z
-updatedUtc: 2026-12-04T17:31:00Z
+updatedUtc: 2026-12-04T17:42:00Z
 completedUtc: null
 tags: [xss, csp, nginx, mango-ui, mango-web, products]
 ---
@@ -58,7 +58,7 @@ Out:
 3. Mango.Web: `Views/Cart/Index.cshtml` uses Razor's encoded `@(...)` instead of `@Html.Raw(...)`;
    grep the other views for `Html.Raw` on product data.
 4. Products.API: `CreateProduct.Command.Validator` and `UpdateProduct.Command.Validator` reject a
-   description matching `<\s*[a-zA-Z/!]`; tests in
+   description matching `<[a-zA-Z/!?]` (first shipped as `<\s*[a-zA-Z/!]`; changed in review); tests in
    `tests/Services/Products.API.Tests/Features/Products/{Create,Update}ProductTests.cs`.
 5. `src/UI/mango-ui/nginx.conf`: server-level `add_header … always` for the headers above.
 
@@ -75,8 +75,8 @@ Out:
 - A legacy row that still holds markup now shows the tags as literal text in the SPA and Mango.Web
   cart instead of rendering them. The admin form strips tags on edit, so saving it once cleans the
   row, and the new validator stops new markup.
-- The validator also rejects plain text such as `a < b` (whitespace after `<` is tolerated on
-  purpose, as defence in depth). `<3` and `3 > 2` still pass.
+- The validator rejects `<` followed by a letter, `/`, `!` or `?` even in prose (e.g. `x<y`).
+  `a < b`, `Price < RM10`, `<3` and `3 > 2` pass (review fix; see Decisions).
 - CSP: see Decisions for what is enforced and why `connect-src` / `frame-src` are not set.
 
 ## Steps
@@ -90,6 +90,9 @@ Out:
         Mango.Web cart uses `@(...)`, Products.API validators reject markup (+22 test cases),
         `nginx.conf` security headers. No other `Html.Raw` on product data in Mango.Web (the
         remaining `innerHTML` hits are constant theme-icon strings in the `_Layout` views).
+  - [x] Review fixes (4 findings, all accepted by the lead) — validator regex `<[a-zA-Z/!?]`;
+        tests pin the rule (`<?xml` fails; `a < b`, `Price < RM10`, `<3` pass); the admin form
+        shows the API's `errorMessage` on a 400; ESLint bans `dangerouslySetInnerHTML`
 - [x] **Step 3 — Verification**
   - [x] Affected build/lint/tests passing —
         `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj`: red on master's
@@ -116,6 +119,19 @@ Out:
         --no-incremental`: `108 Warning(s)`, `0 Error(s)`; the sorted warning list is identical
         to the pre-change baseline (Identity.API 82, Mango.Web 16, Products.API.Tests 5,
         Products.API 2, ShoppingCart.API 1, ShoppingCart.API.Tests 1, Orders.API.Tests 1)
+  - [x] Review fixes re-verified —
+        `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj`: against the
+        previous regex the new cases are red (`Failed: 6, Passed: 22, Total: 28` for
+        `Validate_When_*`: `<?xml`, `a < b`, `Price < RM10` in both slices), then
+        `Passed! - Failed: 0, Passed: 41, Skipped: 0, Total: 41`;
+        `dotnet build MangoAspire.sln --no-incremental`: `108 Warning(s)`, `0 Error(s)`, sorted
+        warning list identical to the baseline;
+        `dotnet format --verify-no-changes MangoAspire.sln --include <the 4 changed .cs files>`: exit 0;
+        `pnpm --dir src/UI/mango-ui lint`: exit 0; `pnpm --dir src/UI/mango-ui build`:
+        `✓ built in 215ms`; a stdin probe
+        `<div dangerouslySetInnerHTML={{ __html: html }} />` through `pnpm exec eslint --stdin`:
+        `error  dangerouslySetInnerHTML renders raw HTML and opened a stored-XSS hole (SEC-XSS-001).
+        Render text instead  no-restricted-syntax`
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — nothing in `docs/` or the module READMEs describes these
         sinks or the nginx headers; the audit backlog is left as the historical record
@@ -128,12 +144,14 @@ Out:
 - Branch: `fix/SEC-XSS-001-product-description-xss` (from `origin/master` at `194aba7`)
 - Commits: `106c5e9` fix(ui): render product descriptions as text,
   `e80040d` fix(products): reject HTML markup in product descriptions,
-  `19003a1` fix(mango-ui): send security headers from nginx, plus
-  chore(harness): record SEC-XSS-001 ticket, memory and facts allowlist
+  `19003a1` fix(mango-ui): send security headers from nginx,
+  `b747131` chore(harness): record SEC-XSS-001 ticket, memory and facts allowlist, plus
+  fix(products): address SEC-XSS-001 review findings
 - PRs:
 - Files: `src/UI/mango-ui/src/components/ProductCard/ProductCard.tsx`,
   `src/UI/mango-ui/src/pages/ProductDetailsPage/ProductDetailsPage.{tsx,css}`,
-  `src/UI/mango-ui/src/pages/AdminProductsPage/ProductFormHelpers.ts`,
+  `src/UI/mango-ui/src/pages/AdminProductsPage/{ProductFormHelpers.ts,ProductFormModal.tsx}`,
+  `src/UI/mango-ui/eslint.config.js`,
   `src/UI/mango-ui/nginx.conf`, `src/UI/Mango.Web/Views/Cart/Index.cshtml`,
   `src/Services/Products.API/Features/Products/{CreateProduct,UpdateProduct}.cs`,
   `tests/Services/Products.API.Tests/Features/Products/{CreateProduct,UpdateProduct}Tests.cs`,
@@ -156,11 +174,30 @@ Out:
 - **Mango.Web cart: encode, don't strip.** `@Html.Raw(...)` became `@(...)`, the smallest change.
   Rejected: copying the `Regex.Replace` + `HtmlEncoder.Default.Encode` used by `Home/Index` and
   `Home/Details`, because inside `@` that encodes twice (see Open Questions).
-- **Validator regex `<\s*[a-zA-Z/!]`, duplicated in both slices.** Vertical Slice keeps each
+- **Validator regex `<[a-zA-Z/!?]`, duplicated in both slices** (review fix 1; this replaces the
+  first version, `<\s*[a-zA-Z/!]`, copied from the brief's example). HTML opens markup only when `<`
+  is followed directly by a letter (tag), `/` (end tag), `!` (comment/doctype) or `?` (bogus
+  comment); `<` followed by whitespace or a digit is always text. So the old `\s*` only produced
+  false positives (`Price < RM10`, `mild < medium`) and missed `<?`. Vertical Slice keeps each
   command's validator in its slice; a shared rule extension would be a new pattern for one line.
   Static `Regex.IsMatch` (cached, linear pattern) rather than `[GeneratedRegex]`, which would make
   the nested command classes `partial`. Null-guarded because FluentValidation continues past a
   failed `NotEmpty()`.
+- **Tests pin the `<` rule** (review fix 2). The `"< script>alert(1)</script>"` case only failed
+  because of `</script>`, so it is replaced by `<?xml` in the "contains HTML" theory, and a new
+  theory `Validate_When_LessThanIsFollowedBySpaceOrDigit_Then_IsValid` holds `a < b`,
+  `Price < RM10` and `<3`, in both test classes.
+- **Admin form shows the API's reason on a 400** (review fix 3). `ProductFormModal.tsx`'s `catch`
+  uses `isAxiosError<ResultModel<string>>` and shows `response.data.errorMessage` when it is a
+  non-empty string (`GlobalExceptionHandler` returns the first validation message in a
+  `ResultModel<string>`); otherwise the generic `t('common.error')`. The message renders as React
+  text. Rejected: importing `getErrorMessage` from `AdminCouponsPage/couponErrors.ts` (couples two
+  lazy admin pages and a coupons-named file), or moving it to a shared module (touches the coupons
+  page, outside this ticket).
+- **ESLint bans `dangerouslySetInnerHTML`** (review fix 4) with core `no-restricted-syntax`
+  (selector `JSXAttribute[name.name='dangerouslySetInnerHTML']`) in the existing `**/*.{ts,tsx}`
+  block of `eslint.config.js`; no new dependency. A future legitimate use needs an
+  `eslint-disable` with a reason, which makes it visible in review.
 - **CSP is enforced, limited to deployment-independent directives.** The brief allowed falling
   back to `Content-Security-Policy-Report-Only` if `connect-src`/`frame-src` could not be expressed
   for every deployment. They cannot: the gateway, identity and chat URLs are baked in at build time
@@ -201,7 +238,7 @@ Out:
 
 ## Open Questions
 - **Live data cleanup (backlog step 7) is not done**: no database here. Before or after deploying,
-  run against `products`: `SELECT id, name FROM products WHERE description ~* '<\s*[a-z/!]';`.
+  run against `products`: `SELECT id, name FROM products WHERE description ~* '<[a-z/!?]';`.
   Rows found will show their tags as text until re-saved through the admin form, which strips them.
 - **Mango.Web double encoding** (display bug, not security): `Views/Home/Index.cshtml` and
   `Views/Home/Details.cshtml` wrap the description in `HtmlEncoder.Default.Encode` inside `@`, so
@@ -229,3 +266,10 @@ Out:
   in the session scratchpad against a uniquely named `nginx:alpine` container on port 18089,
   removed afterwards.
 - Status `awaiting_approval`: awaiting PR review. Not pushed; no PR opened.
+- Code review came back approved with four findings; the lead decided to fix all four on this
+  branch (review fixes, see Decisions): (1, Low) regex `<\s*[a-zA-Z/!]` → `<[a-zA-Z/!?]`;
+  (2, Low) tests pin the `<` rule; (3, Low) the admin form shows the API's `errorMessage`;
+  (4, Nit) ESLint `no-restricted-syntax` bans `dangerouslySetInnerHTML`. The new tests were red
+  against the old regex (6 failures) and green after. Re-verified: Products tests 41/41, build
+  108 warnings identical to the baseline, format, lint and build clean. AppHost and e2e still not
+  run. Committed as `fix(products): address SEC-XSS-001 review findings (SEC-XSS-001)`; not pushed.

@@ -30,11 +30,12 @@ public class UpdateProduct
                 RuleFor(x => x.Id).NotEmpty();
                 RuleFor(x => x.Name).NotEmpty();
                 RuleFor(x => x.Price).GreaterThan(0);
-                // Descriptions are plain text (SEC-XSS-001): reject anything that starts a tag or comment.
-                // Plain text such as "<3" still passes.
+                // Descriptions are plain text (SEC-XSS-001): reject "<" followed by a letter, "/", "!" or "?",
+                // which is how HTML opens a tag, comment or bogus comment. Browsers never read "<" followed by
+                // whitespace or a digit as markup, so "a < b" and "<3" still pass.
                 RuleFor(x => x.Description)
                     .NotEmpty()
-                    .Must(d => d is null || !Regex.IsMatch(d, @"<\s*[a-zA-Z/!]"))
+                    .Must(d => d is null || !Regex.IsMatch(d, @"<[a-zA-Z/!?]"))
                     .WithMessage("Description must be plain text; HTML markup is not allowed.");
                 //RuleFor(x => x.CategoryName).NotEmpty();
                 RuleFor(x => x.ImageUrl).NotEmpty();

@@ -38,6 +38,7 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - Product descriptions are plain text (SEC-XSS-001): rendered as `{product.description}`, and
   Products.API rejects markup. Legacy markup is stripped with `DOMParser`, whose documents are
   inert; `innerHTML` on a detached element still loads `<img>` and fires `onerror`.
+  `eslint.config.js` fails lint on any `dangerouslySetInnerHTML` (core `no-restricted-syntax`).
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 
