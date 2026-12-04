@@ -27,22 +27,27 @@ sub-item, with each test or command in backticks.
 - [x] AC-6: Given an inactive coupon, when anyone looks it up by code (`GET /api/coupons/{code}`),
   then the payload is null, so ShoppingCart refuses to apply it and refuses checkout for a cart
   holding it.
+  - Evidence (e2e): "the cart refuses to apply it, and checkout refuses a cart that already holds it" in `tests/e2e/tests/coupons.spec.ts`, part of `10 passed (19.3s)`.
   - Evidence: xUnit `HandleAsync_When_CouponIsInactive_Then_ReturnsNullData`; ShoppingCart xUnit `HandleAsync_When_CouponUnknownOrInactive_Then_ThrowsAndLeavesCartUnchanged` and `HandleAsync_When_CouponNoLongerExists_Then_ThrowsDataVerificationException` (`dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 16).
 - [x] AC-7: Given a caller that is anonymous, lacks the admin role, or lacks the `mango` scope, when
   it lists, creates or updates coupons, then it is refused. The admin role is matched in any letter
   case and under both claim types. `GET /api/coupons/{code}` stays open.
-  - Evidence: xUnit `AddAdminPolicy_When_Anonymous_Then_Denies`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`, `MapCouponEndpoints_When_LookupByCode_Then_StaysAnonymous`. A real token through the gateway is still a manual check (ticket Step 3).
-- [ ] AC-8: Given an admin in the SPA, when they open `/admin/coupons` (linked from the navbar), then
+  - Evidence: xUnit `AddAdminPolicy_When_Anonymous_Then_Denies`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`, `MapCouponEndpoints_When_LookupByCode_Then_StaysAnonymous`.
+  - Evidence (real tokens through the gateway): `pnpm --dir tests/e2e test tests/coupons.spec.ts` -> `10 passed (19.3s)`, including "reject an anonymous caller with 401", "forbid a customer with 403" and "leave the lookup by code open to anonymous callers".
+- [x] AC-8: Given an admin in the SPA, when they open `/admin/coupons` (linked from the navbar), then
   they can list, create, edit, deactivate and reactivate coupons; a non-admin is sent home by
   `AdminRoute`.
+  - Evidence: `pnpm --dir tests/e2e test tests/coupons.spec.ts` -> `10 passed (19.3s)`: "creates, edits, deactivates and reactivates a coupon, with no console errors", "shows why a create was refused: a malformed code before sending, a duplicate after", "is not linked, and opening it sends the customer home".
 - [x] AC-9: Given an existing coupon, when an admin sets its status (`PUT /api/coupons/{id}/status`),
   then only its active flag changes; an unknown id is refused with "Coupon not found".
   - Evidence: xUnit `HandleAsync_When_Deactivated_Then_IsInactiveAndDiscountUnchanged`, `HandleAsync_When_Reactivated_Then_IsActive`, `HandleAsync_When_CouponNotFound_Then_ThrowsDataVerificationException` (in `SetCouponStatusTests.cs`).
 
 ## Non-functional
-- [ ] Security: no new unauthenticated surface; every write endpoint requires the `Admin` policy
-  server-side.
-- [ ] Build: no new nullable warnings; `pnpm lint` and `pnpm build` clean.
+- [x] Security: no new unauthenticated surface; every write endpoint requires the `Admin` policy
+  server-side. (Self-registration as Admin, which undercuts this, is SEC-REGISTER-001.)
+  - Evidence: xUnit `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`; e2e "reject an anonymous caller with 401" and "forbid a customer with 403".
+- [x] Build: no new nullable warnings; `pnpm lint` and `pnpm build` clean.
+  - Evidence: `pnpm --dir src/UI/mango-ui build` -> `✓ built in 594ms`; `dotnet build MangoAspire.sln` -> `0 Error(s)`, no warnings in Coupons.API.
 
 ## Out of scope (reminder)
 - Deleting coupons, renaming codes, percentage discounts, expiry, usage limits, Mango.Web admin,

@@ -61,12 +61,14 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
   - [x] Persistence: DbContext configuration and EF Core migration
   - [x] Frontend: React UI and api/ client calls
   - [x] Sync TypeScript interfaces with backend DTOs
-- [ ] **Step 3 — Verification and quality**
+- [x] **Step 3 — Verification and quality**
   - [x] Backend tests written and `dotnet test` passing
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] Zero compiler warnings (fix-warnings) — none in Coupons.API, its tests or AppHost
   - [x] Independent code review, findings addressed (see Decisions; identity finding open below)
-  - [ ] AC-7 / AC-8 end-to-end with the Aspire stack running and an admin login (manual)
+  - [x] AC-7 / AC-8 end-to-end with the Aspire stack running and an admin login — automated in
+    `tests/e2e/tests/coupons.spec.ts`; full e2e suite 21 passed against the stack started from
+    this worktree
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation
   - [x] Conventional commit created
@@ -112,6 +114,10 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
   page is lazy-loaded (main 497.64 kB, page chunk 5.84 kB), the same fix CHECKOUT-HEALTH-001 used.
 - The repo's `.editorconfig` wants a UTF-8 BOM on `.cs` files; `dotnet format` reports `CHARSET`
   for new files written without one.
+- The seeded product images point at `phanhaidang.blob.core.windows.net`, which no longer resolves,
+  so any browser test that asserts a clean console fails if it passes through the home page.
+- Removing a cart's last item deletes the cart header, and its coupon with it; `ApplyCoupon` needs a
+  header, so the e2e cart test adds an item before applying.
 
 ## Open Questions
 
@@ -129,3 +135,7 @@ Spec: `specs/coupon-admin/` — problem, acceptance criteria and test plan live 
 - User chose a separate ticket for the registration finding (SEC-REGISTER-001) and asked to commit.
   Ticket stays `in_progress`: the manual end-to-end check (Step 3) and the memory promotion (Step 4)
   remain.
+- Merged origin/master (CHECKOUT-HEALTH-001, which brought the Playwright suite). Conflicts were
+  adjacent additions; kept both. Added `tests/e2e/tests/coupons.spec.ts` (8 tests) and split the
+  cart helpers in `tests/e2e/support/api.ts`. Ran the stack from this worktree: e2e 21 passed,
+  .NET 311 passed. Only the memory promotion (Step 4) remains.
