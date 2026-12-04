@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T16:30:00Z
-updatedUtc: 2026-12-04T18:30:00Z
+updatedUtc: 2026-12-04T19:00:00Z
 completedUtc: null
 tags: [eventbus, outbox, rabbitmq, reliability, checkout-saga]
 ---
@@ -71,6 +71,12 @@ retry from, and the broker never acknowledged receipt.
   Orchestrators and Payments test projects.
 
 ### Risks and open questions
+- **Merge dependency: REL-OUTBOX-001 must merge after, or together with, REL-SAGA-001.** On this
+  branch alone the orchestrator uses random `Guid.NewGuid()` command Ids and has no status guards,
+  so `EnqueueAsync`'s de-duplication never triggers there: a redelivered `OrderCreatedEvent` or
+  `StockReservedEvent` (e.g. a relay republish after a claim expired) reserves stock or charges a
+  second time. REL-SAGA-001 adds the deterministic Ids and guards. The `49717ae` commit message's
+  "a replay … no longer … publishes twice" holds only once REL-SAGA-001 lands.
 - **Parallel branches add migrations to the same contexts** (SEC-PCI-001: Orders, Orchestrators;
   REL-SAGA-001: Orchestrators; DATA-CONC-001: Products, ShoppingCart, Orders). The model snapshots
   will conflict at merge: take one side, then regenerate with `dotnet ef migrations add` on the
@@ -117,34 +123,53 @@ retry from, and the broker never acknowledged receipt.
   - [x] ~~`ExecuteDeleteAsync` for pruning~~ — skipped: EF InMemory cannot run it, and batched load-and-delete is fine at this volume
   - [x] ~~Postgres-backed tests for the claim race and the Orders in-place migration~~ — skipped: TEST-INT-001 owns the Testcontainers harness; listed under Open Questions
   - [x] Re-verify: build, test, format, `has-pending-model-changes`, `sync-agent-harness.ps1 -Check`
+- [x] **Step 6 — Second code review fixes (review approved `49717ae`/`407cfbf`; lead decided these)**
+  - [x] S1 merge dependency on REL-SAGA-001 recorded (ticket, `docs/EVENT_BUS.md` known limits, saga doc, memory) — no code change
+  - [x] S2 (Warning) clear the change tracker at the start of every execution-strategy attempt (`TxBehavior`, Orders' `TransactionBehavior`)
+  - [x] S3 (Warning) async channel disposal; the per-attempt timeout starts after the publish semaphore is acquired
+  - [x] S4 (Suggestion) processed messages keyed by Id alone: `ExistsAsync(id)` and `ON CONFLICT (id) DO NOTHING`
+  - [x] S5 (Suggestion) unroutable rows never become Failed: Pending, retried at `RetryMaxDelay`, warning per attempt
+  - [x] S6 (Low) Payments' direct publish bounded by a 60 s timeout linked with the handler's token
+  - [x] ~~S7 long first transaction makes a duplicate time out and dead-letter~~ — skipped: noise, not loss (the first copy commits the work); recorded under Known limits
+  - [x] Re-verify: build, test, format, `has-pending-model-changes`, `sync-agent-harness.ps1 -Check`
 
 ## Verification evidence
 
-Re-run after the code-review fixes (Step 5); the first-round numbers are in the Session Log.
+Re-run after the second code-review fixes (Step 6); earlier rounds' numbers are in the Session Log.
 
 - **Build** `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`.
   Per project (each warning printed twice in the log, halved here): Identity.API 82, Mango.Web 16,
   Products.API.Tests 5, Products.API 2, ShoppingCart.API 1, ShoppingCart.API.Tests 1,
   Orders.API.Tests 1 — identical to the master baseline; Mango.Core, Mango.Infrastructure(.Tests),
-  EventBus(.RabbitMQ, .ServiceBus) and EventBus.RabbitMQ.Tests 0.
-- **Tests** `dotnet test MangoAspire.sln` (baseline 312 → 359, all passing):
-  - `Passed! - Failed: 0, Passed: 31, … Mango.Infrastructure.Tests.dll`
-  - `Passed! - Failed: 0, Passed: 10, … EventBus.RabbitMQ.Tests.dll`
+  EventBus(.RabbitMQ, .ServiceBus), EventBus.RabbitMQ.Tests and Payments.API 0.
+- **Tests** `dotnet test MangoAspire.sln` (baseline 312 → 365, all passing):
+  - `Passed! - Failed: 0, Passed: 35, … Mango.Infrastructure.Tests.dll`
+  - `Passed! - Failed: 0, Passed: 11, … EventBus.RabbitMQ.Tests.dll`
   - `Passed! - Failed: 0, Passed: 19, … ShoppingCart.API.Tests.dll`
   - `Passed! - Failed: 0, Passed: 16, … Products.API.Tests.dll`
-  - `Passed! - Failed: 0, Passed: 8, … Orders.API.Tests.dll`
+  - `Passed! - Failed: 0, Passed: 9, … Orders.API.Tests.dll`
   - `Passed! - Failed: 0, Passed: 13, … Mango.Orchestrators.Tests.dll`
   - `Passed! - Failed: 0, Passed: 2, … Payments.API.Tests.dll`, `43 … Coupons.API.Tests.dll`,
     `217 … ChatAgent.App.Tests.dll`
-- **Format** `dotnet format MangoAspire.sln --verify-no-changes --include <the 47 added/changed .cs files of the review fixes>`
-  → `format-verify exit=0`, no diagnostics (first round: 51 files, exit 0).
+- **Format** `dotnet format MangoAspire.sln --verify-no-changes --include <the 20 added/changed .cs files of the second-review fixes>`
+  → `format-verify exit=0`, no diagnostics (earlier rounds: 51 and 47 files, exit 0).
 - **Migrations** `dotnet ef migrations has-pending-model-changes` for ShoppingCart, Products, Orders,
   Orchestrators → `No changes have been made to the model since the last migration.` each.
-- **Harness** `scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`, exit 0 (after
-  `sync-agent-harness.ps1` regenerated `.github/instructions/backend.instructions.md` from the
-  edited `.claude/rules/backend.md`).
+- **Harness** `scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`, exit 0.
+- **Second-review proofs (unit):**
+  - S2: `TxBehaviorTests.HandleAsync_When_ExecutionStrategyRetriesAFailedAttempt_Then_RetryStartsWithACleanChangeTracker`
+    (red without the fix: `Stock should be 6 but was 2`),
+    `Orders.API.Tests TransactionBehaviorTests.HandleAsync_When_ExecutionStrategyRetriesAFailedAttempt_Then_OnlyTheRetrysEventIsSaved`.
+  - S3: `RabbitMQEventBusPublishTests.PublishAsync_When_WaitingForAnotherPublish_Then_TheWaitDoesNotCountAgainstTheAttemptTimeout`,
+    `…_When_BrokerNacksEveryAttempt_Then_RetriesAndThrows` (now also verifies `DisposeAsync` ×2 and
+    sync `Dispose` never), `…_When_ConfirmNeverArrives_Then_RetriesEachAttemptAfterTheTimeout` (`TimeoutException`).
+  - S4: `ProcessedMessageRepositoryTests.ExistsAsync_When_IdRecordedUnderAnotherTypeName_Then_ReturnsTrue`,
+    `…BuildInsertSql_When_Built_Then_ConflictTargetIsThePrimaryKey` (Npgsql model, no connection).
+  - S5: `OutboxProcessorTests.PublishPendingAsync_When_NoQueueIsBound_Then_StaysPendingPastMaxAttemptsAtTheLongestDelay`.
+  - S6: `ProcessPaymentTests.HandleAsync_When_PaymentOptionsSucceed_…` now asserts the publish token
+    can be cancelled although the handler got `CancellationToken.None`.
 - **Grep proof** `grep -rn "\.PublishAsync(\|IEventBus " src/Services src/Shared --include=*.cs` →
-  only `Payments.API/Features/ProcessPayment.cs:48,54` (no DB, no `TxBehavior`) and
+  only `Payments.API/Features/ProcessPayment.cs:53,59` (no DB, no `TxBehavior`; bounded token) and
   `Mango.Infrastructure/Outbox/OutboxProcessor.cs:155` (the relay, after commit). No handler in the
   adopted services publishes; `outbox.Enqueue(` (non-async) remains only in ShoppingCart's
   `CheckoutHandler`, which builds a new event Id per request and is not replayed.
@@ -228,7 +253,8 @@ Re-run after the code-review fixes (Step 5); the first-round numbers are in the 
 - Commits: `21460c3` (shared outbox + event bus), `b4964c1` (ShoppingCart), `1825f2d` (Products),
   `ba08222` (Orders), `c06220a` (Orchestrators), `ca85e1b` (docs, memory, ticket). Code-review
   fixes: `49717ae` (outbox + publisher: R1, R3–R8), `407cfbf` (`IdentifiedBehavior`: R2 + the
-  duplicate-path cast bug), then the docs/memory/ticket commit after them.
+  duplicate-path cast bug), `dd00115` (docs, memory, ticket). Second-review fixes: `dbba544`
+  (S2–S6), then the docs/memory/ticket commit after it.
 - PRs:
 - Files: `src/Shared/Mango.Infrastructure/Outbox/*`, `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`,
   `ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs`,
@@ -368,6 +394,43 @@ Re-run after the code-review fixes (Step 5); the first-round numbers are in the 
   batched load-and-delete is fine at this volume. Postgres-backed tests — TEST-INT-001 owns the
   harness; listed under Open Questions.
 
+### Second code review fixes (review approved `49717ae` and `407cfbf`; lead decided these)
+- **S1 — merge dependency (ticket/docs only).** See Risks: REL-OUTBOX-001 must merge after or
+  with REL-SAGA-001. Recorded in `docs/EVENT_BUS.md` → "Known limits", `docs/CHECKOUT_SAGA.md` and
+  the checkout-saga memory, which also qualify the earlier "replay does not republish" wording.
+- **S2 — retried transactions start clean.** `TxBehavior` and Orders' `TransactionBehavior` call
+  `ChangeTracker.Clear()` at the start of every execution-strategy attempt, inside the delegate and
+  before `BeginTransactionAsync`. Before: if `COMMIT` failed transiently after `SaveChanges`, the
+  retry re-ran the handler against tracked, already-decremented products (identity resolution) and
+  a first-attempt `Added` outbox row could be saved beside the new one. `IDbFacadeResolver` gained
+  `ChangeTracker` (every implementer is a `DbContext`, so nothing else changes). **Nothing
+  legitimate is dropped:** every transactional command reaches `TxBehavior` from a fresh DI scope (a
+  route or an integration handler; no caller touches the `DbContext` before `SendAsync`), no
+  validator takes a `DbContext`, and `IdentifiedBehavior` now runs inside the delegate. The
+  nested-transaction path (`CurrentTransaction != null`) does not clear. The `TxBehavior.cs` hunk is
+  4 lines inside the delegate, away from the Debug log line SEC-PCI-001 edits.
+- **S3 — publishing does not block threads.** The failed-attempt cleanup now `await`s
+  `AbortAsync()` + `DisposeAsync()` (errors logged at Debug, never hiding the publish failure)
+  instead of the sync `Dispose`, which ran `AbortAsync().GetAwaiter().GetResult()` on a thread-pool
+  thread while holding `_publishSemaphore`. The per-attempt timeout moved out of Polly into the
+  attempt, starting after the semaphore is acquired: waiting for another publish counts only
+  against the caller's token. A timed-out attempt throws `TimeoutException` (retried); the Polly
+  pipeline is retry-only.
+- **S4 — processed messages keyed by Id alone.** `ExistsAsync(id)` (was `(id, name)`) and
+  `INSERT … ON CONFLICT (id) DO NOTHING` (was an untargeted `ON CONFLICT`), matching the primary key.
+  Names still come from the EF model — which matters: Products' table is `processed_message`
+  (no `DbSet`), Orders' is `processed_messages`.
+- **S5 — unroutable rows never become Failed.** `UnroutableEventException` moved to
+  `EventBus.Abstractions` so the outbox can recognise it. Such a row goes back to Pending at
+  `RetryMaxDelay`, its claim's attempt is given back (so neither `MaxAttempts` nor the
+  abandoned-claim check can fail it), `last_error` says why, and each attempt logs a Warning with
+  the event type. Rejected: a separate unroutable counter (no use for it; the warning is the signal).
+- **S6 — Payments' direct publish is bounded:** a 60 s `CancelAfter` on a token linked with the
+  handler's. Diff kept to the two publish lines plus three lines before them.
+- **S7 skipped:** a long-running first copy can make its duplicate wait on the processed-message
+  insert until the consumer times out and dead-letters it — noise, not loss. Recorded under Known
+  limits.
+
 ## Gotchas
 - `Enqueue` must come before the `SaveChangesAsync` that should carry it. Enqueued after the last
   save, the row is never written (nothing throws). The orchestrator relies on this ordering.
@@ -398,6 +461,8 @@ Re-run after the code-review fixes (Step 5); the first-round numbers are in the 
   - `MoveIntegrationEventLogToOutbox_When_AppliedToExistingRows_Then_MarksThemPublished` and `…_When_Reverted_Then_RestoresTheOldTable`
   - `ProcessedMessageRepository_When_TwoCopiesRace_Then_SecondWaitsAndReturnsFalse`
   - `DbContextOutbox_When_EnqueueAsyncInsideTransaction_Then_SkipsStoredId`
+  - `TxBehavior_When_CommitFailsTransiently_Then_RetryAppliesTheCommandOnce` (Npgsql's real
+    retrying strategy; the unit test uses a one-retry stand-in on EF InMemory)
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -430,3 +495,15 @@ Re-run after the code-review fixes (Step 5); the first-round numbers are in the 
   and passes after. Re-verified (see Verification evidence): build 108/0, tests 359 passed, format
   exit 0, no pending model changes, harness OK. Scratch Postgres container on a random port with a
   unique name, removed afterwards. Not pushed.
+- Review-fix evidence (before the second review): build `108 Warning(s)`, `0 Error(s)`; tests 359
+  passed (Mango.Infrastructure 31, EventBus.RabbitMQ 10, ShoppingCart 19, Products 16, Orders 8,
+  Orchestrators 13, Payments 2, Coupons 43, ChatAgent 217); format exit 0 on 47 files.
+- Second review approved `49717ae` and `407cfbf` with no regressions; the lead decided S1–S6 and
+  the S7 skip, recorded under Decisions → Second code review fixes. Red/green for S2: with the
+  `ChangeTracker.Clear()` line removed,
+  `TxBehaviorTests.HandleAsync_When_ExecutionStrategyRetriesAFailedAttempt_Then_RetryStartsWithACleanChangeTracker`
+  failed with `(await check.Products.SingleAsync()).Stock should be 6 but was 2` (stock taken
+  twice); it passes with the fix. Scratch Postgres (`rel-outbox-001-review2-<random>`, random port,
+  removed afterwards): `ON CONFLICT (id)` insert returns false for the same Id under another type
+  name, and a racing second transaction still waits for the first and then returns false.
+  Re-verified (see Verification evidence). Not pushed.

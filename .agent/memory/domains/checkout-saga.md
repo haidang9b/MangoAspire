@@ -40,13 +40,18 @@ Note the order: the order is created **before** stock is reserved.
 - Outbox PK = the event's own `Id`. `EnqueueAsync` skips an Id that is already tracked or stored,
   so a replayed step that re-sends a deterministic command Id neither fails nor republishes — until
   the row is pruned (1 day), after which a replay publishes it again.
+- **That only helps with deterministic command Ids + status guards (REL-SAGA-001).** With random
+  `Guid.NewGuid()` command Ids and no guards, a redelivered `OrderCreatedEvent`/`StockReservedEvent`
+  re-runs the step (stock reserved or payment charged twice). REL-OUTBOX-001 must merge after or
+  with REL-SAGA-001.
 - Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
   follow-up.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
   `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review), the
   orchestrator does not.
-- Unroutable publishes (no queue bound yet) throw and are retried by the outbox, except routing
-  keys listed in `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
+- Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
+  never marked Failed (a warning per attempt), except routing keys listed in
+  `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
 
 ## Compensation
 

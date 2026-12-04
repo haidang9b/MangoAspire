@@ -40,8 +40,8 @@ has no database), then publish like this:
 2.  **Routing**: The event's class name (e.g., `OrderCreatedEvent`) is used as the **Routing Key**.
 3.  **Delivery**: The message is sent to a RabbitMQ **Exchange** (named in `appsettings.json`, e.g., `orders-events`).
 4.  **Publisher confirms**: the publish channel has confirms and confirm tracking enabled, so `PublishAsync` completes only when the broker has accepted the message, and throws on a nack.
-5.  **Unroutable messages**: a message the broker confirms but cannot route to any queue (`basic.return` — usually the consumer has not bound its queue on this broker yet) throws `UnroutableEventException`, which the bus does not retry and the outbox retries with backoff. Routing keys listed in `EventBus:UnroutableEvents` (events with no subscriber, e.g. `OrderCancelledEvent` in Orders.API) count as published instead.
-6.  **Resilience**: each attempt waits at most `EventBus:PublishAttemptTimeout` (default 30 s) for the confirm; a failed or timed-out attempt is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time; then the exception surfaces to the caller. `PublishAsync(event, cancellationToken)` stops waiting and retrying when the token is cancelled.
+5.  **Unroutable messages**: a message the broker confirms but cannot route to any queue (`basic.return` — usually the consumer has not bound its queue on this broker yet) throws `UnroutableEventException`, which the bus does not retry. The outbox keeps such a row `Pending` however long it takes — it is never marked `Failed` — retries it every `RetryMaxDelay` and logs a warning with the event type each time. Routing keys listed in `EventBus:UnroutableEvents` (events with no subscriber, e.g. `OrderCancelledEvent` in Orders.API) count as published instead.
+6.  **Resilience**: each attempt may take at most `EventBus:PublishAttemptTimeout` (default 30 s), counted from when it has the publish channel — waiting for another publish does not count; a failed or timed-out attempt is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time (disposed asynchronously); then the exception surfaces to the caller. `PublishAsync(event, cancellationToken)` stops waiting and retrying when the token is cancelled.
 
 ### 2. Subscribing Flow
 1.  **Registration**: In `Program.cs`, `AddSubscription<TEvent, THandler>` registers the handler in the DI container and maps the event type to the routing key.
@@ -174,9 +174,29 @@ same Id inserts and publishes it again; Payments.API does not de-duplicate.
 
 **Consumers** register `IdentifiedBehavior` inside the transaction (Logging → Validation → Tx →
 Identified → handler). It records the processed message first, with
-`INSERT … ON CONFLICT DO NOTHING`, so the record commits with the command's changes and outbox rows,
-and a concurrent copy of the same command waits, finds the record and is acknowledged quietly
-instead of running twice.
+`INSERT … ON CONFLICT (id) DO NOTHING` — keyed, like the existence check, by the message Id alone —
+so the record commits with the command's changes and outbox rows, and a concurrent copy of the same
+command waits, finds the record and is acknowledged quietly instead of running twice.
+
+**Retried transactions start clean.** `TxBehavior` (and Orders' `TransactionBehavior`) clear the
+`DbContext` change tracker at the start of every execution-strategy attempt, so an attempt retried
+after a transient failure (e.g. a failed `COMMIT`) never re-saves the failed attempt's tracked
+entities or its `Added` outbox rows.
+
+### Known limits
+
+- **Merge order: REL-OUTBOX-001 must merge after, or together with, REL-SAGA-001.** On its own,
+  the orchestrator creates each command with a random `Guid.NewGuid()` Id and has no status
+  guards, so `EnqueueAsync`'s de-duplication never triggers there: a redelivered
+  `OrderCreatedEvent` or `StockReservedEvent` (for example republished by a relay whose claim
+  expired) re-runs the step and reserves stock or charges a second time. "A replay no longer
+  publishes twice" holds only once REL-SAGA-001's deterministic command Ids and status guards are in.
+- Once a Published row has been pruned (`PublishedRetention`), a replay that re-sends the same Id
+  inserts and publishes it again. Orders.API and Products.API de-duplicate that; Payments.API does
+  not.
+- If the first copy of a command holds its transaction for a long time, a concurrent duplicate
+  waits on the processed-message insert and can time out and be dead-lettered. That is noise, not
+  loss: the first copy commits the work.
 
 ### Table `outbox_messages`
 
@@ -322,7 +342,9 @@ internal class Handler(OrdersDbContext dbContext, IOutbox outbox)
 ```
 
 Only a service without a database (today, Payments.API) injects `IEventBus` and calls
-`PublishAsync` directly, and it must not do so inside a database transaction.
+`PublishAsync` directly, and it must not do so inside a database transaction. Pass a bounded
+cancellation token (Payments.API links the handler's token with a 60 s timeout), or the bus's own
+retries can hold the consumer for minutes.
 
 ### Handling
 Implement `IIntegrationEventHandler<T>`.

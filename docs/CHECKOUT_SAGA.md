@@ -169,7 +169,9 @@ sends commit together:
 - **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`;
   the outbox and the repository share the scoped `SagaDbContext`, so one `SaveChangesAsync` writes
   the saga state and the command. A replayed step that re-sends a command with the same `Id` is
-  skipped while the first row is still in the outbox.
+  skipped while the first row is still in the outbox — which needs deterministic command Ids and
+  status guards (REL-SAGA-001); without them a redelivered event re-runs the step (see the known
+  limits in [EVENT_BUS.md](EVENT_BUS.md#known-limits)).
 - **Payments.API** has no database and still publishes directly (no outbox yet), and does not
   de-duplicate commands.
 
