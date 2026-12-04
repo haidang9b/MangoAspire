@@ -7,4 +7,6 @@ public record CouponDto
     public required string Code { get; set; }
 
     public decimal DiscountAmount { get; set; }
+
+    public bool IsActive { get; set; }
 }

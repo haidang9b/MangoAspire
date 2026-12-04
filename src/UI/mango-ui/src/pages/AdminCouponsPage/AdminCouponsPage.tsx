@@ -1,0 +1,157 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { PageMetadata } from '@/components';
+import { CACHE_KEYS } from '@/constants';
+import { useApi } from '@/hooks/useApi';
+import { useFetch } from '@/hooks/useFetch';
+import type { Coupon } from '@/types';
+import { CouponFormModal } from './CouponFormModal';
+import { getErrorMessage } from './couponErrors';
+
+// The admin layout (header, table, action buttons, skeleton) lives in the product admin
+// stylesheet. Imported explicitly so this page does not depend on that page having loaded.
+import '../AdminProductsPage/AdminProductsPage.css';
+import './AdminCouponsPage.css';
+
+export function AdminCouponsPage() {
+    const { coupons: couponsService } = useApi();
+    const { t } = useTranslation();
+    const [showForm, setShowForm] = useState(false);
+    const [editing, setEditing] = useState<Coupon | null>(null);
+    // A set, not a single id: toggling two rows quickly must not unlock the first one early.
+    const [togglingIds, setTogglingIds] = useState<ReadonlySet<string>>(new Set());
+    const [actionError, setActionError] = useState<string | null>(null);
+
+    const { data, isLoading, error, reload } = useFetch<Coupon[]>(
+        CACHE_KEYS.ADMIN_COUPONS,
+        async () => {
+            const result = await couponsService.fetchCoupons().catch((err: unknown) => {
+                throw new Error(getErrorMessage(err, t('admin.coupons.loadFailed')));
+            });
+            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('admin.coupons.loadFailed'));
+            return result.data;
+        }
+    );
+
+    const coupons = data ?? [];
+    const activeCount = coupons.filter(c => c.isActive).length;
+
+    const openCreate = () => { setEditing(null); setShowForm(true); };
+    const openEdit = (coupon: Coupon) => { setEditing(coupon); setShowForm(true); };
+    const closeForm = () => { setShowForm(false); setEditing(null); };
+
+    const handleSaved = () => {
+        closeForm();
+        reload();
+    };
+
+    // Deactivating takes effect at once: carts can no longer apply the code, and a cart that
+    // already holds it is refused at checkout. It is reversible, so there is no confirm step.
+    const toggleActive = async (coupon: Coupon) => {
+        setTogglingIds(ids => new Set(ids).add(coupon.id));
+        setActionError(null);
+        try {
+            const result = await couponsService.setCouponStatus(coupon.id, !coupon.isActive);
+            if (result.isError) setActionError(result.errorMessage ?? t('admin.coupons.saveFailed'));
+            else reload();
+        } catch (err) {
+            setActionError(getErrorMessage(err, t('admin.coupons.saveFailed')));
+        } finally {
+            setTogglingIds(ids => {
+                const next = new Set(ids);
+                next.delete(coupon.id);
+                return next;
+            });
+        }
+    };
+
+    return (
+        <div className="admin-page">
+            <PageMetadata title={`${t('admin.coupons.title')} | Mango Admin`} description="Admin panel for managing coupons." />
+
+            <div className="admin-page__header">
+                <div>
+                    <h1 className="admin-page__title">{t('admin.coupons.title')}</h1>
+                    <p className="admin-page__subtitle">
+                        {t('admin.coupons.subtitle', { active: activeCount, total: coupons.length })}
+                    </p>
+                </div>
+                <button className="btn-primary" onClick={openCreate}>+ {t('admin.coupons.create')}</button>
+            </div>
+
+            {actionError && <p className="form-error coupon-action-error" role="alert">⚠️ {actionError}</p>}
+
+            {isLoading && (
+                <div className="admin-table-skeleton">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className="skeleton-row" />
+                    ))}
+                </div>
+            )}
+
+            {!isLoading && error && (
+                <div className="admin-error">
+                    <span>⚠️</span>
+                    <p>{error}</p>
+                    <button className="btn-secondary" onClick={reload}>{t('admin.coupons.retry')}</button>
+                </div>
+            )}
+
+            {!isLoading && !error && (
+                <div className="admin-table-wrapper">
+                    <table className="admin-table">
+                        <thead>
+                            <tr>
+                                <th>{t('admin.coupons.code')}</th>
+                                <th className="text-right">{t('admin.coupons.discount')}</th>
+                                <th className="text-center">{t('admin.coupons.status')}</th>
+                                <th className="text-center">{t('admin.coupons.actions')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {coupons.length === 0 ? (
+                                <tr>
+                                    <td colSpan={4} className="admin-table__empty">{t('admin.coupons.empty')}</td>
+                                </tr>
+                            ) : (
+                                coupons.map(coupon => (
+                                    <tr key={coupon.id} className={coupon.isActive ? undefined : 'coupon-row--inactive'}>
+                                        <td className="admin-table__name coupon-code">{coupon.code}</td>
+                                        <td className="text-right">${coupon.discountAmount.toFixed(2)}</td>
+                                        <td className="text-center">
+                                            <span className={`coupon-status coupon-status--${coupon.isActive ? 'active' : 'inactive'}`}>
+                                                {coupon.isActive ? t('admin.coupons.active') : t('admin.coupons.inactive')}
+                                            </span>
+                                        </td>
+                                        <td className="text-center">
+                                            <div className="admin-table__actions">
+                                                <button className="action-btn action-btn--edit" onClick={() => openEdit(coupon)}>
+                                                    ✏️ {t('common.edit')}
+                                                </button>
+                                                <button
+                                                    className={`action-btn ${coupon.isActive ? 'action-btn--delete' : 'action-btn--activate'}`}
+                                                    onClick={() => toggleActive(coupon)}
+                                                    disabled={togglingIds.has(coupon.id)}
+                                                >
+                                                    {coupon.isActive ? t('admin.coupons.deactivate') : t('admin.coupons.activate')}
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+
+            {showForm && (
+                <CouponFormModal
+                    editing={editing}
+                    onClose={closeForm}
+                    onSaved={handleSaved}
+                />
+            )}
+        </div>
+    );
+}

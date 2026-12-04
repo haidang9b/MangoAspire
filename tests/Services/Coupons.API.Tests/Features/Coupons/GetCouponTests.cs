@@ -1,4 +1,4 @@
-namespace Coupons.API.Tests.Features.Coupons;
+﻿namespace Coupons.API.Tests.Features.Coupons;
 
 public class GetCouponTests
 {
@@ -37,6 +37,30 @@ public class GetCouponTests
         result.Data.ShouldNotBeNull();
         result.Data.Code.ShouldBe("SAVE10");
         result.Data.DiscountAmount.ShouldBe(10);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponIsInactive_Then_ReturnsNullData()
+    {
+        // Arrange
+        _dbContext.Coupons.Add(new Coupon
+        {
+            Id = Guid.NewGuid(),
+            Code = "LEAKED50",
+            DiscountAmount = 50,
+            IsActive = false
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new GetCoupon.Query.Handler(_dbContext);
+        var query = new GetCoupon.Query { Code = "LEAKED50" };
+
+        // Act
+        var result = await handler.HandleAsync(query, CancellationToken.None);
+
+        // Assert
+        result.ShouldNotBeNull();
+        result.Data.ShouldBeNull();
     }
 
     [Fact]

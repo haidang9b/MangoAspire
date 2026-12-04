@@ -1,0 +1,116 @@
+﻿using Mango.Core.Exceptions;
+
+namespace Coupons.API.Tests.Features.Coupons;
+
+public class UpdateCouponTests
+{
+    private readonly CouponDbContext _dbContext;
+    private readonly UpdateCoupon.Command.Handler _handler;
+
+    public UpdateCouponTests()
+    {
+        var options = new DbContextOptionsBuilder<CouponDbContext>()
+            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .Options;
+        _dbContext = new CouponDbContext(options);
+        _handler = new UpdateCoupon.Command.Handler(_dbContext);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponExists_Then_UpdatesDiscountButNotCodeOrStatus()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        _dbContext.Coupons.Add(new Coupon { Id = id, Code = "SUMMER10", DiscountAmount = 10, IsActive = true });
+        await _dbContext.SaveChangesAsync();
+
+        var command = new UpdateCoupon.Command { Id = id, DiscountAmount = 15 };
+
+        // Act
+        var result = await _handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        var saved = await _dbContext.Coupons.AsNoTracking().SingleAsync();
+        saved.Code.ShouldBe("SUMMER10");
+        saved.DiscountAmount.ShouldBe(15);
+        saved.IsActive.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponIsInactive_Then_StaysInactive()
+    {
+        // Arrange: another admin deactivated it after this admin's page loaded. Editing the
+        // discount from that stale page must not switch it back on.
+        var id = Guid.NewGuid();
+        _dbContext.Coupons.Add(new Coupon { Id = id, Code = "LEAKED50", DiscountAmount = 50, IsActive = false });
+        await _dbContext.SaveChangesAsync();
+
+        var command = new UpdateCoupon.Command { Id = id, DiscountAmount = 40 };
+
+        // Act
+        await _handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        var saved = await _dbContext.Coupons.AsNoTracking().SingleAsync();
+        saved.IsActive.ShouldBeFalse();
+        saved.DiscountAmount.ShouldBe(40);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponNotFound_Then_ThrowsDataVerificationException()
+    {
+        // Arrange
+        var command = new UpdateCoupon.Command { Id = Guid.NewGuid(), DiscountAmount = 10 };
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe("Coupon not found");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_When_DiscountAmountIsNotPositive_Then_IsInvalid(decimal amount)
+    {
+        // Arrange
+        var validator = new UpdateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new UpdateCoupon.Command { Id = Guid.NewGuid(), DiscountAmount = amount });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(UpdateCoupon.Command.DiscountAmount));
+    }
+
+    [Fact]
+    public void Validate_When_IdIsEmpty_Then_IsInvalid()
+    {
+        // Arrange
+        var validator = new UpdateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new UpdateCoupon.Command { Id = Guid.Empty, DiscountAmount = 10 });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(UpdateCoupon.Command.Id));
+    }
+
+    [Fact]
+    public void Validate_When_CommandIsValid_Then_IsValid()
+    {
+        // Arrange
+        var validator = new UpdateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new UpdateCoupon.Command { Id = Guid.NewGuid(), DiscountAmount = 0.01m });
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
+}

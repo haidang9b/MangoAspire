@@ -7,6 +7,9 @@ public class CouponConfiguration : IEntityTypeConfiguration<Coupon>
 {
     public void Configure(EntityTypeBuilder<Coupon> builder)
     {
+        // Backs CreateCoupon's duplicate check against two admins creating the same code at once.
+        builder.HasIndex(x => x.Code).IsUnique();
+
         builder.HasData(new Coupon
         {
             Id = Guid.Parse("fcc1596e-7dd5-486f-a498-8eacad314302"),

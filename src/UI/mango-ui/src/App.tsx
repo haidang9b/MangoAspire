@@ -1,4 +1,6 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { AuthProvider, AuthCallback, SilentCallback, ProtectedRoute, AdminRoute } from '@/auth';
 import { CartProvider } from '@/context/CartContext';
 import { Navbar } from '@/components/Navbar';
@@ -18,7 +20,14 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import './index.css';
 import './App.css';
 
+// Loads on first visit, so customers never download it; it is kept out of the '@/pages' barrel
+// because a static import there would pull it back into the main chunk (over Vite's 500 kB warning).
+const AdminCouponsPage = lazy(() =>
+  import('@/pages/AdminCouponsPage').then(module => ({ default: module.AdminCouponsPage })));
+
 function App() {
+  const { t } = useTranslation();
+
   return (
     <ThemeProvider>
       <AuthProvider>
@@ -77,6 +86,16 @@ function App() {
                     element={
                       <AdminRoute>
                         <AdminProductsPage />
+                      </AdminRoute>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.ADMIN_COUPONS}
+                    element={
+                      <AdminRoute>
+                        <Suspense fallback={<p>{t('common.loading')}</p>}>
+                          <AdminCouponsPage />
+                        </Suspense>
                       </AdminRoute>
                     }
                   />

@@ -7,6 +7,7 @@ export const ROUTES = {
     ORDERS: '/orders',
     ORDER_DETAILS: '/orders/:id',
     ADMIN_PRODUCTS: '/admin/products',
+    ADMIN_COUPONS: '/admin/coupons',
     CALLBACK: '/callback',
     SILENT_CALLBACK: '/silent-callback',
 } as const;

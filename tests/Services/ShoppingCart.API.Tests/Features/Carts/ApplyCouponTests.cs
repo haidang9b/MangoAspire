@@ -42,4 +42,31 @@ public class ApplyCouponTests
         var updatedHeader = await _dbContext.CartHeaders.FirstOrDefaultAsync(h => h.UserId == userId);
         updatedHeader!.CouponCode.ShouldBe("SAVE10");
     }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponUnknownOrInactive_Then_ThrowsAndLeavesCartUnchanged()
+    {
+        // Arrange — Coupons.API answers a null payload both for an unknown code and for one an
+        // admin has deactivated.
+        var userId = "test-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+
+        _dbContext.CartHeaders.Add(new CartHeader { Id = Guid.NewGuid(), UserId = userId, CouponCode = "" });
+        await _dbContext.SaveChangesAsync();
+
+        _couponsApiMock.Setup(api => api.GetCouponAsync("LEAKED50"))
+            .ReturnsAsync(ResultModel<CouponDto>.Create(null));
+
+        var handler = new ApplyCoupon.Handler(_dbContext, _couponsApiMock.Object, _currentUserContextMock.Object);
+        var command = new ApplyCoupon.Command { CouponCode = "LEAKED50" };
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldContain("not valid");
+        var header = await _dbContext.CartHeaders.AsNoTracking().SingleAsync(h => h.UserId == userId);
+        header.CouponCode.ShouldBe("");
+    }
 }
