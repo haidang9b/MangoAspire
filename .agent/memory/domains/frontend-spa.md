@@ -48,11 +48,15 @@ what keep a security refresh from also shipping unrelated upgrades:
 in 11.0.1, outside typescript-eslint's `^10.2.2` range. Not overridden; recheck when
 typescript-eslint widens the range.
 
-## Admin pages that reuse the products page styles (LOW-STOCK-001)
+## Shared admin styles and data freshness (LOW-STOCK-001)
 
-- The shared admin styles (`admin-page`, `skeleton-row`, `admin-error`, `btn-*`) live in
-  `AdminProductsPage.css`, which ships only with that lazy page. `AdminInventoryPage` and
-  `AdminSettingsPage` import it explicitly, or a direct visit renders unstyled.
+- The admin layout, button, skeleton and error styles (`admin-page`, `skeleton-row`,
+  `admin-error`, `.admin-page .btn-*`) live in `src/UI/mango-ui/src/pages/admin-shared.css`.
+  `AdminProductsPage`, `AdminInventoryPage` and `AdminSettingsPage` each import it before their own
+  stylesheet. Because the pages are lazy, a page that relied on another page to load it would
+  render unstyled on a direct visit. A new admin page that uses those classes imports it too.
+- A page that uses `.form-control` / `.error-msg` without the `TextBox` component imports
+  `@/components/CommonUI.css` itself.
 - `useFetch` caches per key for 60 s and serves stale data first. Admin pages that must be current
   (stock levels, settings) pass `{ ttl: 0 }`.
 - Server business errors arrive as HTTP 400 with a `ResultModel<string>` body

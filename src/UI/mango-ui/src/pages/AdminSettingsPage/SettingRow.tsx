@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '@/hooks/useApi';
 import type { Setting } from '@/types';
 import { settingErrorMessage, settingItemKey } from './settingErrorMessage';
+// .form-control and .error-msg; imported here rather than relying on another page to load it.
+import '@/components/CommonUI.css';
 
 interface SettingRowProps {
     setting: Setting;
@@ -58,6 +60,7 @@ export function SettingRow({ setting }: SettingRowProps) {
                 return (
                     <input
                         id={inputId}
+                        disabled={isSaving}
                         type="checkbox"
                         className="setting-row__checkbox"
                         checked={draft === 'true'}
@@ -69,6 +72,7 @@ export function SettingRow({ setting }: SettingRowProps) {
                 return (
                     <input
                         id={inputId}
+                        disabled={isSaving}
                         type="number"
                         step={setting.valueType === 'Integer' ? 1 : 'any'}
                         className="form-control setting-row__input"
@@ -80,6 +84,7 @@ export function SettingRow({ setting }: SettingRowProps) {
                 return (
                     <input
                         id={inputId}
+                        disabled={isSaving}
                         type="text"
                         maxLength={setting.valueType === 'Char' ? 1 : 500}
                         className="form-control setting-row__input"

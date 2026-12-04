@@ -14,9 +14,10 @@ public class GetSettings
                 var settings = await dbContext.Settings
                     .AsNoTracking()
                     .OrderBy(x => x.Key)
+                    .Select(x => new { x.Key, x.Value, x.ValueType })
                     .ToListAsync(cancellationToken);
 
-                // Mapped after materialising: the type's name is a CLR concern, not a column.
+                // The enum's name is formatted after materialising: it is a CLR concern, not a column.
                 var data = settings
                     .Select(x => new SettingDto
                     {

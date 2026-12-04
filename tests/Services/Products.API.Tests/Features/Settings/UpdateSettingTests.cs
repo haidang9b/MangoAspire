@@ -42,6 +42,7 @@ public class UpdateSettingTests
     [Theory]
     [InlineData("abc")]
     [InlineData("1.5")]
+    [InlineData("")] // a cleared number input sends an empty string
     public async Task HandleAsync_When_IntegerIsInvalid_Then_ThrowsAndKeepsValue(string value)
     {
         // Arrange

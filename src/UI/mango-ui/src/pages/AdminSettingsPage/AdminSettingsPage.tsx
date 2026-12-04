@@ -6,8 +6,7 @@ import { CACHE_KEYS } from '@/constants';
 import type { Setting } from '@/types';
 import { SettingRow } from './SettingRow';
 
-// Shared admin layout, skeleton, error and button styles (see AdminInventoryPage for why).
-import '../AdminProductsPage/AdminProductsPage.css';
+import '../admin-shared.css';
 import './AdminSettingsPage.css';
 
 const SKELETON_ROWS = 3;

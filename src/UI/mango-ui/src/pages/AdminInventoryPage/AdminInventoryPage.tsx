@@ -7,9 +7,7 @@ import { CACHE_KEYS, ROUTES } from '@/constants';
 import type { StockLevels } from '@/types';
 import { StockBarChart } from './StockBarChart';
 
-// Shared admin layout, skeleton and error styles. Since admin pages are lazy-loaded, these rules
-// would otherwise only arrive with the products page's chunk.
-import '../AdminProductsPage/AdminProductsPage.css';
+import '../admin-shared.css';
 import './AdminInventoryPage.css';
 
 const SKELETON_ROWS = 8;

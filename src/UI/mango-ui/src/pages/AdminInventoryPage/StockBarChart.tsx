@@ -39,7 +39,8 @@ export function StockBarChart({ products, threshold }: StockBarChartProps) {
                 </span>
             </div>
 
-            <ol className="stock-chart__rows" aria-label={t('inventory.chartLabel')}>
+            {/* role="list": Safari drops the list role from an <ol> styled with list-style: none. */}
+            <ol className="stock-chart__rows" role="list" aria-label={t('inventory.chartLabel')}>
                 {products.map(p => (
                     <li key={p.id} className={`stock-chart__row${p.isLowStock ? ' stock-chart__row--low' : ''}`}>
                         <span className="stock-chart__name">{p.name}</span>

@@ -96,14 +96,21 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   text (user, 2026-12-04).
 - Low stock means strictly below the threshold. Number parsing is invariant with no thousands
   separators, so `"2,5"` is rejected rather than read as 25.
+- `/api/settings` (GET and PUT) is admin-only: JWT bearer plus an `Admin` policy (`mango` scope and
+  admin role) in `Products.API`, copied from Mango.Orchestrators. The user chose this when asked
+  to fix all code-review findings, 2026-12-05. Stock levels and the catalogue stay public. The
+  policy is duplicated per service for now; move it to Mango.Infrastructure when a third service
+  needs it.
 
 ## Gotchas
 - `GlobalExceptionHandler` returns HTTP 400 with a `ResultModel<string>` body for
   `DataVerificationException`, not ProblemDetails as `AGENTS.md` states.
 - The `@/pages` barrel must not re-export a lazy page, or the static import keeps it in the main
   chunk.
-- After lazy-loading, the shared admin styles in `AdminProductsPage.css` ship only in a lazy chunk;
-  every admin page must import that file, or a direct visit renders unstyled.
+- After lazy-loading, shared admin styles ship only with the pages that import them. They now live
+  in `pages/admin-shared.css`, which every admin page imports, or a direct visit renders unstyled.
+- `Products.API` needs `ServiceUrls__IdentityApp` (AppHost and Docker Compose) now that
+  `/api/settings` validates tokens; without it every settings call is 401.
 - `dotnet ef` run from the repo root picks `docker-compose.dcproj` as the startup project; pass
   `--startup-project src/Services/Products.API`.
 - New `.cs` files need a UTF-8 BOM (`.editorconfig` CHARSET). `dotnet format --verify-no-changes`
@@ -157,3 +164,24 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - Ticked AC-16 to AC-21 and Accessibility. Label contrast: 8.69:1 dark, 6.57:1 light.
   - Stopped the AppHost and its containers afterwards. Identity.API rotated its dev signing key
     during the run; the committed key file was restored and the generated one removed.
+### 2026-12-05
+- `/code-review` on the branch returned "changes". Its one Critical finding was the
+  unauthenticated `/api/settings`; the user asked to fix all findings.
+  - Auth: `Products.API` now validates JWTs and applies the `Admin` policy to `/api/settings`. The
+    AppHost and Docker Compose pass `ServiceUrls__IdentityApp`.
+  - Tests: 6 new `AdminPolicyTests` (failed to compile, then passed). Four new e2e auth tests went
+    from failing (200 against the unprotected stack) to passing (401/403).
+  - Suggestions applied:
+    - `GetSettings` uses a `Select` projection;
+    - an empty-string case added to the invalid-integer theory;
+    - shared admin styles extracted to `pages/admin-shared.css`;
+    - `SettingRow` imports `CommonUI.css` and disables its inputs while saving;
+    - `role="list"` on the chart.
+  - Added AC-24 and refreshed the evidence that cited anonymous `curl` calls. All 27 items ticked.
+- Verification:
+  - Products.API.Tests 49 passed.
+  - `pnpm --dir tests/e2e test` 34 passed.
+  - SPA lint and build pass. No new warnings. `dotnet format` is clean on the touched files.
+- The first attempt to start the stack overlapped another worktree's stack on the fixed ports. I
+  checked again once the ports were free, ran the suite, then stopped this run's AppHost and
+  containers and undid the Identity signing-key rotation.
