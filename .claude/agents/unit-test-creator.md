@@ -1,6 +1,7 @@
 ---
 name: unit-test-creator
 description: Use to generate xUnit + Moq + Shouldly tests for a C# class in an isolated context, following this repo's naming and placement conventions.
+disallowedTools: WebFetch, WebSearch
 ---
 
 # Unit Test Creator

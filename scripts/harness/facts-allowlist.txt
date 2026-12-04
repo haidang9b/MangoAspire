@@ -33,3 +33,5 @@ Microsoft.AspNetCore.WebUtilities  # vulnerable transitive package memory warns 
 
 # Tool names
 Grep  # Claude Code tool name in the Serena MCP notes
+disallowedTools  # Claude Code subagent frontmatter key, not a code symbol
+X_When_Y_Then_Z  # placeholder for the test naming convention in harness docs

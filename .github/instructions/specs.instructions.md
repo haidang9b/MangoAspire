@@ -11,5 +11,5 @@ applyTo: "specs/**/*.md"
 - ACs are `- [ ] AC-n: Given … when … then …`, observable and testable. Undecided points go under Open questions, never into an AC.
 - Never renumber an approved AC; append new ones instead.
 - `test-plan.md` maps **every** AC id in its coverage table, and no undefined ones.
-- Tick an AC `[x]` only with cited evidence: a test name, or a command plus its output line.
+- Tick an AC `[x]` only with cited evidence: a test name, or a command plus its output line. Put the evidence on an indented `- Evidence:` sub-item, with each test or command in backticks. `-Check` verifies that every cited test exists.
 - Check with `scripts/sync-agent-harness.ps1 -Check -Category Specs`.
