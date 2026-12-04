@@ -1,4 +1,4 @@
-﻿using Products.API.Extensions;
+﻿using Mango.Infrastructure.Extensions;
 using Products.API.Features.Settings;
 
 namespace Products.API.Routes;

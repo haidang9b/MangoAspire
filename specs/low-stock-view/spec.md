@@ -60,9 +60,9 @@ changes the threshold on a settings page, and the chart reflects it on the next 
 - The gateway routes by path prefix; `/api/catalog-types` already maps a second prefix to
   `products-cluster`, so `/api/settings` follows it.
 - `/api/settings` (GET and PUT) requires an admin token: `Products.API` validates JWTs from the
-  active identity provider (`ServiceUrls__IdentityApp`, passed in by the AppHost) and applies an
-  `Admin` policy, the `mango` scope plus the admin role. This mirrors `Mango.Orchestrators`'
-  checkout-health endpoint, and the SPA already sends the bearer token.
+  active identity provider (`ServiceUrls__IdentityApp`, passed in by the AppHost) and applies the
+  shared `Admin` policy from `Mango.Infrastructure` (the `mango` scope plus the admin role). The
+  same policy guards checkout health and coupon admin, and the SPA already sends the bearer token.
   - Added after the code review on 2026-12-05. The first draft left the endpoint open, matching
     the rest of `Products.API`.
   - The catalogue endpoints stay public. The existing `PUT /api/products` and

@@ -12,7 +12,7 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 - **`productdb`**: Master schema for Products, Catalog Types and store-wide Settings (see [Store settings](#store-settings)).
 - **`shoppingcartdb`**: Extremely transient database for storing cart session data.
 - **`orderdb`**: Master transaction log managing order states.
-- **`coupondb`**: Stores static promotional data.
+- **`coupondb`**: Coupons (code, fixed discount amount, active flag), managed by admins through Coupons.API. Codes are unique.
 - **`sagaorchestratorsdb`**: Saga state for `Mango.Orchestrators`.
 - **`chatagentdb`**: Conversation history for `ChatAgent.App`.
 
@@ -39,7 +39,8 @@ The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`)
 `SettingDto` is `{ key, value, valueType }`. The gateway routes `/api/settings` to `products-api`.
 
 **Admin** means a bearer token from the active identity provider with the `mango` scope and the
-admin role: the `Admin` policy, the same as `Mango.Orchestrators`' checkout-health endpoint.
+admin role: the shared `Admin` policy in `Mango.Infrastructure`, which also guards checkout health
+and coupon admin.
 Without a token the endpoint answers `401`, and with a non-admin token `403`. `Products.API`
 validates tokens against `ServiceUrls:IdentityApp`, which the AppHost sets from the selected
 provider (Docker Compose sets `http://identity.api:8080`). Stock levels stay public, like the

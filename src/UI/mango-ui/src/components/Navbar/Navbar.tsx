@@ -45,6 +45,9 @@ export function Navbar() {
                                     <Link to={ROUTES.ADMIN_PRODUCTS} className="navbar__link" style={{ marginRight: '15px' }}>
                                         ⚙️ {t('nav.admin')}
                                     </Link>
+                                    <Link to={ROUTES.ADMIN_COUPONS} className="navbar__link" style={{ marginRight: '15px' }}>
+                                        {t('nav.coupons')}
+                                    </Link>
                                     <Link to={ROUTES.ADMIN_CHECKOUT_HEALTH} className="navbar__link" style={{ marginRight: '15px' }}>
                                         {t('nav.checkoutHealth')}
                                     </Link>

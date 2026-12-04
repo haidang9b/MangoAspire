@@ -96,11 +96,11 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   text (user, 2026-12-04).
 - Low stock means strictly below the threshold. Number parsing is invariant with no thousands
   separators, so `"2,5"` is rejected rather than read as 25.
-- `/api/settings` (GET and PUT) is admin-only: JWT bearer plus an `Admin` policy (`mango` scope and
-  admin role) in `Products.API`, copied from Mango.Orchestrators. The user chose this when asked
-  to fix all code-review findings, 2026-12-05. Stock levels and the catalogue stay public. The
-  policy is duplicated per service for now; move it to Mango.Infrastructure when a third service
-  needs it.
+- `/api/settings` (GET and PUT) is admin-only: JWT bearer in `Products.API` plus the shared
+  `Admin` policy (`mango` scope and admin role) from `Mango.Infrastructure`. The user chose this
+  when asked to fix all code-review findings, 2026-12-05. Stock levels and the catalogue stay
+  public. The branch first carried its own copy of the policy; merging master's COUPON-ADMIN-001,
+  which moved the policy into `Mango.Infrastructure`, replaced it with the shared one.
 
 ## Gotchas
 - `GlobalExceptionHandler` returns HTTP 400 with a `ResultModel<string>` body for
@@ -185,3 +185,10 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
 - The first attempt to start the stack overlapped another worktree's stack on the fixed ports. I
   checked again once the ports were free, ran the suite, then stopped this run's AppHost and
   containers and undid the Identity signing-key rotation.
+- Merged `origin/master` again (`194aba7`: COUPON-ADMIN-001 and the audit backlog doc).
+  - Text conflicts in `App.tsx` and `tests/e2e/README.md`: kept both sides (the coupons admin page
+    beside Inventory and Settings).
+  - Conflict git couldn't see: master moved the `Admin` policy into `Mango.Infrastructure`.
+    `Products.API` now uses that shared policy; its own copy and the 6 duplicate policy tests are
+    removed. AC-24 cites the shared policy tests in `Mango.Orchestrators.Tests`, and
+    Products.API.Tests is back to 43.

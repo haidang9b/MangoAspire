@@ -74,8 +74,8 @@ export async function findProductInStock(api: APIRequestContext): Promise<Produc
     return product;
 }
 
-/** Empties the cart, adds `count` of the product and checks out, as the cart page does. */
-export async function checkOutThroughCart(customer: APIRequestContext, role: Role, product: Product, count: number): Promise<APIResponse> {
+/** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
+export async function emptyCart(customer: APIRequestContext, role: Role): Promise<void> {
     const userId = oidcUser(role).profile.sub;
     const cart = await customer.get(`/api/carts/${userId}`);
     if (cart.ok()) {
@@ -84,9 +84,21 @@ export async function checkOutThroughCart(customer: APIRequestContext, role: Rol
             await customer.delete(`/api/carts/item/${item.id}`);
         }
     }
+}
 
+export async function addToCart(customer: APIRequestContext, product: Product, count: number): Promise<void> {
     await json<ResultModel<boolean>>(await customer.post('/api/carts', { data: { productId: product.id, count } }), 'POST /api/carts');
+}
 
+/** Empties the cart, adds `count` of the product and checks out, as the cart page does. */
+export async function checkOutThroughCart(customer: APIRequestContext, role: Role, product: Product, count: number): Promise<APIResponse> {
+    await emptyCart(customer, role);
+    await addToCart(customer, product, count);
+    return checkOut(customer, role, product, count);
+}
+
+/** Checks out whatever the cart holds; `product` and `count` only fill the client-side totals. */
+export async function checkOut(customer: APIRequestContext, role: Role, product: Product, count: number): Promise<APIResponse> {
     return customer.post('/api/carts/checkout', {
         data: {
             discountTotal: 0,
@@ -102,6 +114,38 @@ export async function checkOutThroughCart(customer: APIRequestContext, role: Rol
             cartTotalItems: count,
         },
     });
+}
+
+export interface Coupon {
+    id: string;
+    code: string;
+    discountAmount: number;
+    isActive: boolean;
+}
+
+/**
+ * A code no earlier run has used: coupons cannot be deleted, so each run makes new ones.
+ * Upper-case letters and digits only, as Coupons.API stores them.
+ */
+export function uniqueCouponCode(label: string): string {
+    return `E2E${label}${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`.toUpperCase();
+}
+
+/** The public lookup the cart and checkout use; `null` for an unknown or inactive code. */
+export async function lookUpCoupon(api: APIRequestContext, code: string): Promise<Coupon | null> {
+    const result = await json<ResultModel<Coupon | null>>(await api.get(`/api/coupons/${code}`), `GET /api/coupons/${code}`);
+    return result.data;
+}
+
+export async function createCoupon(admin: APIRequestContext, code: string, discountAmount: number): Promise<string> {
+    const result = await json<ResultModel<string>>(
+        await admin.post('/api/coupons', { data: { code, discountAmount } }), 'POST /api/coupons');
+    return result.data;
+}
+
+export async function setCouponStatus(admin: APIRequestContext, id: string, isActive: boolean): Promise<void> {
+    await json<ResultModel<boolean>>(
+        await admin.put(`/api/coupons/${id}/status`, { data: { isActive } }), `PUT /api/coupons/${id}/status`);
 }
 
 /**

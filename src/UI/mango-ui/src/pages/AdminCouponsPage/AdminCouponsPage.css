@@ -1,0 +1,56 @@
+/* Layout, table and buttons come from AdminProductsPage.css; these are coupon-only additions. */
+
+.coupon-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: 0.5px;
+}
+
+.coupon-code-input {
+    text-transform: uppercase;
+}
+
+.coupon-row--inactive td {
+    color: var(--text-overlay);
+}
+
+.coupon-status {
+    display: inline-block;
+    padding: 0.2rem 0.75rem;
+    border-radius: 99px;
+    border: 1px solid var(--border-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.coupon-status--active {
+    color: var(--accent-green);
+    border-color: var(--accent-green);
+}
+
+.coupon-status--inactive {
+    color: var(--text-overlay);
+}
+
+.action-btn--activate {
+    background: rgba(166, 227, 161, 0.12);
+    color: var(--accent-green);
+    border-color: rgba(166, 227, 161, 0.3);
+}
+
+.action-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.coupon-form__hint {
+    margin: -0.5rem 0 0;
+    font-size: 0.8rem;
+    color: var(--text-overlay);
+}
+
+.coupon-action-error {
+    margin-bottom: 1rem;
+}

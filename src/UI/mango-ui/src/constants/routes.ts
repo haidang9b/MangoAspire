@@ -7,6 +7,7 @@ export const ROUTES = {
     ORDERS: '/orders',
     ORDER_DETAILS: '/orders/:id',
     ADMIN_PRODUCTS: '/admin/products',
+    ADMIN_COUPONS: '/admin/coupons',
     ADMIN_CHECKOUT_HEALTH: '/admin/checkout-health',
     ADMIN_INVENTORY: '/admin/inventory',
     ADMIN_SETTINGS: '/admin/settings',

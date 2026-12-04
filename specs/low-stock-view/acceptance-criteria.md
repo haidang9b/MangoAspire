@@ -15,47 +15,47 @@ sub-item, with each test or command in backticks:
   - Evidence: throwaway Postgres run on 2026-12-04: `AddSettings` applied, then `psql -c "select key, value, value_type from settings"` -> `inventory.reorder_threshold | 10 | Integer`. `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `settings and stock levels through the gateway › GET /api/settings lists the reorder threshold as an Integer` (admin token). xUnit `EnsureCreated_When_DatabaseIsNew_Then_ContainsReorderThresholdSetting`.
 - [x] AC-2: Given settings exist, when `GetSettings` runs, then every setting is returned with its
   key, value and type name, ordered by key.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_SettingsExist_Then_ReturnsAllOrderedByKey`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_SettingsExist_Then_ReturnsAllOrderedByKey`.
 - [x] AC-3: Given an `Integer` setting, when `UpdateSetting` receives `" 007 "`, then it stores and
   returns `"7"`.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_IntegerHasWhitespaceAndLeadingZeros_Then_StoresNormalizedValue`. `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT stores an integer in normalised form` (`" 007 "` -> `"7"`).
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_IntegerHasWhitespaceAndLeadingZeros_Then_StoresNormalizedValue`. `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT stores an integer in normalised form` (`" 007 "` -> `"7"`).
 - [x] AC-4: Given an `Integer` setting, when `UpdateSetting` receives `"abc"` or `"1.5"`, then it
   throws `DataVerificationException` and the stored value is unchanged.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_IntegerIsInvalid_Then_ThrowsAndKeepsValue` (`"abc"`, `"1.5"`, `""`). `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT rejects "abc"` and `PUT rejects "1.5"` (400, value kept).
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_IntegerIsInvalid_Then_ThrowsAndKeepsValue` (`"abc"`, `"1.5"`, `""`). `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT rejects "abc"` and `PUT rejects "1.5"` (400, value kept).
 - [x] AC-5: Given a `Decimal` setting, when `UpdateSetting` receives `"2.50"`, then it is accepted
   and stored in invariant form; `"two"` is rejected with `DataVerificationException`.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_DecimalIsValid_Then_StoresInvariantValue`, `HandleAsync_When_DecimalIsInvalid_Then_Throws`, `HandleAsync_When_DecimalUsesCommaSeparator_Then_Throws`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_DecimalIsValid_Then_StoresInvariantValue`, `HandleAsync_When_DecimalIsInvalid_Then_Throws`, `HandleAsync_When_DecimalUsesCommaSeparator_Then_Throws`.
 - [x] AC-6: Given a `Boolean` setting, when `UpdateSetting` receives `"TRUE"`, then it stores
   `"true"`; `"yes"` is rejected with `DataVerificationException`.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_BooleanIsUpperCase_Then_StoresLowerCase`, `HandleAsync_When_BooleanIsInvalid_Then_Throws`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_BooleanIsUpperCase_Then_StoresLowerCase`, `HandleAsync_When_BooleanIsInvalid_Then_Throws`.
 - [x] AC-7: Given a `Char` setting, when `UpdateSetting` receives `"x"`, then it is stored; `""` or
   `"xy"` is rejected with `DataVerificationException`.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_CharIsSingleCharacter_Then_Stores`, `HandleAsync_When_CharIsNotSingleCharacter_Then_Throws`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_CharIsSingleCharacter_Then_Stores`, `HandleAsync_When_CharIsNotSingleCharacter_Then_Throws`.
 - [x] AC-8: Given a `Text` setting, when `UpdateSetting` receives any string up to 500 characters,
   then it is stored as given.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_TextIsGiven_Then_StoresAsGiven` (padded string and 500 characters).
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_TextIsGiven_Then_StoresAsGiven` (padded string and 500 characters).
 - [x] AC-9: Given no setting with the key, when `UpdateSetting` runs, then it throws
   `DataVerificationException`.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_KeyDoesNotExist_Then_Throws`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_KeyDoesNotExist_Then_Throws`.
 - [x] AC-10: Given `inventory.reorder_threshold`, when `UpdateSetting` receives `"-1"`, then it
   throws `DataVerificationException`; `"0"` is accepted.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_ReorderThresholdIsNegative_Then_Throws`, `HandleAsync_When_ReorderThresholdIsZero_Then_Stores`. `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT rejects "-1" for the threshold with a 400 and keeps the stored value`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_ReorderThresholdIsNegative_Then_Throws`, `HandleAsync_When_ReorderThresholdIsZero_Then_Stores`. `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `PUT rejects "-1" for the threshold with a 400 and keeps the stored value`.
 - [x] AC-11: Given an `UpdateSetting.Command` with an empty key, a key over 100 characters, a null
   value or a value over 500 characters, when validated, then the validator reports an error.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `Validate_When_KeyIsEmpty_Then_HasError`, `Validate_When_KeyExceeds100Characters_Then_HasError`, `Validate_When_ValueIsNull_Then_HasError`, `Validate_When_ValueExceeds500Characters_Then_HasError`, `Validate_When_KeyAndValueAreValid_Then_IsValid`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `Validate_When_KeyIsEmpty_Then_HasError`, `Validate_When_KeyExceeds100Characters_Then_HasError`, `Validate_When_ValueIsNull_Then_HasError`, `Validate_When_ValueExceeds500Characters_Then_HasError`, `Validate_When_KeyAndValueAreValid_Then_IsValid`.
 
 ## Stock levels
 
 - [x] AC-12: Given products and a threshold of 10, when `GetStockLevels` runs, then every product is
   returned with `IsLowStock` true exactly when stock is below 10 (stock 9 is low, 10 is not), along
   with `ReorderThreshold` = 10.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_StockIsBelowThreshold_Then_FlagsLowStock`. Live on Postgres: threshold 7, `curl $GATEWAY/api/products/stock-levels` -> stock 5 low, stock 7 not low.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_StockIsBelowThreshold_Then_FlagsLowStock`. Live on Postgres: threshold 7, `curl $GATEWAY/api/products/stock-levels` -> stock 5 low, stock 7 not low.
 - [x] AC-13: Given products, when `GetStockLevels` runs, then they are sorted by stock ascending,
   then by name.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_ProductsExist_Then_SortsByStockThenName`. Live: first rows `(Samosa, 5)`, `(Paneer Tikka, 7)`, `(Aloo Gobi, 30)`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_ProductsExist_Then_SortsByStockThenName`. Live: first rows `(Samosa, 5)`, `(Paneer Tikka, 7)`, `(Aloo Gobi, 30)`.
 - [x] AC-14: Given the threshold setting is missing or unparsable, when `GetStockLevels` runs, then
   it uses 10.
-  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `HandleAsync_When_ThresholdSettingIsMissing_Then_UsesDefaultOfTen`, `HandleAsync_When_ThresholdSettingIsUnparsable_Then_UsesDefaultOfTen`.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 43. xUnit `HandleAsync_When_ThresholdSettingIsMissing_Then_UsesDefaultOfTen`, `HandleAsync_When_ThresholdSettingIsUnparsable_Then_UsesDefaultOfTen`.
 - [x] AC-15: Given the gateway is running, when the SPA calls `/api/settings` and
   `/api/products/stock-levels`, then both reach `Products.API`.
   - Evidence: `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Every `/api/settings` and `/api/products/stock-levels` test calls through `Mango.Gateway` (`https://localhost:7000`), and Playwright `stock levels stay public, cover the whole catalogue, lowest first, flagging stock strictly below the threshold` reaches `Products.API` anonymously. The SPA's axios client targets the same gateway.
@@ -91,7 +91,7 @@ sub-item, with each test or command in backticks:
 
 - [x] AC-24: Given an anonymous caller or a customer, when they call `GET` or `PUT /api/settings`
   through the gateway, then they get 401 or 403 respectively; an admin's token is accepted.
-  - Evidence: `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `GET /api/settings rejects an anonymous caller with 401`, `GET /api/settings forbids a customer with 403`, `PUT /api/settings rejects an anonymous caller with 401`, `PUT /api/settings forbids a customer with 403`; all four failed against the unprotected stack (200) before the fix. `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 49. xUnit `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `AddAdminPolicy_When_ScopeSentAsSeparateClaims_Then_Allows`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_Anonymous_Then_Denies`.
+  - Evidence: `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Playwright `GET /api/settings rejects an anonymous caller with 401`, `GET /api/settings forbids a customer with 403`, `PUT /api/settings rejects an anonymous caller with 401`, `PUT /api/settings forbids a customer with 403`; all four failed against the unprotected stack (200) before the fix. `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj --filter AdminPolicyTests` -> Passed: 6 (the shared `Admin` policy in `Mango.Infrastructure`, which `Products.API` registers). xUnit `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `AddAdminPolicy_When_ScopeSentAsSeparateClaims_Then_Allows`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_Anonymous_Then_Denies`.
 
 ## Non-functional
 - [x] Performance: `GET /api/products/stock-levels` issues two queries (setting, products) and

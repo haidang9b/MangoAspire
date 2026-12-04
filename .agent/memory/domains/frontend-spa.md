@@ -52,8 +52,9 @@ typescript-eslint widens the range.
 
 - The admin layout, button, skeleton and error styles (`admin-page`, `skeleton-row`,
   `admin-error`, `.admin-page .btn-*`) live in `src/UI/mango-ui/src/pages/admin-shared.css`.
-  `AdminProductsPage`, `AdminInventoryPage` and `AdminSettingsPage` each import it before their own
-  stylesheet. Because the pages are lazy, a page that relied on another page to load it would
+  `AdminProductsPage`, `AdminCouponsPage`, `AdminInventoryPage` and `AdminSettingsPage` each import
+  it before their own stylesheet. The coupons page also imports `AdminProductsPage.css` for the
+  `admin-table` / `action-btn` rules. Because the pages are lazy, a page that relied on another page to load it would
   render unstyled on a direct visit. A new admin page that uses those classes imports it too.
 - A page that uses `.form-control` / `.error-msg` without the `TextBox` component imports
   `@/components/CommonUI.css` itself.

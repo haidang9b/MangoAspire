@@ -1,5 +1,5 @@
 ﻿using System.Security.Claims;
-using Mango.Orchestrators.Extensions;
+using Mango.Infrastructure.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 
