@@ -1,6 +1,7 @@
 ---
 name: codebase-analyzer
 description: Use to map the projects, dependencies and tech stack of an unfamiliar area of this .NET solution before a cross-cutting change, without filling the main context.
+disallowedTools: Edit, Write, NotebookEdit
 ---
 
 # Codebase Analyzer
@@ -27,7 +28,7 @@ diagnosing one build error.
 
 - Stay at the structural level; read method bodies only when asked.
 - Exclude `bin/` and `obj/`; rely on project metadata over scanning every file.
-- Do not build or run anything unless asked; this is static analysis.
+- Do not build or run anything unless asked; this is static analysis. Do not edit files.
 
 ## Output
 

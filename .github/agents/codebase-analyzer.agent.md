@@ -29,7 +29,7 @@ diagnosing one build error.
 
 - Stay at the structural level; read method bodies only when asked.
 - Exclude `bin/` and `obj/`; rely on project metadata over scanning every file.
-- Do not build or run anything unless asked; this is static analysis.
+- Do not build or run anything unless asked; this is static analysis. Do not edit files.
 
 ## Output
 

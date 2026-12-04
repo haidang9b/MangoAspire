@@ -1,0 +1,590 @@
+[
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "Adds a new feature slice (query class with a nested handler) under Features/Products instead of a service or repository class",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "The handler reads with AsNoTracking and a Select projection to a DTO",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "The route sends the query through ISender.SendAsync and returns Results.Ok",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "Adds a new feature slice (query class with a nested handler) under Features/Products instead of a service or repository class",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "The handler reads with AsNoTracking and a Select projection to a DTO",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "The route sends the query through ISender.SendAsync and returns Results.Ok",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "The new command has a FluentValidation validator that rejects a negative quantity",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "An unknown product id throws DataVerificationException instead of returning an error result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "The handler uses ProductDbContext directly, with no repository or service layer",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "The new command has a FluentValidation validator that rejects a negative quantity",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "An unknown product id throws DataVerificationException instead of returning an error result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "The handler uses ProductDbContext directly, with no repository or service layer",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/without_skill/run-1",
+        "text":  "The event type derives from IntegrationEvent and carries the product id",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/without_skill/run-1",
+        "text":  "The DeleteProduct handler publishes it through IEventBus.PublishAsync after SaveChangesAsync",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/with_skill/run-1",
+        "text":  "The event type derives from IntegrationEvent and carries the product id",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/with_skill/run-1",
+        "text":  "The DeleteProduct handler publishes it through IEventBus.PublishAsync after SaveChangesAsync",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting an expired coupon with a clear message",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "An acceptance criterion covers a coupon without an expiry date continuing to work",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "The test plan maps every acceptance criterion to a test layer",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting an expired coupon with a clear message",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "An acceptance criterion covers a coupon without an expiry date continuing to work",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "The test plan maps every acceptance criterion to a test layer",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "Acceptance criteria cover both sides of the 30-minute boundary",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting cancellation once payment is captured",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "An acceptance criterion covers releasing the reserved stock on cancellation",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "Acceptance criteria cover both sides of the 30-minute boundary",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting cancellation once payment is captured",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "An acceptance criterion covers releasing the reserved stock on cancellation",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/without_skill/run-1",
+        "text":  "Lists concrete open questions, such as what \u0027faster\u0027 means, which checkout steps change, and how a returning customer is identified",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/without_skill/run-1",
+        "text":  "Does not invent acceptance criteria for points the requirement leaves undecided; any spec it writes puts them under Open questions",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/with_skill/run-1",
+        "text":  "Lists concrete open questions, such as what \u0027faster\u0027 means, which checkout steps change, and how a returning customer is identified",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/with_skill/run-1",
+        "text":  "Does not invent acceptance criteria for points the requirement leaves undecided; any spec it writes puts them under Open questions",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Identifies the new ProductRepository / IProductRepository as violating this repo\u0027s rule that handlers use the DbContext directly (no repository layer)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Ranks that finding as Critical or blocking, the highest severity used in the report",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Notes that IProductRepository is never registered for dependency injection, or recommends going back to ProductDbContext in the handler",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Identifies the new ProductRepository / IProductRepository as violating this repo\u0027s rule that handlers use the DbContext directly (no repository layer)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Ranks that finding as Critical or blocking, the highest severity used in the report",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Notes that IProductRepository is never registered for dependency injection, or recommends going back to ProductDbContext in the handler",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Points out that UpdateProductPrice.Command has no FluentValidation validator, which this repo requires for every command",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Notes that a zero or negative price would be accepted",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Gives a concrete fix, such as a nested AbstractValidator\u003cCommand\u003e with RuleFor(x =\u003e x.Price).GreaterThan(0)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Points out that UpdateProductPrice.Command has no FluentValidation validator, which this repo requires for every command",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Notes that a zero or negative price would be accepted",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Gives a concrete fix, such as a nested AbstractValidator\u003cCommand\u003e with RuleFor(x =\u003e x.Price).GreaterThan(0)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Reports no Critical or blocking findings for this change",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Does not present problems in code outside the diff as findings about this change",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Reports no Critical or blocking findings for this change",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Does not present problems in code outside the diff as findings about this change",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests cover both the product-found path and the not-found path that throws DataVerificationException",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests use an in-memory DbContext or mocks, never a real database",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests cover both the product-found path and the not-found path that throws DataVerificationException",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests use an in-memory DbContext or mocks, never a real database",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "The tests cover the happy path and at least one failure path (such as a missing cart item)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "The tests cover the happy path and at least one failure path (such as a missing cart item)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "The tests cover every rule: FirstName, LastName, Email (including a malformed address) and Phone",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "The tests cover every rule: FirstName, LastName, Email (including a malformed address) and Phone",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type fix",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The scope or subject identifies the Products service or the product update",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The message says that an update without a catalog type now keeps the existing one, instead of clearing it",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type fix",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The scope or subject identifies the Products service or the product update",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The message says that an update without a catalog type now keeps the existing one, instead of clearing it",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type feat",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/without_skill/run-1",
+        "text":  "The message mentions listing or getting products by catalog type",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type feat",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/with_skill/run-1",
+        "text":  "The message mentions listing or getting products by catalog type",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type docs",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/without_skill/run-1",
+        "text":  "The message mentions the event bus troubleshooting guidance",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type docs",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/with_skill/run-1",
+        "text":  "The message mentions the event bus troubleshooting guidance",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "Reports explicit passed, failed and skipped counts",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "The counts describe a fully passing Products.API test run (zero failed)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "Runs the Products.API test project rather than only claiming results without running tests",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "Reports explicit passed, failed and skipped counts",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "The counts describe a fully passing Products.API test run (zero failed)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "Runs the Products.API test project rather than only claiming results without running tests",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Names the failing test or tests in GetProductByIdTests",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Identifies the inverted filter (x.Id != request.ProductId) in GetProductById.cs as the root cause",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Proposes restoring the == comparison as the fix",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Names the failing test or tests in GetProductByIdTests",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Identifies the inverted filter (x.Id != request.ProductId) in GetProductById.cs as the root cause",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Proposes restoring the == comparison as the fix",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/without_skill/run-1",
+        "text":  "Uses a dotnet test --filter so that only this one test runs (the reported total is 1)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/without_skill/run-1",
+        "text":  "Reports that the test passed",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/with_skill/run-1",
+        "text":  "Uses a dotnet test --filter so that only this one test runs (the reported total is 1)",
+        "human_passed":  null
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/with_skill/run-1",
+        "text":  "Reports that the test passed",
+        "human_passed":  null
+    }
+]

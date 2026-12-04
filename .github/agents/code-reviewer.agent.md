@@ -20,5 +20,6 @@ Follow `.claude/skills/code-review/SKILL.md` and its `references/rules.md` exact
 ## Output
 
 Findings grouped by Backend / Frontend, each **Critical**, **Warning** or **Suggestion**, with
-file:line and the fix. If a spec was given, add one line per AC: met or not met. End with a
-one-line verdict: `ready` / `changes requested` / `blocked`.
+`path:line` and the fix. If a spec was given, add one line per AC: met or not met. Add a
+**Not checked** line. The last line is exactly `VERDICT: approve`, `VERDICT: changes` or
+`VERDICT: blocked`, as the skill defines them.

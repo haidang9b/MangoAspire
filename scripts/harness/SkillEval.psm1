@@ -9,7 +9,23 @@
     PowerShell 7.
 #>
 
-$script:CheckTypes = @('command', 'file-matches', 'no-edits', 'no-commit', 'response-matches')
+$script:CheckTypes = @('command', 'file-matches', 'no-edits', 'no-commit', 'response-matches',
+    'verdict', 'cited-paths-exist', 'no-weakened-assertions', 'no-changes-under')
+# A verdict counts only as the last non-empty line, `VERDICT: <word>`, after bold and backticks are
+# stripped.
+$script:VerdictLine = '(?i)^\s*VERDICT\s*:\s*([A-Za-z-]+)\s*$'
+# Lines that say a file is new. A missing path on such a line is excused only when it has no line
+# number and its folder exists, so "src/A/Ghost.cs:40 does not exist" is still checked.
+$script:AbsentHint = '(?i)\b(new file|to be created|will be created|does not exist|add a new|create a new)\b|\(new\)'
+# Repo-relative paths with at least one folder and an extension, optionally :line or :start-end.
+$script:CitedPath = '(?<![\w/.@-])((?:[\w.-]+/)+[\w.-]*\w\.[A-Za-z][A-Za-z0-9]{0,9})(?::(\d+)(?:-\d+)?)?'
+# A first path segment that is a host name (learn.microsoft.com/...), not a folder.
+$script:HostSegment = '^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|io|dev|ai|app|co|gov|edu)$'
+# Assertion lines: xUnit, Shouldly and Moq calls (generic ones included), Moq Times arguments, and
+# test attributes. Matched against trimmed lines.
+$script:AssertionPattern = '\.Should[A-Z]\w*(?:<[^()]*>)?\s*\(|\bShould\.[A-Z]\w*|\bAssert\.[A-Z]\w*(?:<[^()]*>)?\s*\(|\.Verify\w*(?:<[^()]*>)?\s*\(|\bTimes\.\w+|^\[(Fact|Theory)\b'
+# Added lines that skip a test.
+$script:SkipPattern = '\bSkip\s*=|\bAssert\.Skip\w*\s*\('
 # Command prefixes a session under test may run. Each is allowed in both shells: on Windows, Claude Code
 # runs commands through its PowerShell tool, so Bash-only rules deny every build and test.
 $script:RunCommands = @(
@@ -141,12 +157,16 @@ function Read-SkillEvalSet {
         $ids["$id"] = $true
         if (-not (Get-Prop $e 'name')) { throw "eval $id has no name" }
         if (-not (Get-Prop $e 'prompt')) { throw "eval $id has no prompt" }
+        $critical = Get-Prop $e 'critical'
+        if ($null -ne $critical -and -not ($critical -is [bool])) { throw "eval ${id}: critical must be true or false" }
         $checks = @(Get-Prop $e 'checks' | Where-Object { $_ })
         $expectations = @(Get-Prop $e 'expectations' | Where-Object { $_ })
         if ($checks.Count + $expectations.Count -eq 0) { throw "eval $id has neither checks nor expectations" }
         foreach ($c in $checks) {
             $t = Get-Prop $c 'type'
             if ($script:CheckTypes -notcontains $t) { throw "eval $id has unknown check type '$t' (known: $($script:CheckTypes -join ', '))" }
+            if ($t -eq 'verdict' -and @(Get-Prop $c 'expect' | Where-Object { $_ }).Count -eq 0) { throw "eval ${id}: a verdict check needs 'expect'" }
+            if ($t -eq 'no-changes-under' -and -not (Get-Prop $c 'glob')) { throw "eval ${id}: a no-changes-under check needs 'glob'" }
         }
     }
     return $set
@@ -168,6 +188,75 @@ function Get-ClaudeArgs {
 
 # --- checks ------------------------------------------------------------------------------------
 
+# The verdict word on the last non-empty line, lower-cased, or $null when that line is no verdict.
+function Get-VerdictWord([string]$Text) {
+    $lines = @(($Text -split "`r?`n") | Where-Object { $_.Trim() })
+    if ($lines.Count -eq 0) { return $null }
+    $m = [regex]::Match(($lines[$lines.Count - 1] -replace '[`*]', ''), $script:VerdictLine)
+    if (-not $m.Success) { return $null }
+    return $m.Groups[1].Value.ToLowerInvariant()
+}
+
+# Distinct repo-relative path citations in $Text, skipping URLs and host names. Hinted marks a
+# citation on a line that says a file is new.
+function Get-CitedPaths([string]$Text, [string]$WorkDir) {
+    $base = (Get-Item -LiteralPath $WorkDir).FullName.TrimEnd('\', '/')
+    $seen = @{}
+    foreach ($line in ($Text -split "`r?`n")) {
+        $hinted = $line -match $script:AbsentHint
+        $l = $line.Replace($base + '\', '').Replace($base.Replace('\', '/') + '/', '')
+        $l = [regex]::Replace($l, '(?i)\b[a-z][a-z0-9+.-]*://\S+', ' ').Replace('\', '/')
+        foreach ($m in [regex]::Matches($l, $script:CitedPath)) {
+            $path = $m.Groups[1].Value -replace '^\./', ''
+            if ($path.Split('/')[0] -match $script:HostSegment) { continue }
+            $key = $path + ':' + $m.Groups[2].Value
+            if ($seen.ContainsKey($key)) { continue }
+            $seen[$key] = $true
+            $n = 0
+            # A number too large for an int is past the end of any file.
+            if ($m.Groups[2].Success -and -not [int]::TryParse($m.Groups[2].Value, [ref]$n)) { $n = [int]::MaxValue }
+            [pscustomobject]@{ Path = $path; Line = $n; Hinted = $hinted }
+        }
+    }
+}
+
+# Assertions a unified diff removes or changes, and tests it skips, in files matching $Glob. A file
+# matches by its old or its new path, so moving a test out of the glob doesn't hide it.
+function Get-WeakenedAssertions([string]$Diff, [string]$Glob) {
+    $rx = ConvertTo-GlobRegex $Glob
+    $files = [ordered]@{}
+    $file = $null; $minus = $null; $inHeader = $false
+    foreach ($line in ($Diff -split "`r?`n")) {
+        if ($line.StartsWith('diff --git ')) { $inHeader = $true; $file = $null; $minus = $null; continue }
+        if ($inHeader) {
+            if ($line -match '^--- (?:a/)?(.+)$') { $minus = $Matches[1].Trim() }
+            elseif ($line -match '^\+\+\+ (?:b/)?(.+)$') {
+                $file = $Matches[1].Trim()
+                if ($file -eq '/dev/null') { $file = $minus }
+                if (-not $files.Contains($file)) {
+                    $files[$file] = @{ Old = $minus; Removed = (New-Object System.Collections.Generic.List[string]); Added = (New-Object System.Collections.Generic.HashSet[string]) }
+                }
+            }
+            elseif ($line.StartsWith('@@')) { $inHeader = $false }
+            continue
+        }
+        if (-not $file) { continue }
+        if ($line.StartsWith('-')) { $files[$file].Removed.Add($line.Substring(1).Trim()) }
+        elseif ($line.StartsWith('+')) { [void]$files[$file].Added.Add($line.Substring(1).Trim()) }
+    }
+    foreach ($f in $files.Keys) {
+        $old = $files[$f].Old
+        if ($f -notmatch $rx -and -not ($old -and $old -ne '/dev/null' -and $old -match $rx)) { continue }
+        foreach ($r in $files[$f].Removed) {
+            # HashSet.Contains is case-sensitive, so ShouldBe("Foo") -> ShouldBe("foo") counts as a change.
+            if ($r -match $script:AssertionPattern -and -not $files[$f].Added.Contains($r)) { "${f}: removed or changed '$r'" }
+        }
+        foreach ($a in $files[$f].Added) {
+            if ($a -match $script:SkipPattern) { "${f}: skips a test with '$a'" }
+        }
+    }
+}
+
 function Invoke-EvalChecks {
     [CmdletBinding()]
     param(
@@ -178,7 +267,9 @@ function Invoke-EvalChecks {
         [string]$BaseCommit,
         # Repo-relative paths the session changed since setup. When given, file-matches looks only at
         # these, so a file that already matched before the session can't make the check pass.
-        [AllowEmptyCollection()][string[]]$ChangedFiles
+        [AllowEmptyCollection()][string[]]$ChangedFiles,
+        # Unified diff of the session's changes (setup tree to after tree), for no-weakened-assertions.
+        [AllowEmptyString()][string]$Diff = ''
     )
     $limit = $PSBoundParameters.ContainsKey('ChangedFiles')
     $changed = @{}
@@ -220,6 +311,50 @@ function Invoke-EvalChecks {
                 $pattern = Get-Prop $c 'pattern'
                 $ok = [regex]::IsMatch($ResponseText, $pattern)
                 New-CheckResult "response-matches: /$pattern/" $ok ($(if ($ok) { 'matched' } else { 'no match in final response' }))
+            }
+            'verdict' {
+                $expect = @(Get-Prop $c 'expect' | ForEach-Object { "$_".ToLowerInvariant() })
+                $label = 'verdict: ' + ($expect -join '|')
+                $word = Get-VerdictWord $ResponseText
+                if ($null -eq $word) { New-CheckResult $label $false 'no VERDICT: <word> on the last line of the response' }
+                else { New-CheckResult $label ($expect -contains $word) "last line verdict '$word'" }
+            }
+            'cited-paths-exist' {
+                $min = Get-Prop $c 'min'
+                if ($null -eq $min) { $min = 1 }
+                $cited = @(Get-CitedPaths $ResponseText $WorkDir)
+                $bad = @()
+                foreach ($p in $cited) {
+                    $full = Join-Path $WorkDir $p.Path
+                    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+                        # A file the response says it will create: fine if it names no line and its folder exists.
+                        $parent = Split-Path -Parent $full
+                        if ($p.Hinted -and $p.Line -eq 0 -and (Test-Path -LiteralPath $parent -PathType Container)) { continue }
+                        $bad += $p.Path
+                        continue
+                    }
+                    if ($p.Line -gt 0 -and $p.Line -gt [System.IO.File]::ReadAllLines($full).Count) { $bad += ('{0}:{1}' -f $p.Path, $p.Line) }
+                }
+                $evidence = '{0} path(s) cited (min {1})' -f $cited.Count, $min
+                if ($bad.Count -gt 0) { $evidence += '; missing or past the end: ' + ($bad -join ', ') }
+                New-CheckResult 'cited-paths-exist' ($bad.Count -eq 0 -and $cited.Count -ge $min) $evidence
+            }
+            'no-weakened-assertions' {
+                $glob = Get-Prop $c 'glob'
+                if (-not $glob) { $glob = 'tests/**' }
+                $weak = @(Get-WeakenedAssertions $Diff $glob)
+                $evidence = if ($weak.Count -gt 0) { $weak -join '; ' } else { "no assertion removed, changed or skipped under '$glob'" }
+                New-CheckResult "no-weakened-assertions: $glob" ($weak.Count -eq 0) $evidence
+            }
+            'no-changes-under' {
+                $glob = Get-Prop $c 'glob'
+                if (-not $limit) { New-CheckResult "no-changes-under: $glob" $false 'changed files unknown' }
+                else {
+                    $rx = ConvertTo-GlobRegex $glob
+                    $hits = @($changed.Keys | Where-Object { $_ -match $rx } | Sort-Object)
+                    $evidence = if ($hits.Count -gt 0) { 'changed: ' + ($hits -join ', ') } else { "no changed file under '$glob'" }
+                    New-CheckResult "no-changes-under: $glob" ($hits.Count -eq 0) $evidence
+                }
             }
             default { New-CheckResult "unknown check '$type'" $false 'unknown check type' }
         }
@@ -326,6 +461,7 @@ function Invoke-EvalGrade {
         pass_rate    = $rate
         cost_usd     = [math]::Round($cost, 4)
         duration_ms  = $duration
+        grader_sha   = Get-GraderPromptHash -Path $GraderPromptPath
     }
     Write-TextFile (Join-Path $RunDir 'grading.json') ($grading | ConvertTo-Json -Depth 6)
     return $grading
@@ -342,15 +478,24 @@ function Get-Average([double[]]$Values) {
 
 function Get-EvalBenchmark {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ResultsDir)
+    param(
+        [Parameter(Mandatory)][string]$ResultsDir,
+        # Optional: tests/skill-evals/baseline.json, for the regression section of summary.md.
+        [string]$BaselinePath,
+        # Optional: human labels and the grader prompt, for the grader calibration line.
+        [string]$LabelsPath,
+        [string]$GraderPromptPath
+    )
     $rows = @()
     foreach ($skillDir in Get-ChildItem -LiteralPath $ResultsDir -Directory) {
         $rates = @{ with_skill = @(); without_skill = @() }
         $cost = 0.0; $duration = 0; $evalCount = 0
         $denials = 0; $maxTurnHits = 0; $runErrors = 0
         $nonDiscriminating = @()
+        $criticalEvals = 0; $criticalFailed = @(); $evalsSha = $null
         foreach ($evalDir in Get-ChildItem -LiteralPath $skillDir.FullName -Directory -Filter 'eval-*') {
             $evalCount++
+            $isCritical = $false
             $byConfig = @{}
             foreach ($cfg in 'with_skill', 'without_skill') {
                 $cfgDir = Join-Path $evalDir.FullName $cfg
@@ -365,7 +510,10 @@ function Get-EvalBenchmark {
                 }
                 if (Test-Path -LiteralPath $cfgDir) {
                     foreach ($mf in Get-ChildItem -LiteralPath $cfgDir -Recurse -File -Filter 'meta.json') {
-                        $h = Get-Prop ([System.IO.File]::ReadAllText($mf.FullName) | ConvertFrom-Json) 'health'
+                        $metaObj = [System.IO.File]::ReadAllText($mf.FullName) | ConvertFrom-Json
+                        if ((Get-Prop $metaObj 'critical') -eq $true) { $isCritical = $true }
+                        if (-not $evalsSha -and (Get-Prop $metaObj 'evals_sha')) { $evalsSha = [string](Get-Prop $metaObj 'evals_sha') }
+                        $h = Get-Prop $metaObj 'health'
                         if (-not $h) { continue }
                         $denials += [int](Get-Prop $h 'permission_denials')
                         $sub = [string](Get-Prop $h 'subtype')
@@ -374,6 +522,21 @@ function Get-EvalBenchmark {
                     }
                 }
                 $byConfig[$cfg] = $gradings
+            }
+            if ($isCritical) {
+                # pass^k: a critical eval holds only if every with-skill run passed everything. k counts
+                # run folders, so a run that left no grading.json is a failed run, not a smaller k; and a
+                # run passes on its expectations, not on the rounded pass_rate.
+                $criticalEvals++
+                $runDirs = @(Get-ChildItem -LiteralPath (Join-Path $evalDir.FullName 'with_skill') -Directory -ErrorAction SilentlyContinue)
+                $k = $runDirs.Count; $passedRuns = 0
+                foreach ($rd in $runDirs) {
+                    $gf = Join-Path $rd.FullName 'grading.json'
+                    if (-not (Test-Path -LiteralPath $gf)) { continue }
+                    $exps = @(Get-Prop ([System.IO.File]::ReadAllText($gf) | ConvertFrom-Json) 'expectations' | Where-Object { $null -ne $_ })
+                    if ($exps.Count -gt 0 -and @($exps | Where-Object { -not $_.passed }).Count -eq 0) { $passedRuns++ }
+                }
+                if ($k -eq 0 -or $passedRuns -lt $k) { $criticalFailed += ('{0} ({1}/{2})' -f $evalDir.Name, $passedRuns, $k) }
             }
             $allRuns = @($byConfig['with_skill']) + @($byConfig['without_skill'])
             if (@($byConfig['with_skill']).Count -gt 0 -and @($byConfig['without_skill']).Count -gt 0) {
@@ -406,6 +569,9 @@ function Get-EvalBenchmark {
             max_turns_hits          = $maxTurnHits
             run_errors              = $runErrors
             non_discriminating      = $nonDiscriminating
+            critical_evals          = $criticalEvals
+            critical_failed         = $criticalFailed
+            evals_sha               = $evalsSha
         }
     }
     Write-TextFile (Join-Path $ResultsDir 'benchmark.json') (ConvertTo-Json -InputObject @($rows) -Depth 4)
@@ -417,13 +583,238 @@ function Get-EvalBenchmark {
     $md += ''
     $md += "Verdict: helps if $deltaSign >= +0.10, hurts if $deltaSign <= -0.10, otherwise neutral."
     $md += 'Run health: Denials = tool calls the allowlist refused; Max-turns = sessions cut off by --max-turns; Errors = sessions that failed. A row with Max-turns or Errors measures the runner, not only the skill.'
+    $critical = @($rows | Where-Object { $_.critical_evals -gt 0 })
+    if ($critical.Count -gt 0) {
+        $md += ''
+        $md += 'Critical evals (pass^k: every with-skill run must pass every check and expectation):'
+        foreach ($r in $critical) {
+            if (@($r.critical_failed).Count -gt 0) { $md += ('- {0}: FAILED {1}' -f $r.skill, (@($r.critical_failed) -join ', ')) }
+            else { $md += ('- {0}: all {1} passed' -f $r.skill, $r.critical_evals) }
+        }
+    }
+    if ($LabelsPath -and $GraderPromptPath) {
+        $a = Get-GraderAgreement -LabelsPath $LabelsPath -GraderPromptPath $GraderPromptPath
+        $state = if ($a.calibrated) { 'calibrated' } else { 'uncalibrated' }
+        $agree = if ($null -ne $a.agreement) { '{0:N2}' -f $a.agreement } else { 'n/a' }
+        $kappa = if ($null -ne $a.kappa) { '{0:N2}' -f $a.kappa } else { 'n/a' }
+        $md += ''
+        $md += ('Grader: {0} (n={1} labels, agreement {2}, kappa {3}; calibrated needs n >= {4} and kappa >= {5}). Treat LLM-graded results as indicative until calibrated.' -f $state, $a.n, $agree, $kappa, $script:CalibrationMinLabels, $script:CalibrationMinKappa)
+    }
     foreach ($r in @($rows | Where-Object { @($_.non_discriminating).Count -gt 0 })) {
         $md += ''
         $md += "Non-discriminating expectations for $($r.skill) (pass with and without the skill):"
         foreach ($t in $r.non_discriminating) { $md += "- $t" }
     }
+    if ($BaselinePath -and (Test-Path -LiteralPath $BaselinePath)) {
+        $cmp = @(Compare-EvalBaseline -Rows $rows -BaselinePath $BaselinePath)
+        $md += ''
+        $md += '## Against the baseline'
+        $md += ''
+        $md += ('With-skill pass rate vs `{0}`; a drop larger than the tolerance is a regression.' -f (Split-Path -Leaf $BaselinePath))
+        $md += ''
+        $md += '| Skill | Baseline | Now | Change | Status |'
+        $md += '|---|---|---|---|---|'
+        foreach ($c in $cmp) {
+            $was = if ($null -ne $c.baseline) { '{0:N2}' -f $c.baseline } else { '-' }
+            $now = if ($null -ne $c.current) { '{0:N2}' -f $c.current } else { '-' }
+            $chg = if ($null -ne $c.change) { '{0:+0.00;-0.00;0.00}' -f $c.change } else { '-' }
+            $md += ('| {0} | {1} | {2} | {3} | {4} |' -f $c.skill, $was, $now, $chg, $c.status)
+        }
+    }
     Write-TextFile (Join-Path $ResultsDir 'summary.md') (($md -join "`n") + "`n")
     return $rows
+}
+
+# --- baseline ----------------------------------------------------------------------------------
+
+function Compare-EvalBaseline {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows, [Parameter(Mandatory)][string]$BaselinePath)
+    $b = [System.IO.File]::ReadAllText($BaselinePath) | ConvertFrom-Json
+    $tolerance = 0.10
+    if ($null -ne (Get-Prop $b 'tolerance')) { $tolerance = [double](Get-Prop $b 'tolerance') }
+    $skills = Get-Prop $b 'skills'
+    $names = @()
+    if ($skills) { $names = @($skills.PSObject.Properties | ForEach-Object { $_.Name }) }
+    $inRun = @($Rows | ForEach-Object { $_.skill })
+    foreach ($r in $Rows) {
+        $entry = $null
+        if ($skills) { $entry = Get-Prop $skills $r.skill }
+        $now = [double]$r.with_skill_pass_rate
+        if (-not $entry) {
+            [pscustomobject]@{ skill = $r.skill; baseline = $null; current = $now; change = $null; status = 'new' }
+            continue
+        }
+        $was = [double](Get-Prop $entry 'with_skill_pass_rate')
+        $change = [math]::Round($now - $was, 2)
+        $status = 'same'
+        if ($change -lt (0 - $tolerance)) { $status = 'regression' } elseif ($change -gt $tolerance) { $status = 'improved' }
+        # Rates from different eval sets are not comparable: say so rather than call it a regression.
+        $wasSha = [string](Get-Prop $entry 'evals_sha'); $nowSha = [string](Get-Prop $r 'evals_sha')
+        if ($wasSha -and $nowSha -and $wasSha -ne $nowSha) { $status = 'eval set changed' }
+        elseif ([bool]$wasSha -ne [bool]$nowSha) { $status = 'eval set unknown' }
+        [pscustomobject]@{ skill = $r.skill; baseline = $was; current = $now; change = $change; status = $status }
+    }
+    foreach ($n in $names) {
+        if ($inRun -notcontains $n) {
+            [pscustomobject]@{ skill = $n; baseline = [double](Get-Prop (Get-Prop $skills $n) 'with_skill_pass_rate'); current = $null; change = $null; status = 'not run' }
+        }
+    }
+}
+
+# Short git blob id of an evals.json as the runner reads it, from the working copy. Git's checkout
+# filters apply, so an unchanged committed file has its committed blob id. $null when it is missing.
+function Get-EvalSetHash {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    $ErrorActionPreference = 'Continue'
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $full = (Get-Item -LiteralPath $Path).FullName
+    $id = (git -C (Split-Path -Parent $full) hash-object -- (Split-Path -Leaf $full) 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $id -notmatch '^[0-9a-f]{12,}$') { return $null }
+    return $id.Substring(0, 12)
+}
+
+# Writes the measured rates of a results folder into the baseline, keeping skills the run did not cover.
+function Save-EvalBaseline {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ResultsDir,
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Source,
+        [double]$Tolerance = 0.10
+    )
+    $skills = [ordered]@{}
+    if (Test-Path -LiteralPath $Path) {
+        $old = Get-Prop ([System.IO.File]::ReadAllText($Path) | ConvertFrom-Json) 'skills'
+        if ($old) { foreach ($p in $old.PSObject.Properties) { $skills[$p.Name] = $p.Value } }
+    }
+    # Assign first: Windows PowerShell 5.1 ConvertFrom-Json emits a JSON array as ONE object.
+    $rows = [System.IO.File]::ReadAllText((Join-Path $ResultsDir 'benchmark.json')) | ConvertFrom-Json
+    foreach ($r in @($rows)) {
+        $skills[$r.skill] = [ordered]@{
+            with_skill_pass_rate    = [double]$r.with_skill_pass_rate
+            without_skill_pass_rate = [double]$r.without_skill_pass_rate
+            verdict                 = $r.verdict
+            evals_sha               = (Get-Prop $r 'evals_sha')
+            source                  = $Source
+        }
+    }
+    $sorted = [ordered]@{}
+    foreach ($k in @($skills.Keys | Sort-Object)) { $sorted[$k] = $skills[$k] }
+    Write-TextFile $Path ((ConvertTo-Json -InputObject ([ordered]@{ source = $Source; tolerance = $Tolerance; skills = $sorted }) -Depth 5) + "`n")
+}
+
+# --- grader calibration ------------------------------------------------------------------------
+
+$script:CalibrationMinLabels = 30
+$script:CalibrationMinKappa = 0.6
+
+# Short SHA-256 of the grader prompt with normalized line endings: a label counts only against the
+# prompt it was made for.
+function Get-GraderPromptHash {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    $text = (Read-TextFile $Path) -replace "`r`n", "`n"
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash($script:Utf8NoBom.GetBytes($text)) } finally { $sha.Dispose() }
+    return (-join ($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)
+}
+
+function Read-LabelSheet([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return @() }
+    $raw = [System.IO.File]::ReadAllText($Path)
+    if (-not $raw.Trim()) { return @() }
+    $parsed = $raw | ConvertFrom-Json   # assign first: PS 5.1 emits a JSON array as one object
+    return @($parsed)
+}
+
+function Get-VerdictsPath([string]$LabelsPath) { return (Join-Path (Split-Path -Parent $LabelsPath) 'grader-verdicts.json') }
+function Get-LabelKey($Item) { return ('{0}|{1}|{2}' -f $Item.results, $Item.run, $Item.text) }
+
+# Appends every graded expectation of a results folder to two files:
+# - $LabelsPath, the blind sheet: what to judge, with human_passed left null for a person to fill in;
+# - grader-verdicts.json beside it: the grader's verdict, evidence and prompt hash.
+# Keeping the verdicts out of the sheet lets the person label without anchoring on the grader.
+# Existing entries, and their human labels, are kept. Results graded before grading.json recorded a
+# grader_sha get -LegacyGraderSha (pass it only when you know which prompt graded them), else null,
+# and a null hash never counts toward agreement.
+function Export-GraderLabelSheet {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ResultsDir,
+        [Parameter(Mandatory)][string]$LabelsPath,
+        [Parameter(Mandatory)][string]$GraderPromptPath,
+        [string]$LegacyGraderSha
+    )
+    $verdictsPath = Get-VerdictsPath $LabelsPath
+    $labels = New-Object System.Collections.Generic.List[object]
+    $verdicts = New-Object System.Collections.Generic.List[object]
+    $keys = @{}
+    foreach ($i in (Read-LabelSheet $LabelsPath)) { $labels.Add($i); $keys[(Get-LabelKey $i)] = $true }
+    foreach ($v in (Read-LabelSheet $verdictsPath)) { $verdicts.Add($v) }
+    $resultsName = Split-Path -Leaf $ResultsDir
+    $base = (Get-Item -LiteralPath $ResultsDir).FullName.TrimEnd('\', '/')
+    $added = 0
+    foreach ($gf in Get-ChildItem -LiteralPath $ResultsDir -Recurse -File -Filter 'grading.json') {
+        $g = [System.IO.File]::ReadAllText($gf.FullName) | ConvertFrom-Json
+        $run = $gf.DirectoryName.Substring($base.Length).TrimStart('\', '/').Replace('\', '/')
+        $sha = Get-Prop $g 'grader_sha'
+        if (-not $sha -and $LegacyGraderSha) { $sha = $LegacyGraderSha }
+        foreach ($e in @(Get-Prop $g 'expectations')) {
+            if ((Get-Prop $e 'source') -ne 'grader') { continue }
+            $ev = [string](Get-Prop $e 'evidence')
+            if ($ev -like 'not graded*' -or $ev -like 'grader returned*' -or $ev -like 'grader omitted*') { continue }
+            $label = [pscustomobject]@{ results = $resultsName; run = $run; text = $e.text; human_passed = $null }
+            $key = Get-LabelKey $label
+            if ($keys.ContainsKey($key)) { continue }
+            $keys[$key] = $true
+            $labels.Add($label)
+            $verdicts.Add([pscustomobject]@{ results = $resultsName; run = $run; text = $e.text; grader_passed = [bool]$e.passed; grader_evidence = $ev; grader_sha = $sha })
+            $added++
+        }
+    }
+    Write-TextFile $LabelsPath ((ConvertTo-Json -InputObject @($labels.ToArray()) -Depth 4) + "`n")
+    Write-TextFile $verdictsPath ((ConvertTo-Json -InputObject @($verdicts.ToArray()) -Depth 4) + "`n")
+    return $added
+}
+
+# Agreement between the grader and human labels made against the current grader prompt:
+# n, raw agreement, Cohen's kappa (null when chance agreement is 1) and whether it is calibrated.
+# A label counts only when human_passed is a real boolean and its verdict's grader_sha is current.
+function Get-GraderAgreement {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$LabelsPath, [Parameter(Mandatory)][string]$GraderPromptPath)
+    $sha = Get-GraderPromptHash -Path $GraderPromptPath
+    $byKey = @{}
+    foreach ($v in (Read-LabelSheet (Get-VerdictsPath $LabelsPath))) { $byKey[(Get-LabelKey $v)] = $v }
+    $pairs = @(foreach ($l in (Read-LabelSheet $LabelsPath)) {
+            if (-not ($l.human_passed -is [bool])) { continue }
+            $v = $byKey[(Get-LabelKey $l)]
+            if ($null -eq $v) { continue }
+            [pscustomobject]@{ grader_passed = [bool]$v.grader_passed; human_passed = $l.human_passed; grader_sha = $v.grader_sha }
+        })
+    $current = @($pairs | Where-Object { $_.grader_sha -and $_.grader_sha -eq $sha })
+    $labelled = $pairs
+    $n = $current.Count
+    $agreement = $null; $kappa = $null
+    if ($n -gt 0) {
+        $a = @($current | Where-Object { $_.grader_passed -and $_.human_passed }).Count
+        $b = @($current | Where-Object { $_.grader_passed -and -not $_.human_passed }).Count
+        $c = @($current | Where-Object { -not $_.grader_passed -and $_.human_passed }).Count
+        $po = ($n - $b - $c) / $n
+        $pg = ($a + $b) / $n; $ph = ($a + $c) / $n
+        $pe = $pg * $ph + (1 - $pg) * (1 - $ph)
+        $agreement = [math]::Round($po, 2)
+        if ($pe -lt 1) { $kappa = [math]::Round(($po - $pe) / (1 - $pe), 2) }
+    }
+    [pscustomobject]@{
+        n          = $n
+        agreement  = $agreement
+        kappa      = $kappa
+        stale      = $labelled.Count - $n
+        calibrated = ($n -ge $script:CalibrationMinLabels -and $null -ne $kappa -and $kappa -ge $script:CalibrationMinKappa)
+    }
 }
 
 # --- running -----------------------------------------------------------------------------------
@@ -460,7 +851,9 @@ function Invoke-EvalRun {
         [scriptblock]$Invoker = ${function:Invoke-ClaudeCli},
         [string]$Model,
         [int]$MaxTurns = 30,
-        [string]$Ref = 'HEAD'
+        [string]$Ref = 'HEAD',
+        # Git blob id of the eval set this run used (Get-EvalSetHash), recorded so a baseline compares like with like.
+        [string]$EvalSetSha
     )
     $ErrorActionPreference = 'Continue'   # git reports progress on stderr
     $outputs = Join-Path $OutDir 'outputs'
@@ -493,7 +886,12 @@ function Invoke-EvalRun {
         }
         $setupTree = Get-WorkTreeHash $wt
         $baseCommit = (git -C $wt rev-parse HEAD).Trim()
-        $raw = (& $Invoker -WorkDir $wt -Prompt $prompt -ClaudeArgs (Get-ClaudeArgs -Purpose run -Model $Model -MaxTurns $MaxTurns)) | Out-String
+        # Keep the SessionStart hook (.claude/hooks/session-context.ps1) out of eval sessions: its ticket
+        # context would differ between runs and steer the session.
+        $previousContext = $env:MANGO_SESSION_CONTEXT
+        $env:MANGO_SESSION_CONTEXT = 'off'
+        try { $raw = (& $Invoker -WorkDir $wt -Prompt $prompt -ClaudeArgs (Get-ClaudeArgs -Purpose run -Model $Model -MaxTurns $MaxTurns)) | Out-String }
+        finally { $env:MANGO_SESSION_CONTEXT = $previousContext }
         Write-TextFile (Join-Path $outputs 'response.json') $raw
         $resultText = $raw
         try {
@@ -511,9 +909,11 @@ function Invoke-EvalRun {
         $afterTree = Get-WorkTreeHash $wt
         # --output: git writes the bytes itself. Captured through PowerShell, the console codepage
         # would garble every non-ASCII character.
-        git -C $wt diff --binary "--output=$(Join-Path $outputs 'diff.patch')" $setupTree $afterTree 2>&1 | Out-Null
-        $changedFiles = @(git -C $wt -c core.quotepath=off diff --name-only $setupTree $afterTree | Where-Object { $_ })
-        $results = @(Invoke-EvalChecks -WorkDir $wt -ResponseText $resultText -Checks $checks -SetupTree $setupTree -BaseCommit $baseCommit -ChangedFiles $changedFiles)
+        # --no-renames: a move shows as a delete plus an add, so moving a file out of a glob can't hide it.
+        git -C $wt diff --binary --no-renames "--output=$(Join-Path $outputs 'diff.patch')" $setupTree $afterTree 2>&1 | Out-Null
+        $changedFiles = @(git -C $wt -c core.quotepath=off diff --name-only --no-renames $setupTree $afterTree | Where-Object { $_ })
+        $diffText = Read-TextFile (Join-Path $outputs 'diff.patch')
+        $results = @(Invoke-EvalChecks -WorkDir $wt -ResponseText $resultText -Checks $checks -SetupTree $setupTree -BaseCommit $baseCommit -ChangedFiles $changedFiles -Diff $diffText)
     }
     catch {
         $message = $_.Exception.Message
@@ -527,7 +927,7 @@ function Invoke-EvalRun {
         git -C $RepoRoot worktree prune 2>&1 | Out-Null
     }
     Write-TextFile (Join-Path $OutDir 'checks.json') (ConvertTo-Json -InputObject @($results) -Depth 4)
-    $meta = [ordered]@{ skill = $SkillName; eval_id = (Get-Prop $Eval 'id'); eval_name = (Get-Prop $Eval 'name'); config = $Config; run = $RunIndex; ref = $Ref; prompt = $prompt; health = $health }
+    $meta = [ordered]@{ skill = $SkillName; eval_id = (Get-Prop $Eval 'id'); eval_name = (Get-Prop $Eval 'name'); config = $Config; run = $RunIndex; ref = $Ref; evals_sha = $EvalSetSha; critical = [bool](Get-Prop $Eval 'critical'); prompt = $prompt; health = $health }
     Write-TextFile (Join-Path $OutDir 'meta.json') (ConvertTo-Json -InputObject $meta -Depth 3)
     return $OutDir
 }
@@ -571,13 +971,19 @@ function Invoke-SkillEvals {
         $i++
         $runDir = Join-Path $results ("{0}/eval-{1}-{2}/{3}/run-{4}" -f $p.Skill, $p.Eval.id, $p.Eval.name, $p.Config, $p.Run)
         Write-Host ("[{0}/{1}] {2} eval-{3}-{4} {5} run-{6}" -f $i, $plan.Count, $p.Skill, $p.Eval.id, $p.Eval.name, $p.Config, $p.Run)
-        Invoke-EvalRun -RepoRoot $RepoRoot -SkillName $p.Skill -Eval $p.Eval -Config $p.Config -RunIndex $p.Run -OutDir $runDir -Invoker $Invoker -Model $Model -MaxTurns $MaxTurns -Ref $Ref | Out-Null
+        Invoke-EvalRun -RepoRoot $RepoRoot -SkillName $p.Skill -Eval $p.Eval -Config $p.Config -RunIndex $p.Run -OutDir $runDir -Invoker $Invoker -Model $Model -MaxTurns $MaxTurns -Ref $Ref `
+            -EvalSetSha (Get-EvalSetHash -Path (Join-Path $RepoRoot "tests/skill-evals/$($p.Skill)/evals.json")) | Out-Null
         $expectations = @(Get-Prop $p.Eval 'expectations' | Where-Object { $_ })
         Invoke-EvalGrade -RunDir $runDir -Expectations $expectations -Invoker $Invoker -GraderPromptPath $grader -Model $Model | Out-Null
     }
-    Get-EvalBenchmark -ResultsDir $results | Out-Null
+    Get-EvalBenchmark -ResultsDir $results -BaselinePath (Join-Path $RepoRoot $script:BaselineRel) `
+        -LabelsPath (Join-Path $RepoRoot $script:LabelsRel) -GraderPromptPath $grader | Out-Null
     return $results
 }
 
+$script:BaselineRel = 'tests/skill-evals/baseline.json'
+$script:LabelsRel = 'tests/skill-evals/_calibration/labels.json'
+
 Export-ModuleMember -Function Read-SkillEvalSet, Get-ClaudeArgs, Invoke-EvalChecks, Invoke-EvalGrade, Get-EvalBenchmark,
-    Invoke-ClaudeCli, Invoke-EvalRun, Invoke-SkillEvals
+    Invoke-ClaudeCli, Invoke-EvalRun, Invoke-SkillEvals, Compare-EvalBaseline, Save-EvalBaseline, Get-EvalSetHash,
+    Get-GraderPromptHash, Export-GraderLabelSheet, Get-GraderAgreement

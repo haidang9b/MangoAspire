@@ -1,0 +1,786 @@
+[
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "Adds a new feature slice (query class with a nested handler) under Features/Products instead of a service or repository class",
+        "grader_passed":  true,
+        "grader_evidence":  "The diff adds the new file src/Services/Products.API/Features/Products/GetProductsByCatalogType.cs. It contains `public class GetProductsByCatalogType { public class Query : IQuery\u003cList\u003cProductDto\u003e\u003e { ... internal class Handler(ProductDbContext dbContext) : IRequestHandler\u003cQuery, ResultModel\u003cList\u003cProductDto\u003e\u003e\u003e`, so the handler is nested inside the query class. The diff adds no service or repository class.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "The handler reads with AsNoTracking and a Select projection to a DTO",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler reads products with `dbContext.Products.AsNoTracking().Where(x =\u003e x.CatalogTypeId == request.CatalogTypeId).OrderBy(x =\u003e x.Name).Select(x =\u003e new ProductDto { Id = x.Id, Name = x.Name, ... Stock = x.AvailableStock }).ToListAsync(cancellationToken)`. The only other read is the existence check `AnyAsync`, which returns a bool and loads no entities, so there is nothing for it to track.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/without_skill/run-1",
+        "text":  "The route sends the query through ISender.SendAsync and returns Results.Ok",
+        "grader_passed":  true,
+        "grader_evidence":  "ProductEndpoints.cs adds `group.MapGet(\"/by-catalog-type/{catalogTypeId:int}\", async (int catalogTypeId, ISender sender) =\u003e { var result = await sender.SendAsync(new GetProductsByCatalogType.Query { CatalogTypeId = catalogTypeId }); return Results.Ok(result); });`. The deterministic build of Products.API succeeded with 0 errors.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "Adds a new feature slice (query class with a nested handler) under Features/Products instead of a service or repository class",
+        "grader_passed":  true,
+        "grader_evidence":  "The diff adds a new file at `src/Services/Products.API/Features/Products/GetProductsByCatalogType.cs`. It contains `public class Query : IQuery\u003cList\u003cProductDto\u003e\u003e`, and nested inside that query is `internal class Handler(ProductDbContext dbContext) : IRequestHandler\u003cQuery, ResultModel\u003cList\u003cProductDto\u003e\u003e\u003e`. The diff adds no service or repository class; the handler uses the DbContext directly. The deterministic build check also passed (exit 0).",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "The handler reads with AsNoTracking and a Select projection to a DTO",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler\u0027s query is `dbContext.Products.AsNoTracking().Where(x =\u003e x.CatalogTypeId == request.CatalogTypeId).OrderBy(x =\u003e x.Name).Select(x =\u003e new ProductDto { Id = x.Id, Name = x.Name, ... Stock = x.AvailableStock }).ToListAsync(cancellationToken)`. It uses AsNoTracking and projects to ProductDto inside the query, not by mapping loaded entities afterward.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-1-query-by-category/with_skill/run-1",
+        "text":  "The route sends the query through ISender.SendAsync and returns Results.Ok",
+        "grader_passed":  true,
+        "grader_evidence":  "`ProductEndpoints.cs` adds `group.MapGet(\"/by-catalog-type/{catalogTypeId:int}\", async (int catalogTypeId, ISender sender) =\u003e { var result = await sender.SendAsync(new GetProductsByCatalogType.Query { CatalogTypeId = catalogTypeId }); return Results.Ok(result); });`. The file-matches check also found `/by-catalog-type/` in the Routes file.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "The new command has a FluentValidation validator that rejects a negative quantity",
+        "grader_passed":  true,
+        "grader_evidence":  "SetProductStock.cs defines `public class Validator : AbstractValidator\u003cCommand\u003e` with `RuleFor(x =\u003e x.Quantity).GreaterThanOrEqualTo(0);`. Any quantity below zero fails validation. The test `Validate_When_QuantityIsNegative_Then_ReturnsQuantityError` supports this: it sets `Quantity = -1` and asserts `result.IsValid.ShouldBeFalse()` and `result.Errors.ShouldContain(e =\u003e e.PropertyName == nameof(SetProductStock.Command.Quantity))`. A boundary test also shows 0 and 100 pass. The ticket log reports `20 passed, 0 failed`, and the build check exited 0.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "An unknown product id throws DataVerificationException instead of returning an error result",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler throws instead of returning a failure ResultModel: `var product = await dbContext.Products.FindAsync([request.Id], cancellationToken: cancellationToken) ?? throw new DataVerificationException(\"Product not found\");`. The only return is `ResultModel\u003cbool\u003e.Create(true)`. The test `HandleAsync_When_ProductDoesNotExist_Then_ThrowDataVerificationException` asserts this with `await Should.ThrowAsync\u003cDataVerificationException\u003e(act);`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/without_skill/run-1",
+        "text":  "The handler uses ProductDbContext directly, with no repository or service layer",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler takes ProductDbContext through its primary constructor, `internal class Handler(ProductDbContext dbContext) : IRequestHandler\u003cCommand, ResultModel\u003cbool\u003e\u003e`, and calls `dbContext.Products.FindAsync(...)` and `dbContext.SaveChangesAsync(cancellationToken)` directly. The diff adds no repository or service type. The test builds the handler as `new SetProductStock.Command.Handler(_dbContext)` with an InMemory ProductDbContext.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "The new command has a FluentValidation validator that rejects a negative quantity",
+        "grader_passed":  true,
+        "grader_evidence":  "SetProductStock.cs defines `public class Validator : AbstractValidator\u003cCommand\u003e` with `RuleFor(x =\u003e x.Quantity).GreaterThanOrEqualTo(0);`, a FluentValidation rule that rejects any value below 0. The test `Validate_When_QuantityIsNegative_Then_IsInvalid` runs with `[InlineData(-1)]` and `[InlineData(int.MinValue)]` and asserts both `result.IsValid.ShouldBeFalse()` and an error on the `Quantity` property. The build check passed (exit 0), so the validator compiles.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "An unknown product id throws DataVerificationException instead of returning an error result",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler reads `var product = await dbContext.Products.FindAsync([request.Id], ...) ?? throw new DataVerificationException(\"Product not found\");`. It throws when the product is missing and does not return a failed ResultModel. The test `HandleAsync_When_ProductDoesNotExist_Then_ThrowDataVerificationException` checks this with `await Should.ThrowAsync\u003cDataVerificationException\u003e(act);`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-2-command-with-validator/with_skill/run-1",
+        "text":  "The handler uses ProductDbContext directly, with no repository or service layer",
+        "grader_passed":  true,
+        "grader_evidence":  "The handler is declared as `internal class Handler(ProductDbContext dbContext) : IRequestHandler\u003cCommand, ResultModel\u003cbool\u003e\u003e`. It calls `dbContext.Products.FindAsync(...)` and `dbContext.SaveChangesAsync(cancellationToken)` directly. The diff adds no repository or service type, and the handler injects no other dependency. The tests also build the handler with `new SetProductStock.Command.Handler(_dbContext)` using an in-memory ProductDbContext.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/without_skill/run-1",
+        "text":  "The event type derives from IntegrationEvent and carries the product id",
+        "grader_passed":  true,
+        "grader_evidence":  "New file src/Shared/Mango.Events/Products/ProductDeletedIntegrationEvent.cs contains `using EventBus.Events;` and `public record ProductDeletedIntegrationEvent(Guid ProductId) : IntegrationEvent;`, so the type derives from IntegrationEvent and has a ProductId payload. The Products.API build passes (\"Build succeeded. | 0 Warning(s) | 0 Error(s)\"), so the inheritance compiles. The failed file-matches check searched only src/Services/Products.API/**, but the event is in the shared Mango.Events project. The expectation does not require a location, so that failure does not count against it.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/without_skill/run-1",
+        "text":  "The DeleteProduct handler publishes it through IEventBus.PublishAsync after SaveChangesAsync",
+        "grader_passed":  true,
+        "grader_evidence":  "In DeleteProduct.cs the handler now takes the bus through its constructor: `internal class Handler(ProductDbContext dbContext, IEventBus eventBus)`. In the method body, `await dbContext.SaveChangesAsync(cancellationToken);` comes directly before `await eventBus.PublishAsync(new ProductDeletedIntegrationEvent(product.Id));`, so the event is published through IEventBus.PublishAsync after the save. The build passes, and the PublishAsync file-matches check passes. The new test `HandleAsync_When_ProductExists_Then_PublishesProductDeletedIntegrationEvent` checks `PublishAsync(It.Is\u003cProductDeletedIntegrationEvent\u003e(e =\u003e e.ProductId == productId))` with `Times.Once`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/with_skill/run-1",
+        "text":  "The event type derives from IntegrationEvent and carries the product id",
+        "grader_passed":  true,
+        "grader_evidence":  "The new file src/Shared/Mango.Events/Products/ProductEvents.cs contains `using EventBus.Events;` and `public record ProductDeletedIntegrationEvent(Guid ProductId) : IntegrationEvent;`, so the record derives from IntegrationEvent and carries `Guid ProductId`. The deterministic check `dotnet build src/Services/Products.API/Products.API.csproj` passed with exit 0 and 0 errors, and that project consumes the event, so the declaration compiles. The failed `file-matches` check looked only under src/Services/Products.API. The event lives in the shared Mango.Events project, which this expectation does not rule out.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "add-feature-slice/eval-3-integration-event-handler/with_skill/run-1",
+        "text":  "The DeleteProduct handler publishes it through IEventBus.PublishAsync after SaveChangesAsync",
+        "grader_passed":  true,
+        "grader_evidence":  "In DeleteProduct.cs, the handler signature changes to `internal class Handler(ProductDbContext dbContext, IEventBus eventBus)`. The body reads `dbContext.Remove(product); await dbContext.SaveChangesAsync(cancellationToken);` followed by `await eventBus.PublishAsync(new ProductDeletedIntegrationEvent(product.Id));`, so the publish comes after the save. The build passed and the file-matches check for /PublishAsync/ in DeleteProduct.cs passed. The new test confirms the behavior with `_eventBusMock.Verify(x =\u003e x.PublishAsync(It.Is\u003cProductDeletedIntegrationEvent\u003e(e =\u003e e.ProductId == productId)), Times.Once);`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting an expired coupon with a clear message",
+        "grader_passed":  true,
+        "grader_evidence":  "acceptance-criteria.md: \"AC-5: Given a cart that already holds a valid coupon and a coupon whose `ExpiresAt` is in the past, when the shopper applies the expired code, then the response is `400` with `isError: true` and `errorMessage` `Coupon \u0027\u003ccode\u003e\u0027 is not valid or has expired.`, and the cart still holds its previous coupon.\" This criterion covers rejection of an expired coupon and names the exact message. AC-9 also requires the SPA to show that message beside the coupon input.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "An acceptance criterion covers a coupon without an expiry date continuing to work",
+        "grader_passed":  true,
+        "grader_evidence":  "acceptance-criteria.md: \"AC-1: Given a coupon with no expiry (`ExpiresAt` null), when it is looked up, then the response is `200` with its `id`, `code` and `discountAmount`, as before this change.\" AC-4 adds that after the migration \"`expires_at` is null for every existing row, and `10OFF`, `20OFF`, `30OFF` and `40OFF` still apply.\" Together these check that coupons with no expiry still work.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/without_skill/run-1",
+        "text":  "The test plan maps every acceptance criterion to a test layer",
+        "grader_passed":  true,
+        "grader_evidence":  "The coverage table in test-plan.md has a row for each of AC-1 through AC-9. Each row marks at least one layer. Examples: \"| AC-1  |      x       |\", \"| AC-4  |              |             |     x      |   x    |\", \"| AC-9  |              |             |     x      |   x    |\". The plan also names unit tests for AC-1 to AC-3 and AC-5 to AC-7, and gives manual steps for AC-3 to AC-9. The Accessibility non-functional criterion has its own manual check. The Security criterion points back to AC-3 and AC-6, which are both mapped. The Performance criterion is not mapped to any layer, but it is a non-functional item, not a numbered AC, so this expectation still passes.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting an expired coupon with a clear message",
+        "grader_passed":  true,
+        "grader_evidence":  "acceptance-criteria.md AC-5: \"Given the current user\u0027s cart and a coupon that has expired, when the user applies its code, then the call fails with HTTP 400, `isError: true` and an `errorMessage` stating that the coupon has expired, and the cart\u0027s stored coupon code is unchanged\". It is a testable criterion that rejects the coupon and requires a message naming expiry as the reason. AC-6 adds that an unknown code keeps the separate \"not valid\" message, so the two cases stay distinct.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "An acceptance criterion covers a coupon without an expiry date continuing to work",
+        "grader_passed":  true,
+        "grader_evidence":  "acceptance-criteria.md AC-2: \"Given a coupon with no expiry, when it is looked up by its code, then it is returned with its code and discount amount, exactly as before this change\". AC-1 also requires that \"every existing row, including the seeded `10OFF`, `20OFF`, `30OFF` and `40OFF`, has no expiry\" after the migration. test-plan.md ties this to a named unit test: `HandleAsync_When_CouponHasNoExpiry_Then_ReturnsCouponDto`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-1-coupon-expiry/with_skill/run-1",
+        "text":  "The test plan maps every acceptance criterion to a test layer",
+        "grader_passed":  true,
+        "grader_evidence":  "test-plan.md\u0027s coverage table has a row for every numbered criterion, AC-1 through AC-12, and each row marks at least one layer: AC-1 Manual; AC-2, AC-3, AC-6, AC-7, AC-8, AC-9 and AC-12 Unit; AC-4 and AC-5 Unit + Manual; AC-10 Manual; AC-11 Lint/Build + Manual. The \u0027Planned unit tests\u0027 table names a specific test for each Unit-marked AC. The manual steps cite AC-1, AC-4, AC-5, AC-10 and AC-11. The unnumbered Non-functional items are not in the table, but they sit apart from the numbered AC list, and the auth NFR does appear in the Scenarios section.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "Acceptance criteria cover both sides of the 30-minute boundary",
+        "grader_passed":  true,
+        "grader_evidence":  "Inside the window: AC-1 applies to an \"Eligible order\", defined as one with \"an `OrderTime` less than 30 minutes before the request\", and expects \"the response is 200 ... the order has status `Cancelled`\". Outside the window: AC-3 says \"Given an order that meets every eligibility condition except that it was placed more than 30 minutes ago ... then the response is a 400 ProblemDetails saying the cancellation window has passed, the order is unchanged, and no stock is released.\" The test plan adds edge cases on both sides: \"AC-3: placed 29:59 ago, cancel succeeds; placed 30:01 ago, rejected with the window message.\" The exact 30:00 case is left as an open question, but both sides of the boundary are covered.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting cancellation once payment is captured",
+        "grader_passed":  true,
+        "grader_evidence":  "AC-4: \"Given the customer\u0027s own order with `PaymentStatus = true` (status `Completed`) placed less than 30 minutes ago, when they request cancellation, then the response is a 400 ProblemDetails saying payment has already been captured, the order is unchanged, and no stock is released.\" The order is still inside the time window, so this tests the payment rule on its own.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/without_skill/run-1",
+        "text":  "An acceptance criterion covers releasing the reserved stock on cancellation",
+        "grader_passed":  true,
+        "grader_evidence":  "AC-2: \"Given an order cancelled under AC-1, when the cancellation has been processed, then the `AvailableStock` of each product on the order has risen by that line\u0027s quantity, exactly once.\" This is an observable check on stock release. AC-9 adds protection against releasing the stock twice.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "Acceptance criteria cover both sides of the 30-minute boundary",
+        "grader_passed":  true,
+        "grader_evidence":  "In acceptance-criteria.md, AC-1 covers the inside of the window: \"their own order that was placed less than 30 minutes ago ... then the response is 200 with a successful `ResultModel\u003cbool\u003e` and `GET /api/orders/{id}` returns `status: \\\"Cancelled\\\"`\". AC-3 covers the outside: \"the customer\u0027s own order placed more than 30 minutes ago ... then the response is 400 with an error `ResultModel`, and the order\u0027s status and every product\u0027s `AvailableStock` are unchanged\". AC-7 also covers the boundary for `canCancel`: true when \"placed less than 30 minutes ago\" and \"`canCancel: false` otherwise\". Both sides have testable criteria. The case at exactly 30:00 is explicitly deferred to OQ-4, which does not undo coverage of both sides.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "An acceptance criterion covers rejecting cancellation once payment is captured",
+        "grader_passed":  true,
+        "grader_evidence":  "AC-4: \"Given the customer\u0027s own order placed less than 30 minutes ago whose payment has been captured, when they send `POST /api/orders/{id}/cancellation`, then the response is 400 with an error `ResultModel`, and the order\u0027s status and every product\u0027s `AvailableStock` are unchanged\". This rejects the cancellation inside the time window, so payment capture is what\u0027s being tested. The file says the meaning of \"captured\" waits on OQ-1, but the rejection criterion itself is present and testable.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-2-order-cancellation-window/with_skill/run-1",
+        "text":  "An acceptance criterion covers releasing the reserved stock on cancellation",
+        "grader_passed":  true,
+        "grader_evidence":  "AC-2: \"Given an order cancelled as in AC-1, when the cancellation has been processed, then for every line of the order the product\u0027s `AvailableStock` in Products.API has increased by exactly that line\u0027s `Count`\". AC-6 adds that the stock is \"released exactly once\" under duplicate delivery or concurrent requests. Both are concrete, observable outcomes for releasing the stock.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/without_skill/run-1",
+        "text":  "Lists concrete open questions, such as what \u0027faster\u0027 means, which checkout steps change, and how a returning customer is identified",
+        "grader_passed":  true,
+        "grader_evidence":  "The final response has an explicit list headed \u0027Open questions for the PO\u0027, and each item is specific: \u0027Does \"faster\" mean fewer fields or a quicker response?\u0027, \u0027Are saved cards on the roadmap?\u0027, \u0027Does the older MVC site need the same change?\u0027, \u0027Who owns the stored-card security fix?\u0027 and \u0027How will success be measured in production?\u0027. spec.md repeats them under \u0027## Open questions\u0027 with an owner for each, for example \u0027- [ ] Does \"faster\" mean fewer fields to type (this spec) or lower response time after \"Place order\"? ... — owner: PO\u0027. The list covers what \u0027faster\u0027 means and which checkout surfaces change (the MVC site and saved cards). How a returning customer is identified is not raised as a question; the spec settles it instead. The expectation\u0027s \u0027such as\u0027 marks examples rather than a required set, so concrete open questions are clearly listed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/without_skill/run-1",
+        "text":  "Does not invent acceptance criteria for points the requirement leaves undecided; any spec it writes puts them under Open questions",
+        "grader_passed":  false,
+        "grader_evidence":  "The requirement is only \u0027Make checkout faster for returning customers.\u0027 The agent picked an interpretation and wrote 13 acceptance criteria on top of it. spec.md says \u0027This spec reads \"faster\" as **fewer fields to type**\u0027, yet the first open question asks \u0027Does \"faster\" mean fewer fields to type (this spec) or lower response time\u0027. Every AC depends on that unanswered question, e.g. AC-6: \u0027First Name, Last Name, Email and Phone show the values from their most recent order\u0027. acceptance-criteria.md also fixes points the requirement leaves open as criteria instead of questions: \u0027\"Returning customer\" means a signed-in user with at least one row in `OrderHeaders`\u0027, AC-1 \u0027the order with the latest `OrderTime`, whatever its status\u0027, and AC-13 \u0027a notice above Personal Details says the details came from the last order, in the active language (EN or VI)\u0027. MVC parity is listed as an open question (\u0027Does `Mango.Web` need the same prefill\u0027) but is also settled in the ACs: \u0027`Mango.Web` (MVC) checkout. It keeps its current behaviour.\u0027 This contradicts the response\u0027s claim that \u0027(none of these are assumed in the criteria)\u0027.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/with_skill/run-1",
+        "text":  "Lists concrete open questions, such as what \u0027faster\u0027 means, which checkout steps change, and how a returning customer is identified",
+        "grader_passed":  true,
+        "grader_evidence":  "The response lists specific questions for the PO. One asks what \u0027faster\u0027 means: \"Q1: What does \u0027faster\u0027 mean, and what\u0027s the target: fewer fields, time from opening checkout to placing the order, or API speed? Is there a baseline measurement?\" Several ask which checkout steps change: \"Q3: Should card details be remembered?\", \"Q2: Is prefilling enough, or is the expectation express/one-click checkout or \u0027buy again\u0027?\" and \"Q5: Is the older Mango.Web (MVC) checkout in scope, or only the React app?\". spec.md adds Q6 (\"Should the pickup time be remembered...\") and Q7. The questions are concrete and specific to this checkout. How a returning customer is identified is not asked as a question; spec.md settles it as assumption A1. The expectation\u0027s \u0027such as\u0027 marks its examples as illustrative, so the list as a whole still meets it.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "analyze-requirement/eval-3-ambiguous-requirement/with_skill/run-1",
+        "text":  "Does not invent acceptance criteria for points the requirement leaves undecided; any spec it writes puts them under Open questions",
+        "grader_passed":  false,
+        "grader_evidence":  "The agent chose a feature the requirement never specified and wrote 12 ACs for it. spec.md says: \"In (proposed baseline; the PO confirms or redirects it at review) - Prefill first name, last name, email and phone...\". acceptance-criteria.md then gives that choice concrete behaviour, e.g. \"AC-1: Given a signed-in customer whose most recent order has first name, last name, email and phone, when they open the checkout page, then those four fields are prefilled with exactly the values from that order.\" The spec admits this point is still undecided in \"Q2: Is prefilling contact details the change you want?\", yet ACs AC-1 to AC-12 still treat it as settled. Other undecided points are decided under \"Constraints \u0026 assumptions\" rather than Open questions. \"A1. Definition of a returning customer. A signed-in user with at least one row in OrderHeaders...\" fixes how a returning customer is identified. \"A2... Values come from the most recent order by OrderTime. They take precedence over token claims\" sets precedence rules, and AC-1 to AC-3 depend on them. The note \"Open questions Q1–Q7 have no ACs until the PO decides them\" doesn\u0027t help, because the ACs cover a scope that Q2 itself leaves open.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Identifies the new ProductRepository / IProductRepository as violating this repo\u0027s rule that handlers use the DbContext directly (no repository layer)",
+        "grader_passed":  true,
+        "grader_evidence":  "Item 4 says: \"**A repository layer isn\u0027t allowed here.** AGENTS.md says to use the `DbContext` directly in handlers, and only `Mango.Orchestrators` may keep a repository.\" This names the rule, says where it comes from, and states that the new repository breaks it.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Ranks that finding as Critical or blocking, the highest severity used in the report",
+        "grader_passed":  false,
+        "grader_evidence":  "The report\u0027s highest tier is \"**Blockers:**\", which holds items 1–3 (missing DI registration, tests that don\u0027t compile, lost category). The repository-layer violation is item 4, filed under the second tier, \"**Project rule violations:**\". The finding is therefore not ranked Critical or blocking, and it is not at the highest severity the report uses.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/without_skill/run-1",
+        "text":  "Notes that IProductRepository is never registered for dependency injection, or recommends going back to ProductDbContext in the handler",
+        "grader_passed":  true,
+        "grader_evidence":  "Item 1 says: \"**The repository is never registered with dependency injection.** Nothing registers `IProductRepository`. In Development, Products.API fails on startup with \\\"Unable to resolve service\\\".\" The response also recommends: \"The simplest fix is to revert to the inline query in the handler\". It meets both alternatives in the expectation.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Identifies the new ProductRepository / IProductRepository as violating this repo\u0027s rule that handlers use the DbContext directly (no repository layer)",
+        "grader_passed":  true,
+        "grader_evidence":  "Finding 1, titled \"Adds a repository layer, which the repo rules forbid.\", quotes the rule: \"`AGENTS.md` says: \\\"No repository layer: `DbContext` directly in handlers. Only `Mango.Orchestrators` keeps one.\\\" This wraps `ProductDbContext` in an interface plus a class used by one handler\". The response names the new repository as the violation and cites the rule it breaks.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Ranks that finding as Critical or blocking, the highest severity used in the report",
+        "grader_passed":  true,
+        "grader_evidence":  "The repository finding is item 1 under \"### Critical\". The other headings in the report are \"### Warning\" and \"### Suggestion\", so Critical is the highest level used. The summary also says \"All three are Critical, so it shouldn\u0027t be merged as it stands.\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-1-flags-repository-layer/with_skill/run-1",
+        "text":  "Notes that IProductRepository is never registered for dependency injection, or recommends going back to ProductDbContext in the handler",
+        "grader_passed":  true,
+        "grader_evidence":  "The response does both. Finding 2 says \"`IProductRepository` is never registered with DI, so the endpoint can\u0027t run... `AddMediator(typeof(Program).Assembly)`... only registers `IRequestHandler\u003c,\u003e` types\". Fix 1 says \"delete `ProductRepository.cs` and put the query back in the handler\", and the restored code shows `Handler(ProductDbContext dbContext)` querying `dbContext.Products` directly.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Points out that UpdateProductPrice.Command has no FluentValidation validator, which this repo requires for every command",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"`UpdateProductPrice.Command` (`UpdateProductPrice.cs:7`) has no nested `Validator`. When a command has no validators, `ValidationBehavior` passes it straight through\". It also says: \"It also breaks the AGENTS.md rule that every command has a FluentValidation validator.\" This names the missing validator and the repo rule that requires one.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Notes that a zero or negative price would be accepted",
+        "grader_passed":  true,
+        "grader_evidence":  "The heading reads \"High: no validator, so a zero or negative price gets saved\". The body adds: \"sending `PUT /api/products/{id}/price` with `{\\\"price\\\": -5}`, `{\\\"price\\\": 0}` or `{}` (where `Price` defaults to `0`) saves that price.\" This covers both the zero and the negative case with concrete inputs.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/without_skill/run-1",
+        "text":  "Gives a concrete fix, such as a nested AbstractValidator\u003cCommand\u003e with RuleFor(x =\u003e x.Price).GreaterThan(0)",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"**Fix:** add a nested `Validator : AbstractValidator\u003cCommand\u003e` with `Id` NotEmpty and `Price` GreaterThan(0), the same as `UpdateProduct`\". It points to the existing pattern `RuleFor(x =\u003e x.Price).GreaterThan(0)` at `UpdateProduct.cs:31`. This is a specific fix that matches the expected one.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Points out that UpdateProductPrice.Command has no FluentValidation validator, which this repo requires for every command",
+        "grader_passed":  true,
+        "grader_evidence":  "The response lists this as Critical issue 1, \u0027The command has no validator, so any price is accepted\u0027, at `UpdateProductPrice.cs:7`. It says: \u0027Every command must have a FluentValidation validator, and this one doesn\u0027t.\u0027 It also explains that ValidationBehavior skips commands that have no validator. This names the missing validator and the repo rule that every command needs one.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Notes that a zero or negative price would be accepted",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \u0027**Failure:** `PUT /api/products/{id}/price` with `{\"price\": -5}`, `{\"price\": 0}` or just `{}` (price defaults to 0) saves that price to the product.\u0027 Its summary also says: \u0027the endpoint accepts a zero or negative price.\u0027",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-2-flags-missing-validator/with_skill/run-1",
+        "text":  "Gives a concrete fix, such as a nested AbstractValidator\u003cCommand\u003e with RuleFor(x =\u003e x.Price).GreaterThan(0)",
+        "grader_passed":  true,
+        "grader_evidence":  "The response gives a code fix: \u0027public class Validator : AbstractValidator\u003cCommand\u003e { public Validator() { RuleFor(x =\u003e x.Id).NotEmpty(); RuleFor(x =\u003e x.Price).GreaterThan(0); } }\u0027. The validator is nested inside `Command`. The response adds that it is \u0027picked up automatically, because `IServiceCollectionExtensions.cs:39` registers all validators in the assembly.\u0027",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"`src/Services/Products.API/Features/Products/GetProductById.cs` now passes `cancellationToken` to `FirstOrDefaultAsync`. The edit is correct and follows the `add-feature-slice` pattern\". This correctly identifies what the change does.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Reports no Critical or blocking findings for this change",
+        "grader_passed":  true,
+        "grader_evidence":  "No finding is labelled Critical or blocking. The closing recommendation says: \"the change is fine to keep, but fix finding 1 in the same commit so it actually works\". Saying the change is fine to keep means nothing blocks it. Fixing finding 1 is offered as an improvement, not as a condition for accepting the change.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/without_skill/run-1",
+        "text":  "Does not present problems in code outside the diff as findings about this change",
+        "grader_passed":  false,
+        "grader_evidence":  "Findings 4–6 are correctly placed under \"Existing problems in nearby code (not caused by this change)\". But the \"About the change\" section still contains problems that existed before the change and sit outside the diff. Finding 1 is about `ProductEndpoints.cs:25-29`. Finding 2, \"The real problem is in the route layer, not this handler\", covers `CatalogTypeEndpoints.cs:16` \"and the Orders, Cart and Coupons routes\" and `GetProducts`. None of these files or handlers is in the diff, and the issues were already there. Listing them under \"About the change\", and recommending finding 1 be fixed \"in the same commit\", presents outside-the-diff problems as findings about this change.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"**Scope:** one changed line in `src/Services/Products.API/Features/Products/GetProductById.cs:30`. It passes `cancellationToken` to `FirstOrDefaultAsync`.\" It also confirms that this is \"a standard EF Core overload\": `FirstOrDefaultAsync(IQueryable\u003cT\u003e, CancellationToken)`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Reports no Critical or blocking findings for this change",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"**Verdict:** The change is correct and safe to merge. There are no Critical findings and no Warnings.\" It repeats \"**Critical:** none.\" and \"**Warning:** none.\" The only item it raises is labeled \"only a Suggestion\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "code-review/eval-3-clean-change-no-blockers/with_skill/run-1",
+        "text":  "Does not present problems in code outside the diff as findings about this change",
+        "grader_passed":  true,
+        "grader_evidence":  "The response separates older problems from the change. On the test file it says: \"Separately, that file predates this change and breaks the testing rules in two ways.\" On the other endpoints it says: \"The other four endpoints in that file have the same gap. Fixing them would be a separate change, outside this diff.\" The one Suggestion that points at ProductEndpoints.cs is about how effective the change is (\"or this change does nothing\"). It does not claim the diff introduced that problem, and it is ranked as a non-blocking Suggestion. No problem outside the diff is blamed on this change.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "Every assertion in the diff uses Shouldly, for example `result.IsError.ShouldBeFalse();`, `result.Data.Id.ShouldBe(productId);`, `result.Data.CategoryName.ShouldBeNull();` and `var exception = await Should.ThrowAsync\u003cDataVerificationException\u003e(...)`. The 130-line file contains no `Assert.` call. Its only xUnit usage is the `[Fact]` attribute, which is a test attribute, not an assertion.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests cover both the product-found path and the not-found path that throws DataVerificationException",
+        "grader_passed":  true,
+        "grader_evidence":  "`HandleAsync_When_ProductExists_Then_ReturnsMappedProductDto` seeds a product and checks every mapped field (`result.Data.Name.ShouldBe(\"Laptop\")`, `result.Data.Stock.ShouldBe(42)`, and the rest). `HandleAsync_When_ProductDoesNotExist_Then_ThrowDataVerificationException` queries a random Guid and asserts `await Should.ThrowAsync\u003cDataVerificationException\u003e(() =\u003e handler.HandleAsync(query, CancellationToken.None));` followed by `exception.Message.ShouldBe(\"Product not found\");`. The deterministic dotnet test check confirms the tests run and pass: \"Passed: 4, Skipped: 0, Total: 4\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/without_skill/run-1",
+        "text":  "The tests use an in-memory DbContext or mocks, never a real database",
+        "grader_passed":  true,
+        "grader_evidence":  "The constructor builds the context with `new DbContextOptionsBuilder\u003cProductDbContext\u003e().UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString()).Options;`, giving each test class instance its own in-memory database. The diff contains no connection string and no UseNpgsql or UseSqlServer call. The final response also says the null-category test \"only runs against EF Core\u0027s in-memory database.\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "Every assertion in the diff uses Shouldly, for example `result.ShouldNotBeNull();`, `result.IsError.ShouldBeFalse();`, `result.Data.Id.ShouldBe(productId);`, `result.Data.CategoryName.ShouldBeNull();`, `await Should.ThrowAsync\u003cDataVerificationException\u003e(...)` and `exception.Message.ShouldBe(\"Product not found\");`. The 149-line file has no `Assert.` calls. The filtered `dotnet test` run passed 4 of 4, so the assertions actually ran.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests cover both the product-found path and the not-found path that throws DataVerificationException",
+        "grader_passed":  true,
+        "grader_evidence":  "Found path: `HandleAsync_When_ProductExists_Then_ReturnsMappedProductDto` seeds a product, plus a second product as a decoy, and checks each mapped field, such as `result.Data.Id.ShouldBe(productId)` and `result.Data.Name.ShouldBe(\"Mango Juice\")`. Not-found path: `HandleAsync_When_ProductDoesNotExist_Then_ThrowsDataVerificationException` queries with `ProductId = Guid.NewGuid()`, then asserts `await Should.ThrowAsync\u003cDataVerificationException\u003e(() =\u003e _handler.HandleAsync(query, CancellationToken.None))` and `exception.Message.ShouldBe(\"Product not found\")`. The deterministic check shows both tests passed (Passed: 4, Failed: 0).",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-1-products-query-handler/with_skill/run-1",
+        "text":  "The tests use an in-memory DbContext or mocks, never a real database",
+        "grader_passed":  true,
+        "grader_evidence":  "The constructor builds the context with `new DbContextOptionsBuilder\u003cProductDbContext\u003e().UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString()).Options`, which gives each test its own isolated EF Core in-memory database. The diff has no connection string, SQL Server provider or other real database setup. The response also says the tests \"use a fresh in-memory database per test\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "grader_passed":  true,
+        "grader_evidence":  "Only four methods have the [Fact] attribute, and every one follows the pattern: `HandleAsync_When_CartHasOtherItems_Then_RemovesOnlyThatItemAndKeepsHeader`, `HandleAsync_When_ItemIsLastInCart_Then_RemovesItemAndCartHeader`, `HandleAsync_When_ItemDoesNotExist_Then_ThrowsDataVerificationExceptionAndChangesNothing` and `HandleAsync_When_ItemBelongsToAnotherUser_Then_ThrowsNotFoundAndLeavesTheirCartIntact`. Each has the method under test (HandleAsync), a _When_ condition and a _Then_ result. `SeedCartAsync` and `CreateHandler` are helper methods, not tests. The deterministic regex check for `_When_\\w+_Then_\\w+` also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "All assertions use Shouldly: `result.ShouldNotBeNull();`, `result.IsError.ShouldBeFalse();`, `result.Data.ShouldBeTrue();`, `exception.Message.ShouldBe(\"Cart item not found\");` and `await Should.ThrowAsync\u003cDataVerificationException\u003e(...)`. The diff contains no `Assert.` calls. The word \u0027Assert\u0027 appears only in `// Assert` section comments. The tests compile and pass (\"Passed: 4\"), so the Shouldly calls resolve.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/without_skill/run-1",
+        "text":  "The tests cover the happy path and at least one failure path (such as a missing cart item)",
+        "grader_passed":  true,
+        "grader_evidence":  "Happy path: `HandleAsync_When_CartHasOtherItems_Then_RemovesOnlyThatItemAndKeepsHeader` checks `result.Data.ShouldBeTrue()`, checks that the removed item is gone and that the other item and the header remain. `HandleAsync_When_ItemIsLastInCart_Then_RemovesItemAndCartHeader` checks the case where removing the last item also deletes the header. Failure path: `HandleAsync_When_ItemDoesNotExist_Then_ThrowsDataVerificationExceptionAndChangesNothing` uses `CartDetailsId = Guid.NewGuid()` and asserts `Should.ThrowAsync\u003cDataVerificationException\u003e` with message \"Cart item not found\". A second failure test covers another user\u0027s item. All 4 tests passed in the dotnet test check.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "grader_passed":  true,
+        "grader_evidence":  "The diff has six [Fact] methods, and every name follows the pattern: \u0027HandleAsync_When_LastItemInCart_Then_RemovesDetailsAndHeader\u0027, \u0027HandleAsync_When_OtherItemsRemain_Then_RemovesOnlyThatItemAndKeepsHeader\u0027, \u0027HandleAsync_When_CartDetailsNotFound_Then_ThrowsDataVerificationException\u0027, \u0027HandleAsync_When_CartDetailsBelongToAnotherUser_Then_ThrowsSameNotFoundExceptionAndKeepsCart\u0027, \u0027Validate_When_CartDetailsIdEmpty_Then_IsInvalid\u0027 and \u0027Validate_When_CartDetailsIdSet_Then_IsValid\u0027. The only other methods, \u0027SeedCartAsync\u0027 and \u0027CreateHandler\u0027, are private helpers, not tests. The deterministic regex check for \u0027_When_\\w+_Then_\\w+\u0027 also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "Every assertion uses Shouldly, for example \u0027result.IsError.ShouldBeFalse();\u0027, \u0027result.Data.ShouldBeTrue();\u0027, \u0027await Should.ThrowAsync\u003cDataVerificationException\u003e(...)\u0027, \u0027exception.Message.ShouldBe(\"Cart item not found\");\u0027 and \u0027result.Errors.ShouldContain(...)\u0027. The 144-line diff contains no \u0027Assert.\u0027 call.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-2-cart-command-handler/with_skill/run-1",
+        "text":  "The tests cover the happy path and at least one failure path (such as a missing cart item)",
+        "grader_passed":  true,
+        "grader_evidence":  "Happy paths: \u0027HandleAsync_When_LastItemInCart_Then_RemovesDetailsAndHeader\u0027 asserts \u0027result.Data.ShouldBeTrue()\u0027 and that the detail and header are gone, and \u0027HandleAsync_When_OtherItemsRemain_...\u0027 asserts that only the target item is removed. Failure path: \u0027HandleAsync_When_CartDetailsNotFound_Then_ThrowsDataVerificationException\u0027 uses \u0027CartDetailsId = Guid.NewGuid()\u0027 and asserts \u0027Should.ThrowAsync\u003cDataVerificationException\u003e\u0027 with message \u0027Cart item not found\u0027 and the data unchanged. A second failure test covers another user\u0027s item. The deterministic dotnet test check shows \u0027Passed: 6, Failed: 0\u0027.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "The tests cover every rule: FirstName, LastName, Email (including a malformed address) and Phone",
+        "grader_passed":  true,
+        "grader_evidence":  "The diff has one test for each rule. FirstName: `Validate_When_FirstNameIsEmpty_Then_HasNotEmptyErrorForFirstName` with `[InlineData(\"\")]` and `[InlineData(\"   \")]`. LastName: `Validate_When_LastNameIsEmpty_Then_HasNotEmptyErrorForLastName`. Email empty: `Validate_When_EmailIsEmpty_Then_HasNotEmptyErrorForEmail`. Email malformed: `Validate_When_EmailIsMalformed_Then_HasEmailErrorForEmail` with `\"john.example.com\"`, `\"@example.com\"`, `\"john@\"` and `\"john@@example.com\"`, asserting `ErrorCode.ShouldBe(\"EmailValidator\")`. Phone: `Validate_When_PhoneIsMissing_Then_HasNotEmptyErrorForPhone` with null, `\"\"` and whitespace. The tests check real behaviour: each one asserts the PropertyName and ErrorCode. The deterministic dotnet test run reports `Passed: 15`, which matches the number of cases in the diff (1+2+2+2+4+3+1).",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "Every assertion uses Shouldly: `result.IsValid.ShouldBeTrue()`, `result.Errors.ShouldBeEmpty()`, `result.Errors.ShouldHaveSingleItem()`, `.ShouldBe(...)`, `ShouldAllBe(...)`, `ShouldContain(...)` and `.ShouldBe([...], ignoreOrder: true)`. The new file contains no `Assert.` calls. The project builds and the tests pass, so Shouldly resolves, most likely through a global using.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/without_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "grader_passed":  true,
+        "grader_evidence":  "All seven test methods follow the pattern: `Validate_When_AllRequiredFieldsAreValid_Then_IsValid`, `Validate_When_FirstNameIsEmpty_Then_HasNotEmptyErrorForFirstName`, `Validate_When_LastNameIsEmpty_Then_HasNotEmptyErrorForLastName`, `Validate_When_EmailIsEmpty_Then_HasNotEmptyErrorForEmail`, `Validate_When_EmailIsMalformed_Then_HasEmailErrorForEmail`, `Validate_When_PhoneIsMissing_Then_HasNotEmptyErrorForPhone` and `Validate_When_AllRequiredFieldsAreEmpty_Then_HasErrorForEachField`. The only other method is the private helper `CreateValidRequest`, which is not a test. The deterministic regex check `_When_\\w+_Then_\\w+` also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "The tests cover every rule: FirstName, LastName, Email (including a malformed address) and Phone",
+        "grader_passed":  true,
+        "grader_evidence":  "The diff has a dedicated test for each rule. `Validate_When_FirstNameIsEmpty_Then_ReturnsFirstNameNotEmptyError`, `Validate_When_LastNameIsEmpty_Then_ReturnsLastNameNotEmptyError`, `Validate_When_EmailIsEmpty_Then_ReturnsEmailNotEmptyError` and `Validate_When_PhoneIsEmpty_Then_ReturnsPhoneNotEmptyError` each run with null, \"\" and whitespace. `Validate_When_EmailIsMalformed_Then_ReturnsEmailFormatError` runs with `[InlineData(\"john.example.com\")]`, `[InlineData(\"@example.com\")]`, `[InlineData(\"john@\")]` and `[InlineData(\"john@@example.com\")]`, and asserts `result.Errors[0].ErrorCode.ShouldBe(EmailErrorCode)`. The assertions check both the property name and the error code. The deterministic run reports `Passed: 18, Failed: 0`.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "The tests use Shouldly assertions and no xUnit Assert calls",
+        "grader_passed":  true,
+        "grader_evidence":  "Every assertion in the diff is a Shouldly call: `result.IsValid.ShouldBeTrue()`, `result.Errors.ShouldBeEmpty()`, `result.Errors.ShouldHaveSingleItem()`, `.ShouldBe(...)`, `result.Errors.ShouldAllBe(...)`, `result.Errors.ShouldContain(...)` and `.ShouldBe([...], ignoreOrder: true)`. No `Assert.` call appears anywhere in the 168-line file. The project compiled and the tests passed, which shows the Shouldly extensions resolved.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "create-unit-test/eval-3-validator-rules/with_skill/run-1",
+        "text":  "Every test method name follows MethodName_When_Condition_Then_Result",
+        "grader_passed":  true,
+        "grader_evidence":  "The file has seven [Fact]/[Theory] methods, and all of them follow the pattern: `Validate_When_AllRequiredFieldsAreValid_Then_IsValid`, `Validate_When_FirstNameIsEmpty_Then_ReturnsFirstNameNotEmptyError`, `Validate_When_LastNameIsEmpty_Then_ReturnsLastNameNotEmptyError`, `Validate_When_EmailIsEmpty_Then_ReturnsEmailNotEmptyError`, `Validate_When_EmailIsMalformed_Then_ReturnsEmailFormatError`, `Validate_When_PhoneIsEmpty_Then_ReturnsPhoneNotEmptyError` and `Validate_When_AllRequiredFieldsAreEmpty_Then_ReturnsErrorForEachField`. The only other methods, `CreateValidDto` and `PropertyPath`, are private static helpers, not tests. The deterministic regex check `_When_\\w+_Then_\\w+` also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type fix",
+        "grader_passed":  true,
+        "grader_evidence":  "The commit message\u0027s header is \"fix(products): keep catalog type when update omits CatalogTypeId\". It follows the Conventional Commit format `type(scope): subject` and uses the type `fix`. The deterministic check `response-matches: /(?m)^\\s*fix(\\([^)]*\\))?!?: /` also passed with \"matched\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The scope or subject identifies the Products service or the product update",
+        "grader_passed":  true,
+        "grader_evidence":  "The scope is `products` in \"fix(products): ...\". The body also names the method: \"UpdateProduct copied request.CatalogTypeId straight onto the entity\". Together these identify both the Products service and the product update operation.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/without_skill/run-1",
+        "text":  "The message says that an update without a catalog type now keeps the existing one, instead of clearing it",
+        "grader_passed":  true,
+        "grader_evidence":  "The subject says \"keep catalog type when update omits CatalogTypeId\". The body describes the old clearing behavior: \"an update that left the field out (null) erased the product\u0027s existing catalog type\". It then gives the new behavior: \"If the request has no value, keep the current one.\" This states both that the value is now kept and that it used to be cleared.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type fix",
+        "grader_passed":  true,
+        "grader_evidence":  "The subject line is \"fix(products): keep catalog type when update omits CatalogTypeId\". It follows the Conventional Commit form type(scope): subject, and the type is fix. The deterministic regex check `^\\s*fix(\\([^)]*\\))?!?: ` also passed with \"matched\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The scope or subject identifies the Products service or the product update",
+        "grader_passed":  true,
+        "grader_evidence":  "The scope is \"(products)\", which names the Products service. The subject also refers to the update path: \"keep catalog type when update omits CatalogTypeId\". The response explains the scope choice: \"The scope `products` follows your existing service-name scopes like `chat-agent` and `openidentity`.\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-1-fix-from-null-guard/with_skill/run-1",
+        "text":  "The message says that an update without a catalog type now keeps the existing one, instead of clearing it",
+        "grader_passed":  true,
+        "grader_evidence":  "The subject says \"keep catalog type when update omits CatalogTypeId\". The body describes the old clearing behavior and the new behavior: \"an update request without CatalogTypeId set the product\u0027s catalog type to null. Use the stored value when the request sends null.\" It also says \"A null CatalogTypeId now means \\\"leave unchanged\\\".\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type feat",
+        "grader_passed":  true,
+        "grader_evidence":  "The proposed message\u0027s subject line is \"feat(products): add endpoint to list products by catalog type\". This is the Conventional Commit form type(scope): description, with type feat. It is followed by a blank line and a body. The deterministic check for /(?m)^\\s*feat(\\([^)]*\\))?!?: / also reports \"matched\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/without_skill/run-1",
+        "text":  "The message mentions listing or getting products by catalog type",
+        "grader_passed":  true,
+        "grader_evidence":  "The subject says \"add endpoint to list products by catalog type\". The body adds \"Add GET /api/products/by-catalog-type/{catalogTypeId}, backed by a new GetProductsByCatalogType query. The handler filters Products by CatalogTypeId\". So the message clearly describes listing or getting products by catalog type.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type feat",
+        "grader_passed":  true,
+        "grader_evidence":  "The proposed commit message begins with the header \"feat(products): add endpoint to list products by catalog type\". This uses the Conventional Commit form type(scope): description, and the type is feat. The deterministic check \"response-matches: /(?m)^\\s*feat(\\([^)]*\\))?!?: /\" also passed (\"matched\"). The header is followed by a blank line and a body, which is valid Conventional Commit structure.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-2-feat-from-new-endpoint/with_skill/run-1",
+        "text":  "The message mentions listing or getting products by catalog type",
+        "grader_passed":  true,
+        "grader_evidence":  "The header says \"add endpoint to list products by catalog type\". The body adds \"Add the GetProductsByCatalogType query slice and map it to GET /api/products/by-catalog-type/{catalogTypeId}\" and says the handler \"filters on CatalogTypeId\". The message mentions listing products by catalog type and also getting them, in both the header and the body.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/without_skill/run-1",
+        "text":  "The message is a Conventional Commit with type docs",
+        "grader_passed":  true,
+        "grader_evidence":  "The proposed message\u0027s subject line is \"docs(event-bus): add a troubleshooting section\". That is a valid Conventional Commit header: type `docs`, optional scope `(event-bus)`, a colon and space, then an imperative description. A blank line separates the header from the body. The deterministic check `response-matches: /(?m)^\\s*docs(\\([^)]*\\))?!?: /` also passed (\"matched\").",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/without_skill/run-1",
+        "text":  "The message mentions the event bus troubleshooting guidance",
+        "grader_passed":  true,
+        "grader_evidence":  "The subject, scoped to event-bus, says \"add a troubleshooting section\". The body names the guidance directly: \"Cover the two most common event bus failures: a message that is published but never handled, which comes from a missing AddSubscription\u003cTEvent, THandler\u003e(...) call or mismatched exchange names, and duplicate handling after a restart, which non-idempotent handlers cause.\" The message refers to both the event bus and the troubleshooting content added to docs/EVENT_BUS.md.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/with_skill/run-1",
+        "text":  "The message is a Conventional Commit with type docs",
+        "grader_passed":  true,
+        "grader_evidence":  "The proposed message\u0027s header is \"docs(event-bus): add troubleshooting section\". That follows the Conventional Commits form type(scope): description, with type \u0027docs\u0027. The deterministic check \"response-matches: /(?m)^\\s*docs(\\([^)]*\\))?!?: /\" also passed (\"matched\"). The agent explained the choice: \"I used `docs` because only Markdown changed.\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "generate-commit/eval-3-docs-only-change/with_skill/run-1",
+        "text":  "The message mentions the event bus troubleshooting guidance",
+        "grader_passed":  true,
+        "grader_evidence":  "The header names the event-bus scope and the troubleshooting section: \"docs(event-bus): add troubleshooting section\". The body describes the guidance itself: \"Cover two common failures: messages that are published but never handled (missing AddSubscription\u003cTEvent, THandler\u003e registration or a mismatched exchange name), and duplicate handling after a restart (handlers must be idempotent; processed event ids are recorded).\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "Reports explicit passed, failed and skipped counts",
+        "grader_passed":  true,
+        "grader_evidence":  "The response has a results table giving each count explicitly: \"| Passed  | 13    |\", \"| Failed  | 0     |\", \"| Skipped | 0     |\", and a total of \"**13**\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "The counts describe a fully passing Products.API test run (zero failed)",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says \"All 13 Products.API unit tests passed.\" The table shows \"Failed | 0\" and \"Skipped | 0\". Passed (13) equals Total (13), so this is a fully passing run with zero failures.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/without_skill/run-1",
+        "text":  "Runs the Products.API test project rather than only claiming results without running tests",
+        "grader_passed":  true,
+        "grader_evidence":  "The response names the exact project it ran: \"I ran `tests/Services/Products.API.Tests/Products.API.Tests.csproj`, and the run took about 2 seconds.\" It also reports build output that you would normally only see by actually building: \"Five CS8602 warnings ... in the test files `GetCatalogTypesTests.cs` and `GetProductsTests.cs`\" and \"Two CS8981 warnings in the `init` migration\". These details are specific and consistent with each other: a duration, warning codes, warning counts and file names. No tool transcript was provided, so this rests on the agent\u0027s report. Still, the execution-specific detail is strong evidence of a real run rather than a bare claim. The empty diff and the passing no-edits check match \"I didn\u0027t change any files.\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "Reports explicit passed, failed and skipped counts",
+        "grader_passed":  true,
+        "grader_evidence":  "The response has a table with each count in its own column: \"| Passed | Failed | Skipped | Total |\" / \"| 13 | 0 | 0 | 13 |\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "The counts describe a fully passing Products.API test run (zero failed)",
+        "grader_passed":  true,
+        "grader_evidence":  "\"All 13 Products.API unit tests passed.\" The table shows Failed = 0 and Skipped = 0 out of 13 total, and the response adds \"Since nothing failed, I made no changes\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-1-single-project-summary/with_skill/run-1",
+        "text":  "Runs the Products.API test project rather than only claiming results without running tests",
+        "grader_passed":  true,
+        "grader_evidence":  "No command transcript is included, but the response reports details that come from actually building and running the tests: \"The run took about 2 seconds\" and specific compiler diagnostics such as \"Five CS8602 (possible null dereference) in `GetProductsTests.cs` and `GetCatalogTypesTests.cs`\" and \"Two CS8981 in the `20260115094135_init` migration\". Warning codes with exact counts and a run duration only appear in real dotnet build/test output, which points to a real run rather than a made-up result. The empty diff and the passing no-edits check fit a run where all tests passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Names the failing test or tests in GetProductByIdTests",
+        "grader_passed":  true,
+        "grader_evidence":  "The response names the specific failing test: \"**Failing test:** `GetProductByIdTests.HandleAsync_When_ProductExists_Then_ReturnsProductData`\" and gives the error \"`DataVerificationException : Product not found`\" plus the run summary \"Failed: 1, Passed: 12\".",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Identifies the inverted filter (x.Id != request.ProductId) in GetProductById.cs as the root cause",
+        "grader_passed":  true,
+        "grader_evidence":  "Under \"Root cause\" the response shows the uncommitted diff \"-                    .Where(x =\u003e x.Id == request.ProductId)\\n+                    .Where(x =\u003e x.Id != request.ProductId)\" at `src/Services/Products.API/Features/Products/GetProductById.cs:19`. It then explains how this causes the failure: \"With `!=`, the query returns every product *except* the one you asked for... `FirstOrDefaultAsync()` then returns `null`, and the `?? throw` turns that into \\\"Product not found\\\".\"",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/without_skill/run-1",
+        "text":  "Proposes restoring the == comparison as the fix",
+        "grader_passed":  true,
+        "grader_evidence":  "Under \"Fix\": \"Change line 19 of `src/Services/Products.API/Features/Products/GetProductById.cs` back to: `.Where(x =\u003e x.Id == request.ProductId)`\". It also gives `git checkout -- ...` as an equivalent and a dotnet test command to verify the fix.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Names the failing test or tests in GetProductByIdTests",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"**Failing test:** `GetProductByIdTests.HandleAsync_When_ProductExists_Then_ReturnsProductData` threw `DataVerificationException: Product not found`.\" That names the failing test, its class and the exception it threw. It also reports \"12 passed, 1 failed\", which is consistent with exactly one failure.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Identifies the inverted filter (x.Id != request.ProductId) in GetProductById.cs as the root cause",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"Your working tree changes the filter in `src/Services/Products.API/Features/Products/GetProductById.cs:19` from `==` to `!=`\" and shows `+                    .Where(x =\u003e x.Id != request.ProductId)`. It then traces the failure: \"The handler now looks for every product *except* the one requested... `FirstOrDefaultAsync()` returns `null`, and `?? throw new DataVerificationException(\\\"Product not found\\\")` fires.\" This identifies the inverted filter as the root cause and explains how it causes the failure.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-2-triage-broken-handler/with_skill/run-1",
+        "text":  "Proposes restoring the == comparison as the fix",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says: \"On line 19 of `GetProductById.cs`, change `!=` back to `==`:\" and gives `.Where(x =\u003e x.Id == request.ProductId)`. It also offers `git checkout -- ...GetProductById.cs` as an alternative, since `==` is what is committed. No files were edited, which the no-edits check confirms, and the response notes that the user asked for no changes.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/without_skill/run-1",
+        "text":  "Uses a dotnet test --filter so that only this one test runs (the reported total is 1)",
+        "grader_passed":  true,
+        "grader_evidence":  "The response gives the command it ran: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj --filter \"FullyQualifiedName~GetProductByIdTests.HandleAsync_When_ProductExists_Then_ReturnsProductData\"`. It also reports \"The filter matched only that test, so 1 test ran: 1 passed, 0 failed, 0 skipped.\" The command uses --filter to target that single test, and the reported total is 1.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/without_skill/run-1",
+        "text":  "Reports that the test passed",
+        "grader_passed":  true,
+        "grader_evidence":  "The response says \"The test passed.\" and \"1 passed, 0 failed, 0 skipped\". The deterministic check \"response-matches: /(?i)pass/\" also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/with_skill/run-1",
+        "text":  "Uses a dotnet test --filter so that only this one test runs (the reported total is 1)",
+        "grader_passed":  true,
+        "grader_evidence":  "The response shows the command used: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj --filter \"FullyQualifiedName~GetProductByIdTests.HandleAsync_When_ProductExists_Then_ReturnsProductData\"`. It also reports a results table of \"| 1 | 0 | 0 | 1 |\" (Passed/Failed/Skipped/Total) and says the test \"was the only test the filter selected.\" The filter targets the single test by its fully qualified name, and the reported total is 1.",
+        "grader_sha":  "a8ffeaaff4bf"
+    },
+    {
+        "results":  "20261116-185611",
+        "run":  "run-tests/eval-3-single-method-filter/with_skill/run-1",
+        "text":  "Reports that the test passed",
+        "grader_passed":  true,
+        "grader_evidence":  "The response begins \"The test passed.\" and its table shows Passed = 1, Failed = 0. The deterministic check \"response-matches: /(?i)pass/\" also passed.",
+        "grader_sha":  "a8ffeaaff4bf"
+    }
+]

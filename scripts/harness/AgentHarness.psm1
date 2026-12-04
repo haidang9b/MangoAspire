@@ -445,6 +445,76 @@ function Test-Agents([string]$RepoRoot) {
         elseif ($desc.Length -gt $script:Budget.Description) { New-Finding 'Agents' $rel ("description is {0} chars (budget {1})" -f $desc.Length, $script:Budget.Description) }
         $bodyBytes = $script:Utf8NoBom.GetByteCount($parts.Body)
         if ($bodyBytes -gt $script:Budget.AgentBody) { New-Finding 'Agents' $rel ("body is {0} bytes (budget {1})" -f $bodyBytes, $script:Budget.AgentBody) }
+        # Tool access must be declared, and an agent that says it does not edit files must not have the
+        # built-in file tools (Edit, Write, NotebookEdit). Shell and MCP tools can still write; this rule
+        # doesn't cover them.
+        $hasTools = @(Get-FrontmatterBlock $parts.Front 'tools').Count -gt 0
+        $hasDeny = @(Get-FrontmatterBlock $parts.Front 'disallowedTools').Count -gt 0
+        if (-not $hasTools -and -not $hasDeny) {
+            New-Finding 'Agents' $rel 'declares neither tools nor disallowedTools; state its tool access in the frontmatter'
+        }
+        if ($parts.Body -match $script:ReadOnlyPattern) {
+            $tools = @(Get-FrontmatterList -Front $parts.Front -Key 'tools')
+            $deny = @(Get-FrontmatterList -Front $parts.Front -Key 'disallowedTools')
+            foreach ($w in 'Edit', 'Write', 'NotebookEdit') {
+                if ((-not $hasTools -or $tools -contains $w) -and $deny -notcontains $w) {
+                    New-Finding 'Agents' $rel ("says it does not edit files, but {0} is available to it; add {0} to disallowedTools or drop it from tools" -f $w)
+                }
+            }
+        }
+    }
+}
+
+$script:ReadOnlyPattern = '(?i)\b(do not|don''t|never)\s+(edit|modify|write|change)\s+(any\s+)?(files|code)\b|\bread-only\b'
+
+# --- lint: hooks -------------------------------------------------------------------------------
+
+# Every hook script is wired, every wired .claude/hooks/ path exists, every command hook has a
+# timeout, and PowerShell hook scripts are ASCII-only.
+function Test-Hooks([string]$RepoRoot) {
+    $settingsRel = '.claude/settings.json'
+    $settingsPath = Join-Path $RepoRoot $settingsRel
+    $hooksDir = Join-Path $RepoRoot '.claude/hooks'
+    $wired = @{}
+    if (Test-Path -LiteralPath $settingsPath) {
+        $settings = $null
+        try { $settings = [System.IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json }
+        catch { New-Finding 'Hooks' $settingsRel ('not valid JSON: ' + $_.Exception.Message); return }
+        $hp = $settings.PSObject.Properties['hooks']
+        if ($hp -and $hp.Value) {
+            foreach ($event in $hp.Value.PSObject.Properties) {
+                foreach ($group in @($event.Value)) {
+                    $inner = $group.PSObject.Properties['hooks']
+                    if (-not $inner) { continue }
+                    foreach ($h in @($inner.Value)) {
+                        $type = $h.PSObject.Properties['type']
+                        if (-not $type -or $type.Value -ne 'command') { continue }
+                        $cmd = [string]$h.command
+                        $argsProp = $h.PSObject.Properties['args']
+                        if ($argsProp) { $cmd += ' ' + (@($argsProp.Value) -join ' ') }
+                        if (-not $h.PSObject.Properties['timeout']) {
+                            New-Finding 'Hooks' $settingsRel ("{0} hook '{1}' has no timeout" -f $event.Name, $cmd.Trim())
+                        }
+                        foreach ($m in [regex]::Matches($cmd.Replace('\', '/'), '\.claude/hooks/([\w.-]+)')) {
+                            $name = $m.Groups[1].Value
+                            $wired[$name] = $true
+                            if (-not (Test-Path -LiteralPath (Join-Path $hooksDir $name) -PathType Leaf)) {
+                                New-Finding 'Hooks' $settingsRel ("{0} hook runs .claude/hooks/{1}, which does not exist" -f $event.Name, $name)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $hooksDir)) { return }
+    foreach ($f in Get-ChildItem -LiteralPath $hooksDir -File) {
+        if ($f.Name.StartsWith('.') -or $f.Extension -eq '.md') { continue }
+        $rel = ".claude/hooks/$($f.Name)"
+        if (-not $wired.ContainsKey($f.Name)) { New-Finding 'Hooks' $rel "hook script is not wired: $settingsRel never runs it" }
+        if ($f.Extension -eq '.ps1' -and @([System.IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -gt 127 } | Select-Object -First 1).Count -gt 0) {
+            New-Finding 'Hooks' $rel 'contains non-ASCII bytes; Windows PowerShell 5.1 reads BOM-less files as ANSI'
+        }
     }
 }
 
@@ -516,6 +586,7 @@ $script:LintChecks['Agents'] = { param($r) Test-Agents $r }
 $script:LintChecks['Links'] = { param($r) Test-Links $r }
 $script:LintChecks['Staleness'] = { param($r) Test-Staleness $r }
 $script:LintChecks['Drift'] = { param($r) Test-Drift $r }
+$script:LintChecks['Hooks'] = { param($r) Test-Hooks $r }
 
 # --- lint: facts (AI-written guidance vs the code) ---------------------------------------------
 
@@ -649,6 +720,125 @@ function Test-Specs([string]$RepoRoot) {
             if ($defined -notcontains $id) { New-Finding 'Specs' "$rel/test-plan.md" "coverage table maps undefined $id" }
         }
     }
+    # Evidence for ticked items: present, cited in backticks, and naming tests that exist.
+    $titles = $null; $corpus = $null
+    foreach ($d in Get-ChildItem -LiteralPath $specs -Directory) {
+        if ($d.Name -eq '_template') { continue }
+        $acPath = Join-Path $d.FullName 'acceptance-criteria.md'
+        if (-not (Test-Path -LiteralPath $acPath)) { continue }
+        $acRel = "specs/$($d.Name)/acceptance-criteria.md"
+        foreach ($item in Get-TickedEvidence ([System.IO.File]::ReadAllText($acPath))) {
+            if ($null -eq $item.Evidence) {
+                New-Finding 'Specs' $acRel ("{0} is ticked without an indented '- Evidence:' sub-item (line {1})" -f $item.Label, $item.Line)
+                continue
+            }
+            $spans = @([regex]::Matches($item.Evidence, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
+            if ($spans.Count -eq 0) {
+                New-Finding 'Specs' $acRel ("{0} evidence must cite a test name or a command in backticks (line {1})" -f $item.Label, $item.Line)
+                continue
+            }
+            foreach ($pm in [regex]::Matches($item.Evidence, 'Pester:\s*((?:`[^`]+`(?:\s*,\s*|\s*,?\s*and\s+|\s*)?)+)')) {
+                if ($null -eq $titles) { $titles = @(Get-PesterTitles $RepoRoot) }
+                foreach ($s in [regex]::Matches($pm.Groups[1].Value, '`([^`]+)`')) {
+                    $t = $s.Groups[1].Value
+                    if (-not (Test-PesterTitle $t $titles)) {
+                        New-Finding 'Specs' $acRel ("{0} cites Pester test '{1}', which no It block under tests/ defines (line {2})" -f $item.Label, $t, $item.Line)
+                    }
+                }
+            }
+            foreach ($s in $spans) {
+                if ($s -cnotmatch '^\w+_When_\w+_Then_\w+$') { continue }
+                if ($null -eq $corpus) { $corpus = Get-SourceCorpus $RepoRoot }
+                if (-not $corpus.Contains($s)) {
+                    New-Finding 'Specs' $acRel ("{0} cites test {1}, which is not in the source corpus (line {2})" -f $item.Label, $s, $item.Line)
+                }
+            }
+        }
+    }
+}
+
+# Ticked top-level items ('- [x] AC-n: ...' or '- [x] Performance: ...') with the text of their
+# indented '- Evidence:' sub-item and its continuation lines ($null when there is none).
+function Get-TickedEvidence([string]$Text) {
+    $lines = $Text -split "`r?`n"
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -notmatch '^- \[[xX]\] (.+)$') { continue }
+        $label = ($Matches[1] -split ':')[0].Trim()
+        $block = @()
+        for ($j = $i + 1; $j -lt $lines.Count; $j++) {
+            if ($lines[$j] -match '^\s+\S') { $block += $lines[$j]; continue }
+            # A blank line inside the item, followed by more of its indented sub-items, keeps the block open.
+            if ($lines[$j].Trim() -eq '' -and $j + 1 -lt $lines.Count -and $lines[$j + 1] -match '^\s+\S') { continue }
+            break
+        }
+        $evidence = $null
+        for ($k = 0; $k -lt $block.Count; $k++) {
+            if ($block[$k] -notmatch '^\s+- Evidence:\s*(.*)$') { continue }
+            $evidence = $Matches[1]
+            for ($m = $k + 1; $m -lt $block.Count -and $block[$m] -notmatch '^\s+- '; $m++) { $evidence += ' ' + $block[$m].Trim() }
+            break
+        }
+        [pscustomobject]@{ Label = $label; Line = $i + 1; Evidence = $evidence }
+    }
+}
+
+# Titles of real Pester It commands in tests/**/*.Tests.ps1, skipping build output. Uses the
+# PowerShell parser, so an 'It ...' that is only text inside a string (a fixture) is not a test. A
+# title with <placeholders> is returned as written and once per -TestCases/-ForEach hashtable whose
+# constant values fill every placeholder.
+function Get-PesterTitles([string]$RepoRoot) {
+    $dir = Join-Path $RepoRoot 'tests'
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    $stack = New-Object System.Collections.Generic.Stack[System.IO.DirectoryInfo]
+    $stack.Push((New-Object System.IO.DirectoryInfo((Get-Item -LiteralPath $dir).FullName)))
+    while ($stack.Count -gt 0) {
+        $cur = $stack.Pop()
+        foreach ($sub in $cur.GetDirectories()) {
+            if ($script:CorpusSkipDirs -notcontains $sub.Name -and ($sub.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) { $stack.Push($sub) }
+        }
+        foreach ($f in $cur.GetFiles('*.Tests.ps1')) { Get-ItTitlesFromFile $f.FullName }
+    }
+}
+
+function Get-ItTitlesFromFile([string]$Path) {
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    $its = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'It' }, $true)
+    foreach ($c in $its) {
+        $els = $c.CommandElements
+        $title = $null; $cases = $null
+        for ($i = 1; $i -lt $els.Count; $i++) {
+            $e = $els[$i]
+            if ($e -is [System.Management.Automation.Language.CommandParameterAst]) {
+                $value = $e.Argument
+                if ($null -eq $value -and $i + 1 -lt $els.Count) { $i++; $value = $els[$i] }
+                if (@('Name') -contains $e.ParameterName -and $value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $title = $value.Value }
+                if (@('TestCases', 'ForEach') -contains $e.ParameterName) { $cases = $value }
+                continue
+            }
+            if ($null -eq $title -and $e -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $title = $e.Value }
+        }
+        if (-not $title) { continue }
+        $title
+        if ($null -eq $cases -or $title -notmatch '<[^>]+>') { continue }
+        foreach ($ht in $cases.FindAll({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)) {
+            $filled = $title
+            foreach ($kv in $ht.KeyValuePairs) {
+                $key = $kv.Item1
+                if (-not ($key -is [System.Management.Automation.Language.StringConstantExpressionAst])) { continue }
+                $val = $kv.Item2.Find({ param($n) $n -is [System.Management.Automation.Language.ConstantExpressionAst] }, $true)
+                if ($val) { $filled = $filled.Replace('<' + $key.Value + '>', [string]$val.Value) }
+            }
+            if ($filled -notmatch '<[^>]+>') { $filled }
+        }
+    }
+}
+
+# A cited title must equal a test title exactly; a placeholder title matches only as written or as
+# filled in from its own test cases (see Get-ItTitlesFromFile), never as a wildcard.
+function Test-PesterTitle([string]$Cited, [string[]]$Titles) {
+    foreach ($t in $Titles) { if ($t -ceq $Cited) { return $true } }
+    return $false
 }
 
 $script:LintChecks['Specs'] = { param($r) Test-Specs $r }

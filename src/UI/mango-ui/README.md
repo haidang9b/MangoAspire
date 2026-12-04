@@ -63,4 +63,3 @@ The application will be available at `http://localhost:5173`.
 ## 📂 Documentation
 
 - [Architecture Overview](./ARCHITECTURE.md) - Deep dive into the project's technical design.
-- [Walkthrough](../../../C:/Users/Dang/.gemini/antigravity/brain/08601a18-7e4e-4514-90f8-6ffea8cfe43e/walkthrough.md) - Summary of implemented features and verification.

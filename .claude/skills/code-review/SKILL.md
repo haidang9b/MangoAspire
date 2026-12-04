@@ -13,7 +13,7 @@ code. Review only: never edit files during the review itself.
 
 | Input | Required | Description |
 |-------|----------|-------------|
-| Code, file path, or "the current changes" | Yes | What to review. For current changes, read `git diff` (staged and unstaged). |
+| Code, file path, or "the current changes" | Yes | What to review. For current changes, read `git diff` and `git diff --staged`. If both are empty, there is nothing to review: say so and end with `VERDICT: blocked`. An empty diff is a tooling problem, such as the wrong folder or an already-committed change, never an approval. |
 | Spec | No | `specs/<slug>/acceptance-criteria.md`, if the change implements a spec: check each AC is met |
 | Focus | No | E.g. security or performance |
 
@@ -29,10 +29,18 @@ code. Review only: never edit files during the review itself.
    endpoints, secure data storage.
 4. **Performance and quality.** Bottlenecks, needless allocations, missing `AsNoTracking()` on
    reads, deviations from C# 15 / React 19 idioms, dead code, testability.
-5. **Report.** Group findings by **Backend** (Vertical Slice / C#) and **Frontend** (Context /
-   hooks), each ranked **Critical**, **Warning** or **Suggestion**, with file:line and a concrete
+5. **Verify.** Before reporting a finding, open the file at the line it names, and check guardrails
+   with the searches in `references/rules.md` section 5. Pre-existing code the diff doesn't touch is
+   not a finding about this change.
+6. **Report.** Group findings by **Backend** (Vertical Slice / C#) and **Frontend** (Context /
+   hooks), each ranked **Critical**, **Warning** or **Suggestion**, with `path:line` and a concrete
    fix (an idiomatic code example where useful). If a spec was given, list each AC as met or not met.
-6. **Fix loop (only when the user asks).** Offer to apply the fixes, such as modernization like
+   Add a **Not checked** line naming anything you did not run or could not verify, such as the
+   build. Make the **last line** of the report exactly one of:
+   - `VERDICT: approve` when there are no Critical findings;
+   - `VERDICT: changes` when there is at least one Critical finding;
+   - `VERDICT: blocked` when there was nothing to review or the review could not be completed.
+7. **Fix loop (only when the user asks).** Offer to apply the fixes, such as modernization like
    primary constructors. After applying any, verify with `dotnet build MangoAspire.sln` and
    `pnpm --dir src/UI/mango-ui lint`.
 
@@ -43,4 +51,6 @@ code. Review only: never edit files during the review itself.
 | Focusing only on syntax | Look for architectural and structural issues too. |
 | Being vague | Specific, actionable fixes with code examples. |
 | Flagging a correct change | Say plainly when there are no Critical findings. |
+| Citing a line from memory | Open the file first; a `path:line` that doesn't exist sends the reader nowhere. |
+| Verdict buried in prose | The verdict is read only from the last line, `VERDICT: <word>`. |
 | Editing during review | Report first; change code only when the user asks. |

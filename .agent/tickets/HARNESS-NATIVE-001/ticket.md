@@ -138,7 +138,7 @@ rule text, rule frontmatter that no target tool reads, and 15 skill-listing entr
 duplicate pairs. Found 3 factual errors in AI-written guidance: MUI/DataGrid in the frontend rule,
 a `Coupon.API` project that doesn't exist, and MediatR, which isn't a dependency.
 
-Then read `D:\Learning\agentic-devkit`: its spec templates, `check_kit.py`, `skill-creator` evals
+Then read the agentic-devkit reference repository: its spec templates, `check_kit.py`, `skill-creator` evals
 and grader, and `analyze-fx-efficiency`. The user chose root `specs/`, spec format only, and the
 fact-check plus output-eval layers. Wrote `specs/ai-native-harness/`. Awaiting review.
 

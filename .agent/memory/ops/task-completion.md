@@ -28,7 +28,9 @@ There is no frontend test runner — do **not** invent test commands.
 - `.claude/skills/`, `AGENTS.md`, `.agent/memory/` or `specs/` changed: run
   `pwsh ./scripts/sync-agent-harness.ps1 -Check` (Facts, Links, Specs, Budget).
 - A skill changed substantively: re-run its evals with `scripts/eval-skills.ps1 -Skill <name>` and
-  compare the verdict.
+  read **Against the baseline** in `summary.md`. Run gate evals (`critical`) with `-Runs 3`.
+- `.claude/hooks/` or the `hooks` in `.claude/settings.json` changed: `-Check` (Hooks) and
+  `Invoke-Pester -Path tests/harness`.
 - `.agent/tickets/**/ticket.md` changed: nothing to regenerate; the file is the state.
 
 Windows PowerShell 5.1 has no `pwsh`: run

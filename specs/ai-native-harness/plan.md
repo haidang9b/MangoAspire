@@ -422,7 +422,7 @@ git commit -m "feat(harness): fact-check backticked symbols in AI-written guidan
 
 **Interfaces:**
 - Produces:
-  - The templates, ported from `D:\Learning\agentic-devkit\specs\_template\` with the adaptations in `design.md` §8:
+  - The templates, ported from the agentic-devkit spec templates with the adaptations in `design.md` §8:
     - `Related` links point to `../../.agent/memory/index.md` and `../../docs/ARCHITECTURE.md`.
     - The test-plan table header is `| AC | Unit (xUnit) | Integration | Lint/Build | Manual |`.
     - The devkit `tests/cases/` scenario paragraph is replaced by an inline `## Scenarios` list.
@@ -783,7 +783,7 @@ git commit -m "refactor(harness): slim AGENTS.md and CLAUDE.md to an always-on i
     - `verdict` is `helps` if Δ ≥ 0.10, `hurts` if Δ ≤ −0.10, else `neutral`.
     - `non_discriminating` lists expectation texts that passed in every run of both configs.
   - The `Evals` lint category (in `AgentHarness.psm1`, which imports `SkillEval.psm1`): one finding per `tests/skill-evals/<dir>/evals.json` for which `Read-SkillEvalSet` throws or `.claude/skills/<dir>/SKILL.md` doesn't exist. Directories starting with `_` are skipped.
-- `tests/skill-evals/_grader.md`: adapted from `D:\Learning\agentic-devkit\.claude\skills\skill-creator\agents\grader.md`, keeping an Apache-2.0 attribution line, ≤ 3 KB. It judges each expectation only from the given evidence, quotes the evidence, and replies with JSON only: `{"expectations":[{"text":…,"passed":…,"evidence":…}]}`.
+- `tests/skill-evals/_grader.md`: adapted from the agentic-devkit `skill-creator` grader, keeping an Apache-2.0 attribution line, ≤ 3 KB. It judges each expectation only from the given evidence, quotes the evidence, and replies with JSON only: `{"expectations":[{"text":…,"passed":…,"evidence":…}]}`.
 
 - [ ] **Step 1: Write the failing tests in `tests/harness/SkillEval.Tests.ps1`**
 

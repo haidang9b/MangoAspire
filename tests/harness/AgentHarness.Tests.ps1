@@ -114,7 +114,7 @@ Describe 'Invoke-HarnessLint' {
             '.claude/rules/backend.md'             = "---`npaths:`n  - `"src/**/*.cs`"`n---`nSee ``src/**/*.cs`` and ``.agent/tickets/<ID>/ticket.md``."
             '.claude/skills/run-tests/SKILL.md'    = "---`nname: run-tests`ndescription: Use when running tests.`n---`nBody"
             '.claude/skills/fix-warnings/SKILL.md' = "---`nname: fix-warnings`ndescription: Use when fixing warnings.`ndisable-model-invocation: true`n---`nBody"
-            '.claude/agents/code-reviewer.md'      = "---`nname: code-reviewer`ndescription: Reviews code.`n---`nFollow ``.claude/skills/run-tests/SKILL.md``; run ``/fix-warnings``."
+            '.claude/agents/code-reviewer.md'      = "---`nname: code-reviewer`ndescription: Reviews code.`ntools: Read, Grep`n---`nFollow ``.claude/skills/run-tests/SKILL.md``; run ``/fix-warnings``."
         }
         Invoke-HarnessSync -RepoRoot $repo
         function Set-RepoFile($rel, $text) {
@@ -256,7 +256,7 @@ Describe 'Specs lint' {
             'specs/_template/acceptance-criteria.md' = '- [ ] AC-1: Given'
             'specs/_template/test-plan.md'           = '| AC-1 | x |'
             'specs/a/spec.md'                        = "# A`n`n**Status:** approved`n"
-            'specs/a/acceptance-criteria.md'         = "- [ ] AC-1: Given a when b then c`n- [x] AC-2: Given d when e then f`n"
+            'specs/a/acceptance-criteria.md'         = "- [ ] AC-1: Given a when b then c`n- [x] AC-2: Given d when e then f`n  - Evidence: ``dotnet test`` -> Passed!`n"
             'specs/a/test-plan.md'                   = "| AC | Unit |`n|---|---|`n| AC-1 | x |`n| AC-2 | x |`n"
         }
         function Set-Spec($rel, $text) { [IO.File]::WriteAllText((Join-Path $repo "specs/a/$rel"), $text) }
