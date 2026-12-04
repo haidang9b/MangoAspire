@@ -50,7 +50,7 @@ public static class IServiceCollectionExtensions
 
             services.AddDocumentApi("ShoppingCart API", "v1", "ShoppingCart API");
 
-            // A second AddRefitClient<ICouponsApi> further down configures the base address and
+            // A second ICouponsApi registration further down configures the base address and
             // token forwarding, and overwrote this one. Harmless, but it registered a client that
             // could never reach anything.
             services.AddCurrentUserContext();
@@ -86,7 +86,10 @@ public static class IServiceCollectionExtensions
                 });
             });
 
-            services.AddRefitClient<ICouponsApi>()
+            // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection
+            // request builder an opt-in package, so the plain overload throws at resolution
+            // time and every checkout failed with a 500.
+            services.AddRefitGeneratedClient<ICouponsApi>()
                 .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.CouponsApi))
                 .AddAuthToken();
             return services;

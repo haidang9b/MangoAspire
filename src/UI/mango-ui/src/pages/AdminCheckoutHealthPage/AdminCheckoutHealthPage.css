@@ -1,0 +1,230 @@
+/* ── Chart colours ──────────────────────────────────────
+   Validated with the dataviz palette checks against each theme's card surface.
+   Dark: the theme's pastel accents sit above the dark lightness band, so the bars
+   use one deeper step of the same hues. Light: the theme accents pass as they are. */
+.checkout-health {
+    --health-step: #6a9bf2;
+    --health-failure: #e3617a;
+
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+    color: var(--text-main);
+}
+
+[data-theme='light'] .checkout-health {
+    --health-step: var(--accent-blue);
+    --health-failure: var(--accent-red);
+}
+
+/* ── Header ─────────────────────────────────────────── */
+.checkout-health__header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.checkout-health__title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    margin: 0 0 0.25rem;
+}
+
+.checkout-health__subtitle {
+    font-size: 0.875rem;
+    color: var(--text-overlay);
+    margin: 0;
+}
+
+.checkout-health__refresh {
+    padding: 0.6rem 1.25rem;
+    font-size: 0.9rem;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+    cursor: pointer;
+}
+
+.checkout-health__refresh:hover:not(:disabled) {
+    border-color: var(--accent-blue);
+}
+
+.checkout-health__refresh:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.checkout-health__message {
+    padding: 2rem;
+    text-align: center;
+    color: var(--text-sub);
+}
+
+.checkout-health__message--error {
+    color: var(--text-main);
+}
+
+/* ── Stat tiles ─────────────────────────────────────── */
+.checkout-health__tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.health-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 1.25rem;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+}
+
+.health-tile__label {
+    font-size: 0.85rem;
+    color: var(--text-sub);
+}
+
+.health-tile__value {
+    font-size: 1.75rem;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.health-tile__note {
+    font-size: 0.8rem;
+    color: var(--text-overlay);
+}
+
+/* ── Bar charts ─────────────────────────────────────── */
+.health-chart {
+    margin: 0 0 1.5rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
+    background: var(--card-bg);
+}
+
+.health-chart__title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem;
+}
+
+.health-chart__description {
+    font-size: 0.85rem;
+    color: var(--text-sub);
+    margin: 0 0 1.25rem;
+}
+
+.health-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.health-bars__row {
+    display: grid;
+    grid-template-columns: minmax(8rem, 12rem) 1fr;
+    align-items: center;
+    gap: 1rem;
+    border-radius: 6px;
+    outline: none;
+}
+
+.health-bars__row:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent-blue);
+}
+
+.health-bars__label {
+    font-size: 0.9rem;
+    color: var(--text-main);
+}
+
+/* One baseline on the left; bars grow from it. 4.5rem is kept free so the
+   count at the tip of the longest bar always fits. */
+.health-bars__track {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 28px;
+    border-left: 1px solid var(--border-color);
+}
+
+.health-bars__fill {
+    width: calc(var(--share) * (100% - 4.5rem));
+    height: 20px;
+    border-radius: 0 4px 4px 0;
+    background: var(--health-step);
+    transition: filter 0.15s ease;
+}
+
+.health-chart--failure .health-bars__fill {
+    background: var(--health-failure);
+}
+
+.health-bars__value {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+}
+
+.health-bars__row:hover .health-bars__fill,
+.health-bars__row:focus-visible .health-bars__fill {
+    filter: brightness(1.15);
+}
+
+/* Tooltip: above the bar's tip, kept inside the track. */
+.health-bars__tooltip {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: clamp(0px, calc(var(--share) * (100% - 4.5rem) - 6rem), calc(100% - 14rem));
+    width: max-content;
+    max-width: 14rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-mantle);
+    color: var(--text-sub);
+    font-size: 0.8rem;
+    line-height: 1.4;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease;
+    z-index: 1;
+}
+
+.health-bars__tooltip strong {
+    color: var(--text-main);
+}
+
+.health-bars__row:hover .health-bars__tooltip,
+.health-bars__row:focus-visible .health-bars__tooltip {
+    opacity: 1;
+    visibility: visible;
+}
+
+@media (max-width: 560px) {
+    .health-bars__row {
+        grid-template-columns: 1fr;
+        gap: 0.35rem;
+    }
+}
+
+@media (forced-colors: active) {
+    .health-bars__fill {
+        background: CanvasText;
+    }
+}

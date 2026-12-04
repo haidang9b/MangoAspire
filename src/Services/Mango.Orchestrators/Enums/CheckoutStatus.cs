@@ -14,7 +14,10 @@ public enum OrderStatus
 
     PaymentInitiated,
 
+    /// <summary>Failed before the saga recorded where: see StockReservedFailed and PaymentFailed.</summary>
     Failed,
 
-    Completed
+    Completed,
+
+    PaymentFailed
 }

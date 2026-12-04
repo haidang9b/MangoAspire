@@ -93,7 +93,7 @@ export function AdminCouponsPage() {
                 <div className="admin-error">
                     <span>⚠️</span>
                     <p>{error}</p>
-                    <button className="btn-secondary" onClick={reload}>{t('admin.coupons.retry')}</button>
+                    <button className="btn-secondary" onClick={reload}>{t('common.retry')}</button>
                 </div>
             )}
 

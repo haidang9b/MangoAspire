@@ -13,7 +13,9 @@
     "language": "Language",
     "all": "All",
     "page": "Page",
-    "of": "of"
+    "of": "of",
+    "retry": "Retry",
+    "pageLoadError": "This page couldn't be loaded. Reload to try again."
   },
   "nav": {
     "home": "Home",
@@ -21,6 +23,7 @@
     "orders": "Orders",
     "admin": "Admin",
     "coupons": "Coupons",
+    "checkoutHealth": "Checkout health",
     "login": "Login",
     "logout": "Logout"
   },
@@ -110,9 +113,42 @@
       "activate": "Activate",
       "deactivate": "Deactivate",
       "empty": "No coupons yet.",
-      "retry": "Retry",
       "loadFailed": "Could not load coupons.",
       "saveFailed": "Could not save the coupon."
+    }
+  },
+  "checkoutHealth": {
+    "title": "Checkout health",
+    "subtitle": "How far checkouts get through the checkout saga, across all checkouts so far.",
+    "refresh": "Refresh",
+    "loadError": "Could not load checkout health.",
+    "empty": "No checkouts yet.",
+    "tiles": {
+      "checkedOut": "Checkouts",
+      "completed": "Completed",
+      "inProgress": "In progress",
+      "failed": "Failed",
+      "shareOfCheckouts": "{{percent}} of checkouts"
+    },
+    "steps": {
+      "title": "Steps reached",
+      "description": "Checkouts that reached each step, in the order the saga runs them.",
+      "checkedOut": "Checked out",
+      "orderCreated": "Order created",
+      "stockReserved": "Stock reserved",
+      "paymentSucceeded": "Payment succeeded",
+      "detailFirst": "{{percent}} of checkouts",
+      "detail": "{{percent}} of checkouts · {{previous}} of the step before"
+    },
+    "failures": {
+      "title": "Where failed checkouts stopped",
+      "description": "The step each failed checkout could not get past.",
+      "failedAtStockReservation": "Stock reservation",
+      "failedAtPayment": "Payment",
+      "failedAtUnknownStep": "Unknown step",
+      "detail": "{{percent}} of failed checkouts",
+      "unknownHint": "failed before the step was recorded",
+      "none": "No failed checkouts."
     }
   }
 }

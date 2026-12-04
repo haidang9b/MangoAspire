@@ -14,6 +14,7 @@ PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scrip
   no new ones; don't aim for zero
 - SPA, from the repo root: `pnpm install --dir src/UI/mango-ui` · `pnpm --dir src/UI/mango-ui dev|build|lint`.
   There is no frontend test runner, so verify with lint + build and never invent test commands.
+- E2E (Playwright, needs the AppHost running): `pnpm --dir tests/e2e test`; see `tests/e2e/README.md`.
 
 ## Guardrails
 

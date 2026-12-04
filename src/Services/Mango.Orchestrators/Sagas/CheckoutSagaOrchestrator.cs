@@ -117,7 +117,7 @@ public class CheckoutSagaOrchestrator(
             @event.CorrelationId, @event.Reason);
 
         var saga = await GetSagaAsync(@event.CorrelationId);
-        saga.StatusId = OrderStatus.Failed;
+        saga.StatusId = OrderStatus.StockReservedFailed;
         await sagaRepository.SaveAsync(saga);
 
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
@@ -150,7 +150,7 @@ public class CheckoutSagaOrchestrator(
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
         await eventBus.PublishAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
 
-        saga.StatusId = OrderStatus.Failed;
+        saga.StatusId = OrderStatus.PaymentFailed;
         await sagaRepository.SaveAsync(saga);
 
         logger.LogInformation("Saga {SagaId}: Failed - compensation completed", saga.Id);

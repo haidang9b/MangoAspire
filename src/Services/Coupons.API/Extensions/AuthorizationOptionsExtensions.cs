@@ -4,9 +4,9 @@ using Microsoft.AspNetCore.Authorization;
 namespace Coupons.API.Extensions;
 
 /// <remarks>
-/// Same policy as <c>Mango.Orchestrators.Extensions.AuthorizationOptionsExtensions</c> on the
-/// checkout-health branch. Kept as a copy so the two branches merge cleanly; move both into
-/// <c>Mango.Infrastructure</c> once they are on master.
+/// Same policy as <c>Mango.Orchestrators.Extensions.AuthorizationOptionsExtensions</c>. The two
+/// copies were written on parallel branches; moving both into <c>Mango.Infrastructure</c> is
+/// follow-up work.
 /// </remarks>
 public static class AuthorizationOptionsExtensions
 {
