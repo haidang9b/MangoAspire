@@ -16,8 +16,8 @@ export function ProtectedRoute({ children }: Props) {
         );
     }
 
-    if (!user) {
-        // Trigger login redirect immediately
+    if (!user || user.expired) {
+        // No session, or its access token has expired: trigger login redirect immediately
         login();
         return null;
     }

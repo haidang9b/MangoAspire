@@ -50,25 +50,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setUserInfo(null);
         };
+        const onSilentRenewError = async () => {
+            try {
+                // Drop the stored user too, or its stale tokens come back on the next reload.
+                await userManager.removeUser();
+            } finally {
+                setUser(null);
+                setUserInfo(null);
+            }
+        };
 
         userManager.events.addUserLoaded(onUserLoaded);
         userManager.events.addUserUnloaded(onUserUnloaded);
-        userManager.events.addSilentRenewError(() => {
-            setUser(null);
-            setUserInfo(null);
-        });
+        userManager.events.addSilentRenewError(onSilentRenewError);
 
         return () => {
             userManager.events.removeUserLoaded(onUserLoaded);
             userManager.events.removeUserUnloaded(onUserUnloaded);
+            userManager.events.removeSilentRenewError(onSilentRenewError);
         };
     }, [fetchUserInfo]);
 
     const login = useCallback(() => userManager.signinRedirect(), []);
-    const logout = useCallback(
-        () => userManager.signoutRedirect(),
-        []
-    );
+    const logout = useCallback(async () => {
+        try {
+            // Revokes the tokens, removes the stored user, then redirects to the end-session endpoint.
+            await userManager.signoutRedirect();
+        } catch (error) {
+            console.error('Sign-out failed:', error);
+            // Never leave the tokens in storage. With no stored user the retry skips revocation
+            // and still ends the session at the identity provider.
+            await userManager.removeUser();
+            await userManager.signoutRedirect();
+        }
+    }, []);
 
     return (
         <AuthContext.Provider value={{ user, userInfo, isLoading, login, logout }}>
