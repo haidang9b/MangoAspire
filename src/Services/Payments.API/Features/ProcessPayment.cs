@@ -10,8 +10,11 @@ public class ProcessPayment
         public required Guid CorrelationId { get; init; }
         public required Guid OrderId { get; init; }
         public required decimal OrderTotal { get; init; }
-        /// <summary>Opaque token for the card; Payments never receives the card itself.</summary>
-        public required string PaymentToken { get; init; }
+        /// <summary>
+        /// Opaque token for the card; Payments never receives the card itself. Missing only on a
+        /// command queued before SEC-PCI-001.
+        /// </summary>
+        public required string? PaymentToken { get; init; }
         public string? CardLast4 { get; init; }
         public required string Email { get; init; }
     }
@@ -23,7 +26,8 @@ public class ProcessPayment
             RuleFor(x => x.CorrelationId).NotEmpty();
             RuleFor(x => x.OrderId).NotEmpty();
             RuleFor(x => x.OrderTotal).GreaterThan(0);
-            RuleFor(x => x.PaymentToken).NotEmpty();
+            // No rule for PaymentToken: a validation failure dead-letters the message and strands
+            // the saga, so the handler declines a missing token instead.
         }
     }
 
@@ -33,10 +37,20 @@ public class ProcessPayment
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
+        internal const string MissingPaymentTokenReason = "Payment declined: no payment token";
+
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
             logger.LogInformation("Processing payment for Order {OrderId}, Amount: {Amount}",
                 request.OrderId, request.OrderTotal);
+
+            // Declined, not rejected: PaymentFailedEvent lets the saga release stock and cancel.
+            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            {
+                logger.LogWarning("Payment declined for order {OrderId}: no payment token", request.OrderId);
+                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, MissingPaymentTokenReason));
+                return ResultModel<bool>.Create(false, true, MissingPaymentTokenReason);
+            }
 
             // Simulate payment processing delay
             await Task.Delay(100, cancellationToken);

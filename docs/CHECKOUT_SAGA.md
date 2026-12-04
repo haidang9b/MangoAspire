@@ -169,16 +169,55 @@ returns `400 Bad Request`. `CheckoutHandler` then replaces the card with two fie
 | `CardLast4` | The card's last four digits, ignoring spaces and dashes; `null` if it has fewer than four. |
 
 `CartCheckedOutEvent` and `CreatePaymentCommand` carry only these two fields, so the saga's
-`ContextData` and the Orders table (`order_headers.card_last4`) hold no card number, CVV or expiry.
-Payments.API is simulated: it requires a non-empty `PaymentToken` and succeeds or fails according
-to `PaymentOptions.PaymentSucceeded`.
+`ContextData` and the Orders table (`order_headers.card_last4`, validated as four digits) hold no
+card number, CVV or expiry. Payments.API is simulated: it succeeds or fails according to
+`PaymentOptions.PaymentSucceeded`.
 
 In production the browser would send the card to the payment provider's tokenisation endpoint,
 and only the token would reach `ShoppingCart.API`.
 
+### Checkouts started before the token
+
 The migrations `ReplaceCardDataWithLast4` (Orders.API) and `ScrubCardDataFromContext`
-(Mango.Orchestrators) purge card data stored before this change. Messages already in a
-dead-letter queue are not purged automatically.
+(Mango.Orchestrators) purge card data stored before the change. Sagas and messages from that time
+have no `PaymentToken`, so they cannot pay, but they never strand stock:
+
+- Old messages still deserialise; their card fields are ignored and never stored.
+- At the payment step the orchestrator finds no token and runs the payment-failure compensation
+  (release stock, cancel order, status `PaymentFailed`) with the reason
+  `Saga started before SEC-PCI-001: no payment token`.
+- Payments.API declines a `CreatePaymentCommand` without a token by publishing
+  `PaymentFailedEvent` (`Payment declined: no payment token`) instead of rejecting it, so the saga
+  compensates the same way.
+
+### Operator clean-up
+
+Run these once, **after the new services are deployed and the old backlog has drained** (the
+queues below are empty of pre-change traffic). A message still queued at deploy can be
+dead-lettered after it, card data included, so purging earlier is not enough.
+
+1. Purge the dead-letter queues of the three services that consumed card data: `orders-domain.queue.dlx`
+   (Mango.Orchestrators), `orders.queue.dlx` (Orders.API) and `payments.queue.dlx` (Payments.API).
+   Use the RabbitMQ management UI (Queues → queue → Purge Messages) or:
+
+   ```bash
+   rabbitmqctl purge_queue orders-domain.queue.dlx
+   rabbitmqctl purge_queue orders.queue.dlx
+   rabbitmqctl purge_queue payments.queue.dlx
+   ```
+
+2. Optional: rewrite the two tables so old row versions are gone now rather than after autovacuum.
+   `VACUUM FULL` locks the table while it runs.
+
+   ```sql
+   -- orderdb
+   VACUUM FULL order_headers;
+   -- sagaorchestratorsdb
+   VACUUM FULL checkout_saga_states;
+   ```
+
+WAL archives and database backups taken before the change still contain card data; expire them
+under your retention policy.
 
 ## Checkout Health Dashboard
 

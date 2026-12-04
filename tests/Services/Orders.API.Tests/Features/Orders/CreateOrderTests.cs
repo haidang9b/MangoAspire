@@ -84,4 +84,37 @@ public class CreateOrderTests
         properties.ShouldNotContain(p => string.Equals(p.Name, field, StringComparison.OrdinalIgnoreCase));
         properties.ShouldContain(p => p.Name == nameof(OrderHeader.CardLast4));
     }
+
+    [Theory]
+    [InlineData("1234", true)]
+    [InlineData(null, true)]
+    [InlineData("123", false)]
+    [InlineData("12345", false)]
+    [InlineData("12a4", false)]
+    [InlineData("4111111111111111", false)]
+    public void Validate_When_CardLast4Given_Then_ValidOnlyForFourDigitsOrNull(string? cardLast4, bool expectedValid)
+    {
+        // Arrange
+        var validator = new CreateOrder.Validator();
+        var command = new CreateOrder.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            Event = new CartCheckedOutEvent
+            {
+                UserId = "user-123",
+                CouponCode = "",
+                FirstName = "John",
+                LastName = "Doe",
+                Email = "john.doe@example.com",
+                PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+                CardLast4 = cardLast4
+            }
+        };
+
+        // Act
+        var result = validator.Validate(command);
+
+        // Assert
+        result.IsValid.ShouldBe(expectedValid);
+    }
 }

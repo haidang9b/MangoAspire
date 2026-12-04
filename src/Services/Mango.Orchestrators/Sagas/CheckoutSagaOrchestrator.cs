@@ -17,6 +17,8 @@ public class CheckoutSagaOrchestrator(
         PropertyNameCaseInsensitive = true
     };
 
+    internal const string MissingPaymentTokenReason = "Saga started before SEC-PCI-001: no payment token";
+
     #region Saga Entry Point
 
     public async Task StartAsync(CartCheckedOutEvent @event)
@@ -79,6 +81,14 @@ public class CheckoutSagaOrchestrator(
 
         var context = DeserializeContext(saga.ContextData)
             ?? throw new InvalidOperationException($"Saga {saga.Id}: Context data is null or invalid");
+
+        // Sagas started before SEC-PCI-001 stored no token: fail them through the normal
+        // compensation (release stock, cancel order) rather than leave the stock reserved.
+        if (string.IsNullOrEmpty(context.PaymentToken))
+        {
+            await OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id, MissingPaymentTokenReason));
+            return;
+        }
 
         logger.LogInformation("Saga {SagaId}: Publishing CreatePaymentCommand for Order: {OrderId}",
             saga.Id, saga.OrderId);

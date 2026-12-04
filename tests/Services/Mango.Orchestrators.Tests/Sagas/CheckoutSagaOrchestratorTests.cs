@@ -110,6 +110,115 @@ public class CheckoutSagaOrchestratorTests
             c.Email == "user@example.com")), Times.Once);
     }
 
+    [Fact]
+    public async Task StartAsync_When_PreTokenMessageArrives_Then_StartsSagaAndStoresNoCardData()
+    {
+        // Arrange - a CartCheckedOutEvent queued before SEC-PCI-001, read as the event bus reads it.
+        CheckoutSagaState? saved = null;
+        _sagaRepositoryMock
+            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
+            .Callback<CheckoutSagaState>(saga => saved = saga)
+            .Returns(Task.CompletedTask);
+
+        var json = $$"""
+            {"CartId":"{{Guid.NewGuid()}}","UserId":"user-1","CouponCode":"","OrderTotal":42.50,
+             "FirstName":"First","LastName":"Last","Email":"user@example.com",
+             "CardNumber":"4111111111111111","CVV":"737","ExpiryMonthYear":"12/30","CartTotalItems":1,
+             "CartDetails":[{"Id":"{{Guid.NewGuid()}}","Count":1,"ProductId":"{{Guid.NewGuid()}}"}]}
+            """;
+        var oldShape = JsonSerializer.Deserialize<CartCheckedOutEvent>(json, new EventBusSubscriptionInfo().JsonSerializerOptions);
+
+        // Act
+        await _orchestrator.StartAsync(oldShape!);
+
+        // Assert
+        saved.ShouldNotBeNull();
+        saved.ContextData.ShouldNotContain("4111111111111111");
+        saved.ContextData.ShouldNotContain("CVV", Case.Insensitive);
+        _eventBusMock.Verify(b => b.PublishAsync(It.IsAny<CreateOrderCommand>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnOrderCreatedAsync_When_ContextPredatesPaymentToken_Then_ReservesStockWithoutThrowing()
+    {
+        // Arrange
+        var (saga, productId) = CreatePreTokenSaga(OrderStatus.Started);
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReserveProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId)), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_ContextPredatesPaymentToken_Then_CompensatesInsteadOfPaying()
+    {
+        // Arrange
+        var (saga, productId) = CreatePreTokenSaga(OrderStatus.OrderCreated);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.StockReserved, OrderStatus.PaymentFailed]);
+        _eventBusMock.Verify(b => b.PublishAsync(It.IsAny<CreatePaymentCommand>()), Times.Never);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId && c.Items.Single().Quantity == 2)), Times.Once);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId &&
+            c.Reason == CheckoutSagaOrchestrator.MissingPaymentTokenReason)), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnPaymentFailedAsync_When_ContextPredatesPaymentToken_Then_ReleasesStockAndCancelsOrder()
+    {
+        // Arrange - e.g. Payments declined a pre-change CreatePaymentCommand that had no token.
+        var (saga, productId) = CreatePreTokenSaga(OrderStatus.StockReserved);
+
+        // Act
+        await _orchestrator.OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id, "Payment declined: no payment token"));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId)), Times.Once);
+        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+    }
+
+    /// <summary>
+    /// A saga whose ContextData was written before SEC-PCI-001 and then scrubbed by the
+    /// ScrubCardDataFromContext migration: no card keys, and no PaymentToken or CardLast4 either.
+    /// </summary>
+    private (CheckoutSagaState Saga, Guid ProductId) CreatePreTokenSaga(OrderStatus status)
+    {
+        var cartId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var contextData = $$"""
+            {"CartId":"{{cartId}}","UserId":"user-1","CouponCode":"","DiscountTotal":0,"OrderTotal":42.50,
+             "FirstName":"First","LastName":"Last","PickupDate":"2026-12-01T10:00:00","Phone":null,
+             "Email":"user@example.com","CartTotalItems":2,
+             "CartDetails":[{"Id":"{{Guid.NewGuid()}}","CartHeaderId":"{{cartId}}","Count":2,"ProductId":"{{productId}}"}],
+             "Id":"{{Guid.NewGuid()}}","CreationDate":"2026-12-01T09:00:00Z"}
+            """;
+
+        var saga = new CheckoutSagaState
+        {
+            Id = Guid.NewGuid(),
+            CartId = cartId,
+            OrderId = Guid.NewGuid(),
+            UserId = "user-1",
+            StatusId = status,
+            ContextData = contextData,
+        };
+
+        _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id)).ReturnsAsync(saga);
+        return (saga, productId);
+    }
+
     private CheckoutSagaState CreateSaga(OrderStatus status)
     {
         var cartId = Guid.NewGuid();

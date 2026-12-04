@@ -1,5 +1,6 @@
 ﻿using Mediator.Abstractions;
 using Payments.API.IntegrationHandlers;
+using System.Text.Json;
 
 namespace Payments.API.Tests.IntegrationHandlers;
 
@@ -27,6 +28,26 @@ public class CreatePaymentCommandHandlerTests
                 c.PaymentToken == "tok_0123456789abcdef0123456789abcdef" &&
                 c.CardLast4 == "1234" &&
                 c.Email == "test@test.com"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard()
+    {
+        // Arrange - a CreatePaymentCommand queued before SEC-PCI-001, read as the event bus reads it.
+        var json = $$"""
+            {"CorrelationId":"{{Guid.NewGuid()}}","OrderId":"{{Guid.NewGuid()}}","OrderTotal":42.50,
+             "CardNumber":"4111111111111111","CVV":"737","ExpiryMonthYear":"12/30","Email":"test@test.com"}
+            """;
+        var @event = JsonSerializer.Deserialize<CreatePaymentCommand>(json, new EventBusSubscriptionInfo().JsonSerializerOptions);
+        var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(@event!);
+
+        // Assert - no token reaches ProcessPayment, whose handler then declines the payment.
+        _senderMock.Verify(s => s.SendAsync(
+            It.Is<ProcessPayment.Command>(c => c.PaymentToken == null && c.CardLast4 == null && c.OrderTotal == 42.50m),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

@@ -36,9 +36,13 @@ Note the order: the order is created **before** stock is reserved.
   takes the card, so no client changed.
 - Events, `ContextData`, Orders (`CardLast4` only) and Payments (token only) hold no card data.
   The saga persists the whole event, so any field added to it is stored too.
-- `PaymentToken` is `required`: a `ContextData` row or queued message from before the change fails
-  deserialisation. Old rows were scrubbed by migration; old dead-lettered messages need a manual
-  purge.
+- `PaymentToken` is deliberately optional (not `required`) so pre-change rows and messages still
+  deserialise. Scrubbed rows are not like new ones: they have no token and can never pay. At the
+  payment step `OnStockReservedAsync` sends them down the payment-failure compensation
+  (`PaymentFailed`, reason "Saga started before SEC-PCI-001: no payment token"), and Payments
+  declines a token-less `CreatePaymentCommand` with `PaymentFailedEvent` rather than a validation
+  error, because a validation error dead-letters the message and strands the reserved stock.
+- Pre-change dead-letter queues need a manual purge after deploy; steps in `docs/CHECKOUT_SAGA.md`.
 
 ## Compensation
 

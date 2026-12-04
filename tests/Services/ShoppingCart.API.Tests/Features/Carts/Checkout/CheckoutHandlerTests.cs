@@ -265,6 +265,7 @@ public class CheckoutHandlerTests
 
         // Assert
         var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.PaymentToken.ShouldNotBeNull();
         checkedOut.PaymentToken.ShouldStartWith("tok_");
         checkedOut.PaymentToken.Length.ShouldBeGreaterThan("tok_".Length);
         checkedOut.PaymentToken.ShouldNotContain("4111111111111234");

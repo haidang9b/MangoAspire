@@ -73,9 +73,41 @@ public class ProcessPaymentTests
     }
 
     [Theory]
-    [InlineData("tok_0123456789abcdef0123456789abcdef", true)]
-    [InlineData("", false)]
-    public void Validate_When_PaymentTokenGiven_Then_ValidOnlyIfNotEmpty(string paymentToken, bool expectedValid)
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed(string? paymentToken)
+    {
+        // Arrange - a CreatePaymentCommand queued before SEC-PCI-001 arrives without a token.
+        var correlationId = Guid.NewGuid();
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+
+        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, _logger);
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = correlationId,
+            OrderId = Guid.NewGuid(),
+            OrderTotal = 100,
+            PaymentToken = paymentToken,
+            Email = "test@test.com"
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert - declined, so the saga compensates; not a thrown error that dead-letters it.
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e =>
+            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.MissingPaymentTokenReason)), Times.Once);
+        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("tok_0123456789abcdef0123456789abcdef", 100, true)]
+    [InlineData(null, 100, true)]
+    [InlineData("tok_0123456789abcdef0123456789abcdef", 0, false)]
+    public void Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
     {
         // Arrange
         var validator = new ProcessPayment.Validator();
@@ -83,7 +115,7 @@ public class ProcessPaymentTests
         {
             CorrelationId = Guid.NewGuid(),
             OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
+            OrderTotal = orderTotal,
             PaymentToken = paymentToken,
             Email = "test@test.com"
         };

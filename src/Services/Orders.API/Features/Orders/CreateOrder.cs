@@ -25,6 +25,8 @@ public class CreateOrder
             RuleFor(x => x.Event).NotNull();
             RuleFor(x => x.Event.UserId).NotEmpty();
             RuleFor(x => x.Event.Email).NotEmpty().EmailAddress();
+            // Exactly four ASCII digits: anything longer could be more of the card.
+            RuleFor(x => x.Event.CardLast4).Matches("^[0-9]{4}$").When(x => x.Event.CardLast4 is not null);
         }
     }
 

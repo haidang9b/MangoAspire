@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-04T17:38:04Z
+updatedUtc: 2026-12-04T17:56:58Z
 completedUtc: null
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
@@ -95,7 +95,8 @@ Out:
 - **Old-shape messages:** a `CartCheckedOutEvent` without `PaymentToken` fails deserialisation
   (`required`), and a `CreatePaymentCommand` without one fails validation; both are dead-lettered.
   In-flight sagas whose stored context predates this change fail the same way when their next
-  event arrives. Dev-only data; accepted.
+  event arrives. Dev-only data; accepted. *(Superseded by review fix 1: such sagas and messages
+  now end in a compensated `PaymentFailed`, see Decisions.)*
 - **Physical purge:** the Orders migration overwrites the card columns before dropping them, so
   live rows hold no card data, but PostgreSQL keeps old row versions until (auto)vacuum, and WAL
   and backups keep history. Operator follow-up below.
@@ -130,6 +131,17 @@ Out:
         --no-incremental`: "108 Warning(s) 0 Error(s)", per project Identity.API 82, Mango.Web 16,
         Products.API.Tests 5, Products.API 2, ShoppingCart.API 1, ShoppingCart.API.Tests 1,
         Orders.API.Tests 1 — identical to the master baseline; none in a touched file
+  - [x] Review fixes re-verified (2026-12-05) — `dotnet build MangoAspire.sln --no-incremental`:
+        "107 Warning(s) 0 Error(s)" (Mango.Web 16 → 15: CS0168 gone; all others as baseline).
+        `dotnet test MangoAspire.sln`: 355 passed, 0 failed (EventBus.RabbitMQ 3, Payments 16,
+        Orders 17, Orchestrators 17, Coupons 43, Products 13, ShoppingCart 29, ChatAgent 217).
+        Red first: against the pre-fix code the 4 pre-token orchestrator tests failed with "missing
+        required properties including: 'PaymentToken'", and the `LoggingBehavior` /
+        `ValidationBehavior` tests failed with `@Command={"CheckoutRequestDto":{…` in the log.
+        `dotnet format --verify-no-changes --include <13 changed .cs files>`: exit 0.
+        `has-pending-model-changes` (Orders, saga): "No changes have been made to the model since
+        the last migration." `pnpm --dir tests/e2e typecheck`: exit 0.
+        `sync-agent-harness.ps1 -Check`: "harness check: OK"
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — `docs/CHECKOUT_SAGA.md` "Payment Data" section;
         `docs/EVENT_BUS.md` describes no card fields, unchanged
@@ -142,7 +154,8 @@ Out:
 - Branch: `fix/SEC-PCI-001-stop-storing-card-data` (from `origin/master` at `194aba7`)
 - Commits: `641f08f` fix(checkout): replace card data with a payment token (SEC-PCI-001);
   `f889ab6` fix(logging): log command type names, not request bodies (SEC-PCI-001);
-  docs(checkout-saga): document the payment token and purge steps (SEC-PCI-001)
+  `1a931c3` docs(checkout-saga): document the payment token and purge steps (SEC-PCI-001);
+  fix(checkout): address SEC-PCI-001 review findings (SEC-PCI-001)
 - PRs: none yet — awaiting review; not pushed
 - Files:
   - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
@@ -157,8 +170,11 @@ Out:
     `OrdersDbContextModelSnapshot.cs`, `Behaviours/TransactionBehavior.cs`
   - Payments: `Features/ProcessPayment.cs`, `IntegrationHandlers/CreatePaymentCommandHandler.cs`
   - Shared: `Mango.Infrastructure/Behaviors/TxBehavior.cs`, `EventBus.RabbitMQ/RabbitMQEventBus.cs`
+  - Review fixes: `Mango.Infrastructure/Behaviors/LoggingBehavior.cs`, `ValidationBehavior.cs`;
+    `src/UI/Mango.Web/Controllers/CartController.cs`, `Views/Cart/Checkout.cshtml`
   - Tests: ShoppingCart `Checkout/CheckoutHandlerTests.cs` (+4), new `CheckoutRequestValidatorTests.cs`,
-    `CheckoutTxBehaviorLoggingTests.cs`; Orders `CreateOrderTests.cs`, four fixtures, new
+    `CheckoutPipelineLoggingTests.cs` (was `CheckoutTxBehaviorLoggingTests.cs`); Orders
+    `CreateOrderTests.cs`, four fixtures, new
     `Behaviours/TransactionBehaviorTests.cs`; Payments `ProcessPaymentTests.cs`, new
     `IntegrationHandlers/CreatePaymentCommandHandlerTests.cs`; Orchestrators
     `CheckoutSagaOrchestratorTests.cs`; e2e helper `tests/e2e/support/api.ts`
@@ -213,6 +229,41 @@ Choices made during implementation (picked without asking, per the lead's instru
 - **e2e helper** `publishCartCheckedOut` sends the new shape; the old one would now be
   dead-lettered by the orchestrator (missing `PaymentToken`).
 
+Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
+1. **Pre-change sagas compensate instead of stranding stock (Medium).**
+   - (a) `CartCheckedOutEvent.PaymentToken` is now `string?` and not `required`, so pre-change
+     `context_data` rows, queued `CartCheckedOutEvent`s and `CreateOrderCommand`s (nested event)
+     all deserialise; their card keys are ignored and never re-stored. Rejected: a resolver
+     modifier or a separate context DTO in the orchestrator — more orchestrator code (conflicts
+     with REL-SAGA-001) and old `CartCheckedOutEvent` / `CreateOrderCommand` messages would still
+     be dead-lettered, card included, with a `CreateOrderCommand` leaving its saga stuck at Started.
+   - (b) `OnStockReservedAsync`: no token → `OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id,
+     "Saga started before SEC-PCI-001: no payment token"))` and return; the existing compensation
+     releases stock, cancels the order and saves `PaymentFailed`. Rejected: publishing an empty
+     token and relying on Payments to decline (a round trip, and an old Payments instance would
+     dead-letter it).
+   - (c) Payments: `ProcessPayment.Command.PaymentToken` is `required string?`; the validator no
+     longer checks it (other rules kept) and the handler declines a missing/blank token by
+     publishing `PaymentFailedEvent("Payment declined: no payment token")`, as it already does for a
+     declined card. Rejected: `DataVerificationException` (it would dead-letter like the validator).
+   - Orchestrator diff: one `const` and a 6-line guard.
+2. **`LoggingBehavior` / `ValidationBehavior`** log the type name only (`{CommandName}`), no
+   `{@Command}`. Kept `GetGenericTypeName()` (already a type name, readable for generic commands)
+   rather than switching to `typeof(TRequest).Name`. The response line `{@Response}` is unchanged.
+   Tests: `CheckoutTxBehaviorLoggingTests` renamed `CheckoutPipelineLoggingTests` and extended; its
+   recording logger now serialises object values as a destructuring sink would, which is what
+   makes the old `{@Command}` lines fail.
+3. **Operator clean-up documented** in `docs/CHECKOUT_SAGA.md` with queue names, `rabbitmqctl`
+   commands and `VACUUM FULL` per database, ordered after deploy and backlog drain. Also corrected
+   the Orders database name to `orderdb` (the ticket said `ordersdb`).
+4. **`CardLast4` validated in `CreateOrder`:** `Matches("^[0-9]{4}$")` when not null. Used
+   `[0-9]` instead of the suggested `\d`, because .NET's `\d` also matches non-ASCII digits and
+   the producer emits ASCII digits only.
+5. **Mango.Web:** `required` on the card number and CVV inputs in `Views/Cart/Checkout.cshtml`;
+   `CartController.Checkout` sets `TempData["Error"]` (rendered by `_Layout.cshtml`) in its catch
+   block, where Refit's exception for the 400 lands. `catch (Exception ex)` became
+   `catch (Exception)`, which removes Mango.Web's CS0168 warning. `Views/Cart/Index.cshtml` untouched.
+
 ## Gotchas
 - The shared scratchpad is used by parallel agents: the first baseline build log was overwritten
   by another worktree's build (its paths named `agent-a4a3a1878ba365821`). The baseline counts
@@ -231,18 +282,16 @@ Choices made during implementation (picked without asking, per the lead's instru
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
 ## Manual follow-ups (operator)
-- Purge the dead-letter queues that may hold old-shape messages with card data:
-  `orders-domain.queue.dlx` (orchestrator), `orders.queue.dlx` (Orders), `payments.queue.dlx`
-  (Payments). Not done by this change.
-- After the migrations run, optionally `VACUUM FULL order_headers;` (ordersdb) and
-  `VACUUM FULL checkout_saga_states;` (sagaorchestratorsdb) to rewrite the tables now rather than
-  wait for autovacuum to reclaim old row versions. WAL archives and backups taken before the
-  change still contain card data.
+- Dead-letter purge and optional `VACUUM FULL`: the steps, in order ("after the new services are
+  deployed and the old backlog has drained"), now live in `docs/CHECKOUT_SAGA.md` → "Operator
+  clean-up" (review fix 3). Queues: `orders-domain.queue.dlx`, `orders.queue.dlx`,
+  `payments.queue.dlx`; databases `orderdb` and `sagaorchestratorsdb`. Not done by this change.
 - e2e (lead, one branch at a time): `pnpm --dir tests/e2e test checkout-health.spec.ts
   coupons.spec.ts`. Check that a cart checkout reaches "payment succeeded", the over-stock case
   stops at stock reservation (it uses the updated `publishCartCheckedOut`), and that
   `orders-domain.queue.dlx` / `payments.queue.dlx` gain no new messages. Also confirm both
-  services start, i.e. the two migrations apply.
+  services start, i.e. the two migrations apply. Manual Mango.Web check: submitting checkout
+  without a card number or CVV is blocked by the browser (`required`).
 
 ## Session Log
 *Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
@@ -264,3 +313,13 @@ Choices made during implementation (picked without asking, per the lead's instru
   restoring the pre-fix behaviours.
 - Committed in three commits; status `awaiting_approval`: PR review, the e2e run and the operator
   follow-ups are the user's call.
+- Code review came back "merge after fixes" with five findings; the lead decided to fix all five
+  on this branch. Implemented as recorded under Decisions → "Review fixes": pre-change sagas and
+  messages now compensate (event token optional, orchestrator guard, Payments declines), the two
+  remaining `{@Command}` log lines go, operator clean-up moved into `docs/CHECKOUT_SAGA.md`,
+  `CardLast4` validated in `CreateOrder`, and Mango.Web checkout gives feedback. Memory
+  (`checkout-saga.md`) corrected so it no longer implies scrubbed rows behave like new ones.
+- Re-verified (Step 3, "Review fixes re-verified"); red-first shown for the pre-token and logging
+  tests by temporarily restoring the pre-fix files. Committed as
+  `fix(checkout): address SEC-PCI-001 review findings (SEC-PCI-001)`; not pushed. Status stays
+  `awaiting_approval`.
