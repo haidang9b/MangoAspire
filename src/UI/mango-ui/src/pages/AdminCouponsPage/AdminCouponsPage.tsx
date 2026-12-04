@@ -8,8 +8,10 @@ import type { Coupon } from '@/types';
 import { CouponFormModal } from './CouponFormModal';
 import { getErrorMessage } from './couponErrors';
 
-// The admin layout (header, table, action buttons, skeleton) lives in the product admin
-// stylesheet. Imported explicitly so this page does not depend on that page having loaded.
+// The shared admin layout (header, buttons, skeleton, error) and the product admin page's table
+// and action-button rules. Imported explicitly so this page does not depend on another page having
+// loaded them.
+import '../admin-shared.css';
 import '../AdminProductsPage/AdminProductsPage.css';
 import './AdminCouponsPage.css';
 

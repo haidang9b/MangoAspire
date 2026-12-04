@@ -194,3 +194,55 @@ export async function publishCartCheckedOut(role: Role, product: Product, count:
         await broker.dispose();
     }
 }
+
+// ── LOW-STOCK-001: store settings and stock levels (Products.API has no auth) ──────────────
+
+export const reorderThresholdKey = 'inventory.reorder_threshold';
+
+export interface Setting {
+    key: string;
+    value: string;
+    valueType: 'Text' | 'Char' | 'Integer' | 'Decimal' | 'Boolean';
+}
+
+export interface StockLevel {
+    id: string;
+    name: string;
+    stock: number;
+    isLowStock: boolean;
+}
+
+export interface StockLevels {
+    reorderThreshold: number;
+    products: StockLevel[];
+}
+
+export async function getSettings(api: APIRequestContext): Promise<Setting[]> {
+    return (await json<ResultModel<Setting[]>>(await api.get('/api/settings'), 'GET /api/settings')).data;
+}
+
+export async function getReorderThreshold(api: APIRequestContext): Promise<Setting> {
+    const setting = (await getSettings(api)).find(s => s.key === reorderThresholdKey);
+    if (!setting) throw new Error(`${reorderThresholdKey} is missing: has the AddSettings migration run?`);
+    return setting;
+}
+
+/** Raw PUT, so callers can assert on rejections as well as successes. */
+export function putSetting(api: APIRequestContext, key: string, value: string): Promise<APIResponse> {
+    return api.put('/api/settings', { data: { key, value } });
+}
+
+export async function setReorderThreshold(api: APIRequestContext, value: number | string): Promise<void> {
+    await json<ResultModel<Setting>>(await putSetting(api, reorderThresholdKey, String(value)), 'PUT /api/settings');
+}
+
+export async function getStockLevels(api: APIRequestContext): Promise<StockLevels> {
+    return (await json<ResultModel<StockLevels>>(await api.get('/api/products/stock-levels'), 'GET /api/products/stock-levels')).data;
+}
+
+/** The catalogue size the paged products endpoint reports, to show stock levels are not paged. */
+export async function countProducts(api: APIRequestContext): Promise<number> {
+    const result = await json<ResultModel<{ count: number }>>(
+        await api.get('/api/products', { params: { pageIndex: 1, pageSize: 10 } }), 'GET /api/products');
+    return result.data.count;
+}

@@ -10,6 +10,7 @@ import type { PaginatedItems } from '@/types/api';
 import { useProductsSearchParams } from '@/hooks';
 import { CACHE_KEYS, PAGE_SIZE_OPTIONS } from '@/constants';
 
+import '../admin-shared.css';
 import './AdminProductsPage.css';
 
 export function AdminProductsPage() {

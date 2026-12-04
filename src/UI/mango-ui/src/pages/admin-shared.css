@@ -1,0 +1,101 @@
+/* Shared by the admin pages (products, inventory, settings). Each page is lazy-loaded and imports
+   this file itself, before its own stylesheet, so a direct visit to any of them is styled and a
+   page's own rules win on equal specificity. */
+
+/* ── Layout ─────────────────────────────────────────── */
+.admin-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+    color: var(--text-main);
+}
+
+.admin-page__header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.admin-page__title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--text-main);
+    margin: 0 0 0.25rem;
+}
+
+.admin-page__subtitle {
+    font-size: 0.875rem;
+    color: var(--text-overlay);
+    margin: 0;
+}
+
+/* ── Buttons (page-level overrides, not conflicting with global) ── */
+.admin-page .btn-primary {
+    flex: unset;
+    height: unset;
+    padding: 0.6rem 1.25rem;
+    font-size: 0.9rem;
+    border-radius: 10px;
+}
+
+.admin-page .btn-secondary {
+    flex: unset;
+    height: unset;
+    padding: 0.6rem 1.25rem;
+    font-size: 0.9rem;
+    border-radius: 10px;
+    text-decoration: none;
+}
+
+/* ── Skeleton ────────────────────────────────────────── */
+.admin-table-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.skeleton-row {
+    height: 56px;
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+    background: var(--bg-surface);
+}
+
+.skeleton-row::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg,
+            transparent 0%,
+            var(--border-color) 50%,
+            transparent 100%);
+    animation: shimmer 1.5s infinite;
+}
+
+@keyframes shimmer {
+    0% {
+        transform: translateX(-100%);
+    }
+
+    100% {
+        transform: translateX(100%);
+    }
+}
+
+/* ── Error ───────────────────────────────────────────── */
+.admin-error {
+    text-align: center;
+    padding: 3rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--text-overlay);
+}
+
+.admin-error span {
+    font-size: 2rem;
+}

@@ -80,3 +80,10 @@
     border: 1px solid rgba(243, 139, 168, 0.3);
     color: #f38ba8;
 }
+/* Wrap rather than overflow on narrow screens (admins see extra links). */
+.navbar,
+.navbar__actions,
+.navbar__user {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+}

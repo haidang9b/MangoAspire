@@ -47,3 +47,19 @@ what keep a security refresh from also shipping unrelated upgrades:
 `minimatch` 10.x (GHSA-g3hv-75wg-m249, moderate, lint-time only via typescript-eslint): fixed only
 in 11.0.1, outside typescript-eslint's `^10.2.2` range. Not overridden; recheck when
 typescript-eslint widens the range.
+
+## Shared admin styles and data freshness (LOW-STOCK-001)
+
+- The admin layout, button, skeleton and error styles (`admin-page`, `skeleton-row`,
+  `admin-error`, `.admin-page .btn-*`) live in `src/UI/mango-ui/src/pages/admin-shared.css`.
+  `AdminProductsPage`, `AdminCouponsPage`, `AdminInventoryPage` and `AdminSettingsPage` each import
+  it before their own stylesheet. The coupons page also imports `AdminProductsPage.css` for the
+  `admin-table` / `action-btn` rules. Because the pages are lazy, a page that relied on another page to load it would
+  render unstyled on a direct visit. A new admin page that uses those classes imports it too.
+- A page that uses `.form-control` / `.error-msg` without the `TextBox` component imports
+  `@/components/CommonUI.css` itself.
+- `useFetch` caches per key for 60 s and serves stale data first. Admin pages that must be current
+  (stock levels, settings) pass `{ ttl: 0 }`.
+- Server business errors arrive as HTTP 400 with a `ResultModel<string>` body
+  (`errorMessage`), not ProblemDetails, and axios throws on them. Handle that in `api/` (see
+  `updateSetting` in `src/UI/mango-ui/src/api/settingsApi.ts`), not in components.

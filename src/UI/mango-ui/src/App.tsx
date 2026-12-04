@@ -28,6 +28,10 @@ const AdminCheckoutHealthPage = lazy(() =>
   import('@/pages/AdminCheckoutHealthPage').then(module => ({ default: module.AdminCheckoutHealthPage })));
 const AdminCouponsPage = lazy(() =>
   import('@/pages/AdminCouponsPage').then(module => ({ default: module.AdminCouponsPage })));
+const AdminInventoryPage = lazy(() =>
+  import('@/pages/AdminInventoryPage').then(module => ({ default: module.AdminInventoryPage })));
+const AdminSettingsPage = lazy(() =>
+  import('@/pages/AdminSettingsPage').then(module => ({ default: module.AdminSettingsPage })));
 
 function App() {
   const { t } = useTranslation();
@@ -108,6 +112,22 @@ function App() {
                         element={
                           <AdminRoute>
                             <AdminCouponsPage />
+                          </AdminRoute>
+                        }
+                      />
+                      <Route
+                        path={ROUTES.ADMIN_INVENTORY}
+                        element={
+                          <AdminRoute>
+                            <AdminInventoryPage />
+                          </AdminRoute>
+                        }
+                      />
+                      <Route
+                        path={ROUTES.ADMIN_SETTINGS}
+                        element={
+                          <AdminRoute>
+                            <AdminSettingsPage />
                           </AdminRoute>
                         }
                       />
