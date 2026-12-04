@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace ShoppingCart.API.Data;
@@ -32,5 +33,7 @@ public class ShoppingCartDbContext : AppDbContextBase
             entity.Property(x => x.StreamName).HasMaxLength(255);
             entity.Property(x => x.UpdatedAt).IsRequired();
         });
+
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }
