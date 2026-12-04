@@ -14,7 +14,9 @@
     "all": "All",
     "page": "Page",
     "of": "of",
-    "retry": "Retry"
+    "retry": "Retry",
+    "loadFailed": "This page could not be loaded.",
+    "reload": "Reload"
   },
   "nav": {
     "home": "Home",

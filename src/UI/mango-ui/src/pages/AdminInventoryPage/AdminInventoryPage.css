@@ -87,12 +87,15 @@
     background: var(--accent-peach);
 }
 
-/* Dashed segments in consecutive rows join into one line spanning the chart. */
+/* Dashed segments in consecutive rows join into one line spanning the chart. Two-tone so it stays
+   visible (>= 3:1) over bars, track and card in both themes: the core contrasts with the track
+   and card, the card-coloured halo with the bars it crosses. */
 .stock-chart__threshold {
     position: absolute;
     top: calc(-1 * var(--stock-chart-row-gap));
     bottom: calc(-1 * var(--stock-chart-row-gap));
-    border-left: 2px dashed var(--text-overlay);
+    border-left: 2px dashed var(--text-main);
+    box-shadow: -1px 0 0 var(--card-bg), 1px 0 0 var(--card-bg);
 }
 
 .stock-chart__value {

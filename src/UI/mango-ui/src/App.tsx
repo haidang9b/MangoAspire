@@ -5,6 +5,7 @@ import { AuthProvider, AuthCallback, SilentCallback, ProtectedRoute, AdminRoute 
 import { CartProvider } from '@/context/CartContext';
 import { Navbar } from '@/components/Navbar';
 import { ChatPopup } from '@/components/ChatPopup';
+import { RouteErrorBoundary } from '@/components/RouteErrorBoundary';
 import { ROUTES } from '@/constants';
 import {
   ProductsPage,
@@ -43,6 +44,7 @@ function App() {
             <div className="app">
               <Navbar />
               <main className="main-content">
+                <RouteErrorBoundary>
                 <Suspense fallback={<div className="route-loading" role="status">{t('common.loading')}</div>}>
                 <Routes>
                   <Route path={ROUTES.CALLBACK} element={<AuthCallback />} />
@@ -115,6 +117,7 @@ function App() {
                   />
                 </Routes>
                 </Suspense>
+                </RouteErrorBoundary>
               </main>
               <ChatPopup />
             </div>

@@ -77,11 +77,11 @@ sub-item, with each test or command in backticks:
   labels come from `locales/vi`.
 - [x] AC-22: Given the change, when `pnpm --dir src/UI/mango-ui lint` and `build` run, then both
   pass and the build reports no chunk over 500 kB.
-  - Evidence: `pnpm --dir src/UI/mango-ui lint` -> exit 0. `pnpm --dir src/UI/mango-ui build` -> exit 0, largest chunk `index-*.js` 294.31 kB, no chunk-size warning.
+  - Evidence: `pnpm --dir src/UI/mango-ui lint` -> exit 0. `pnpm --dir src/UI/mango-ui build` -> exit 0, largest chunk `index-*.js` 295.19 kB (after the review fixes), no chunk-size warning.
 - [x] AC-23: Given the change, when `pnpm --dir src/UI/mango-ui build` runs, then the three admin
   pages are emitted as separate chunks and the main `index-*.js` chunk is smaller than the
   494.12 kB baseline.
-  - Evidence: `pnpm --dir src/UI/mango-ui build` -> `AdminProductsPage-*.js` 8.33 kB, `AdminInventoryPage-*.js` 3.01 kB, `AdminSettingsPage-*.js` 3.35 kB; main `index-*.js` 294.31 kB, below the 494.11 kB baseline.
+  - Evidence: `pnpm --dir src/UI/mango-ui build` -> `AdminProductsPage-*.js` 8.33 kB, `AdminInventoryPage-*.js` 3.01 kB, `AdminSettingsPage-*.js` 3.35 kB; main `index-*.js` 295.19 kB, below the 494.11 kB baseline.
 
 ## Non-functional
 - [x] Performance: `GET /api/products/stock-levels` issues two queries (setting, products) and
