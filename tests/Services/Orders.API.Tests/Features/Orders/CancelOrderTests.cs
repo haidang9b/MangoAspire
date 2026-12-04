@@ -5,7 +5,7 @@ namespace Orders.API.Tests.Features.Orders;
 public class CancelOrderTests
 {
     private readonly OrdersDbContext _dbContext;
-    private readonly Mock<IIntegrationEventService> _integrationEventServiceMock;
+    private readonly Mock<IOutbox> _outboxMock;
 
     public CancelOrderTests()
     {
@@ -13,7 +13,7 @@ public class CancelOrderTests
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options;
         _dbContext = new OrdersDbContext(options);
-        _integrationEventServiceMock = new Mock<IIntegrationEventService>();
+        _outboxMock = new Mock<IOutbox>();
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public class CancelOrderTests
         _dbContext.OrderHeaders.Add(order);
         await _dbContext.SaveChangesAsync();
 
-        var handler = new CancelOrder.Handler(_dbContext, _integrationEventServiceMock.Object);
+        var handler = new CancelOrder.Handler(_dbContext, _outboxMock.Object);
         var command = new CancelOrder.Command { OrderId = orderId, CorrelationId = correlationId };
 
         // Act
@@ -50,14 +50,14 @@ public class CancelOrderTests
         var updatedOrder = await _dbContext.OrderHeaders.FindAsync(orderId);
         updatedOrder!.Status.ShouldBe(Enums.OrderStatus.Cancelled);
 
-        _integrationEventServiceMock.Verify(x => x.AddAndSaveEventAsync(It.Is<OrderCancelledEvent>(e => e.OrderId == orderId && e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.Enqueue(It.Is<OrderCancelledEvent>(e => e.OrderId == orderId && e.CorrelationId == correlationId)), Times.Once);
     }
 
     [Fact]
     public async Task HandleAsync_When_OrderDoesNotExist_Then_ReturnsError()
     {
         // Arrange
-        var handler = new CancelOrder.Handler(_dbContext, _integrationEventServiceMock.Object);
+        var handler = new CancelOrder.Handler(_dbContext, _outboxMock.Object);
         var command = new CancelOrder.Command { OrderId = Guid.NewGuid(), CorrelationId = Guid.NewGuid() };
 
         // Act
@@ -66,5 +66,38 @@ public class CancelOrderTests
         // Assert
         result.IsError.ShouldBeTrue();
         result.ErrorMessage.ShouldContain("not found");
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_OrderCancelled_Then_SavesEventWithTheCancellation()
+    {
+        // Arrange - the real outbox over the context the handler saves.
+        var orderId = Guid.NewGuid();
+        var correlationId = Guid.NewGuid();
+        _dbContext.OrderHeaders.Add(new OrderHeader
+        {
+            Id = orderId,
+            UserId = "user1",
+            Status = Enums.OrderStatus.Processing,
+            FirstName = "F",
+            LastName = "L",
+            Email = "E",
+            CardNumber = "1234",
+            CouponCode = ""
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new CancelOrder.Handler(_dbContext, new DbContextOutbox(_dbContext));
+
+        // Act
+        await handler.HandleAsync(new CancelOrder.Command { OrderId = orderId, CorrelationId = correlationId }, CancellationToken.None);
+
+        // Assert - queried from the store, so both rows were written by the handler's save.
+        (await _dbContext.OrderHeaders.AsNoTracking().SingleAsync()).Status.ShouldBe(Enums.OrderStatus.Cancelled);
+        var row = await _dbContext.Set<OutboxMessage>().AsNoTracking().SingleAsync();
+        var cancelled = row.Deserialize().ShouldBeOfType<OrderCancelledEvent>();
+        cancelled.Id.ShouldBe(row.Id);
+        cancelled.OrderId.ShouldBe(orderId);
+        cancelled.CorrelationId.ShouldBe(correlationId);
     }
 }
