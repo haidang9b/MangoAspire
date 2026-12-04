@@ -1,1 +1,7 @@
 /* Cleared vite boilerplate */
+/* Shown while a lazy-loaded route's chunk downloads */
+.route-loading {
+  padding: 3rem 1rem;
+  text-align: center;
+  color: var(--text-sub);
+}

@@ -1,11 +1,12 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { AuthProvider, AuthCallback, SilentCallback, ProtectedRoute, AdminRoute } from '@/auth';
 import { CartProvider } from '@/context/CartContext';
 import { Navbar } from '@/components/Navbar';
 import { ChatPopup } from '@/components/ChatPopup';
 import { ROUTES } from '@/constants';
 import {
-  AdminProductsPage,
   ProductsPage,
   CartPage,
   ProductDetailsPage,
@@ -18,7 +19,16 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import './index.css';
 import './App.css';
 
+// Admin pages load on demand: shoppers never download them, and they keep the main chunk under
+// Vite's 500 kB warning. They are deliberately absent from the `@/pages` barrel, because a static
+// import through it would pull them (and their CSS) back into the main chunk.
+const AdminProductsPage = lazy(() =>
+  import('@/pages/AdminProductsPage').then(m => ({ default: m.AdminProductsPage }))
+);
+
 function App() {
+  const { t } = useTranslation();
+
   return (
     <ThemeProvider>
       <AuthProvider>
@@ -27,6 +37,7 @@ function App() {
             <div className="app">
               <Navbar />
               <main className="main-content">
+                <Suspense fallback={<div className="route-loading" role="status">{t('common.loading')}</div>}>
                 <Routes>
                   <Route path={ROUTES.CALLBACK} element={<AuthCallback />} />
                   <Route path={ROUTES.SILENT_CALLBACK} element={<SilentCallback />} />
@@ -81,6 +92,7 @@ function App() {
                     }
                   />
                 </Routes>
+                </Suspense>
               </main>
               <ChatPopup />
             </div>
