@@ -4,4 +4,5 @@ export const CACHE_KEYS = {
     ORDERS: 'orders-list',
     ORDER_DETAILS: 'order-detail',
     STOCK_LEVELS: 'stock-levels',
+    SETTINGS: 'settings',
 } as const;

@@ -23,7 +23,8 @@
     "admin": "Admin",
     "login": "Login",
     "logout": "Logout",
-    "inventory": "Inventory"
+    "inventory": "Inventory",
+    "settings": "Settings"
   },
   "products": {
     "title": "Products",
@@ -101,5 +102,24 @@
     "changeThreshold": "Change threshold",
     "empty": "No products yet.",
     "chartLabel": "Stock by product"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Store-wide settings.",
+    "saved": "Saved",
+    "empty": "No settings yet.",
+    "items": {
+      "inventory_reorder_threshold": {
+        "label": "Reorder threshold",
+        "error": "Must be a whole number, 0 or more."
+      }
+    },
+    "errors": {
+      "Integer": "Must be a whole number.",
+      "Decimal": "Must be a number.",
+      "Char": "Must be exactly one character.",
+      "Text": "Must be 500 characters or fewer.",
+      "Boolean": "Must be true or false."
+    }
   }
 }

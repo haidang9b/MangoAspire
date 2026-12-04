@@ -23,7 +23,8 @@
     "admin": "Quản trị",
     "login": "Đăng nhập",
     "logout": "Đăng xuất",
-    "inventory": "Kho hàng"
+    "inventory": "Kho hàng",
+    "settings": "Cài đặt"
   },
   "products": {
     "title": "Sản phẩm",
@@ -100,5 +101,24 @@
     "changeThreshold": "Đổi ngưỡng",
     "empty": "Chưa có sản phẩm nào.",
     "chartLabel": "Tồn kho theo sản phẩm"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "subtitle": "Cài đặt chung cho cửa hàng.",
+    "saved": "Đã lưu",
+    "empty": "Chưa có cài đặt nào.",
+    "items": {
+      "inventory_reorder_threshold": {
+        "label": "Ngưỡng đặt hàng lại",
+        "error": "Phải là số nguyên từ 0 trở lên."
+      }
+    },
+    "errors": {
+      "Integer": "Phải là số nguyên.",
+      "Decimal": "Phải là một số.",
+      "Char": "Phải đúng một ký tự.",
+      "Text": "Tối đa 500 ký tự.",
+      "Boolean": "Phải là đúng hoặc sai."
+    }
   }
 }

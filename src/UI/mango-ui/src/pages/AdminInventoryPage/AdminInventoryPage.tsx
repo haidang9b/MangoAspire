@@ -67,7 +67,7 @@ export function AdminInventoryPage() {
                 <div className="admin-error">
                     <span aria-hidden="true">⚠️</span>
                     <p>{error}</p>
-                    <button className="btn-secondary" onClick={reload}>{t('common.retry', 'Retry')}</button>
+                    <button className="btn-secondary" onClick={reload}>{t('common.retry')}</button>
                 </div>
             )}
 
