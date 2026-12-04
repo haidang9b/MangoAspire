@@ -43,7 +43,10 @@ public static class WebApplicationBuilderExtensions
                 options.SetTokenEndpointUris("/connect/token")
                        .SetAuthorizationEndpointUris("/connect/authorize")
                        .SetUserInfoEndpointUris("/connect/userinfo")
-                       .SetEndSessionEndpointUris("/connect/endsession");
+                       .SetEndSessionEndpointUris("/connect/endsession")
+                       // The SPA revokes its tokens on sign-out. OpenIddict handles this endpoint
+                       // itself (no passthrough) and advertises it in discovery.
+                       .SetRevocationEndpointUris("/connect/revoke");
 
                 options.AllowAuthorizationCodeFlow()
                        .RequireProofKeyForCodeExchange()
