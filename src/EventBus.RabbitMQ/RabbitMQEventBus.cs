@@ -312,11 +312,6 @@ public sealed class RabbitMQEventBus(
         // is still stored in full in the durable dead-letter queue until card data is tokenised.
         try
         {
-            if (message.Contains("throw-fake-exception", StringComparison.InvariantCultureIgnoreCase))
-            {
-                throw new InvalidOperationException($"Fake exception requested for event \"{eventName}\"");
-            }
-
             await ProcessEventAsync(eventName, message);
 
             if (_consumerChannel != null)
