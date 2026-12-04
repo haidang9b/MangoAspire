@@ -33,74 +33,42 @@ public class ReleaseProductStock
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
-        /// <summary>
-        /// How many times the release is read, applied and saved when another transaction changed
-        /// one of the products in between (an optimistic concurrency conflict on
-        /// <see cref="Product.Version"/>). After the last attempt the conflict is rethrown, so the
-        /// command is dead-lettered and not marked processed; there is no failure event for a release.
-        /// </summary>
-        internal const int MaxAttempts = 5;
-
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsList = request.Items.ToList();
-            var productIds = itemsList.Select(i => i.ProductId).ToList();
-            var itemsDict = itemsList.ToDictionary(i => i.ProductId, i => i.Quantity);
+            var itemsDict = request.Items.ToDictionary(i => i.ProductId, i => i.Quantity);
 
-            logger.LogInformation("Releasing stock for {Count} products", productIds.Count);
+            logger.LogInformation("Releasing stock for {Count} products", itemsDict.Count);
 
-            for (var attempt = 1; ; attempt++)
+            var missingProducts = new List<Guid>();
+
+            // A release only adds stock, so it is one atomic UPDATE per product
+            // (available_stock = available_stock + n) rather than a read-modify-write: concurrent
+            // releases and reservations queue on the row lock and none can be lost or conflict.
+            // It runs at once inside TxBehavior's transaction and still changes xmin, so a stale
+            // reservation or admin edit of the same product still detects the change. Products are
+            // updated in id order so two multi-product releases lock rows in the same order.
+            foreach (var (productId, quantity) in itemsDict.OrderBy(i => i.Key))
             {
-                // Batch query - single database call
-                var products = await dbContext.Products
-                    .Where(p => productIds.Contains(p.Id))
-                    .ToListAsync(cancellationToken);
+                var updated = await dbContext.Products
+                    .Where(p => p.Id == productId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.AvailableStock, p => p.AvailableStock + quantity), cancellationToken);
 
-                // Release stock
-                foreach (var product in products)
+                if (updated == 0)
                 {
-                    if (itemsDict.TryGetValue(product.Id, out var quantity))
-                    {
-                        product.AvailableStock += quantity;
-                    }
-                }
-
-                try
-                {
-                    await dbContext.SaveChangesAsync(cancellationToken);
-                }
-                catch (DbUpdateConcurrencyException) when (attempt < MaxAttempts)
-                {
-                    logger.LogInformation("Stock release for {CorrelationId} conflicted on attempt {Attempt}; retrying on fresh stock",
-                        request.CorrelationId, attempt);
-
-                    // Detach so the next query materialises committed values instead of returning
-                    // these tracked, already-incremented instances.
-                    foreach (var product in products)
-                    {
-                        dbContext.Entry(product).State = EntityState.Detached;
-                    }
-
-                    // Every loser of a conflict retries at once and would collide again; jitter
-                    // spreads them out. No row locks are held while waiting.
-                    await Task.Delay(Random.Shared.Next(10, 30) * attempt, cancellationToken);
+                    missingProducts.Add(productId);
                     continue;
                 }
 
-                foreach (var product in products)
-                {
-                    logger.LogInformation("Released {Quantity} of product {ProductId}", itemsDict[product.Id], product.Id);
-                }
-
-                // Log missing products (non-blocking)
-                var missingProducts = productIds.Except(products.Select(p => p.Id)).ToList();
-                if (missingProducts.Any())
-                {
-                    logger.LogWarning("Products not found for release: {ProductIds}", string.Join(", ", missingProducts));
-                }
-
-                return ResultModel<bool>.Create(true);
+                logger.LogInformation("Released {Quantity} of product {ProductId}", quantity, productId);
             }
+
+            // Log missing products (non-blocking)
+            if (missingProducts.Count > 0)
+            {
+                logger.LogWarning("Products not found for release: {ProductIds}", string.Join(", ", missingProducts));
+            }
+
+            return ResultModel<bool>.Create(true);
         }
     }
 }

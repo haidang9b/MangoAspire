@@ -53,6 +53,13 @@ public class ReserveProductStock
 
             for (var attempt = 1; ; attempt++)
             {
+                // Start every attempt from committed values. A tracked product would be returned
+                // as-is by the query below, already decremented, if a previous run left it: our
+                // own conflict retry, or EnableRetryOnFailure re-running TxBehavior's block on this
+                // same context after a transient failure. Only Product entries are detached; nothing
+                // else is pending at this point (IdentifiedBehavior only reads before the handler).
+                DetachTrackedProducts();
+
                 // Batch query - single database call
                 var products = await dbContext.Products
                     .Where(p => productIds.Contains(p.Id))
@@ -93,13 +100,10 @@ public class ReserveProductStock
                 {
                     // Another checkout, a release or an admin edit wrote one of these products after
                     // we read it, so our stock figures are stale and nothing was saved. Detach the
-                    // stale, already-decremented instances: the next attempt must read committed
-                    // values, and IdentifiedBehavior saves this same context after the handler
-                    // returns, which would otherwise replay the stale write outside the transaction.
-                    foreach (var product in products)
-                    {
-                        dbContext.Entry(product).State = EntityState.Detached;
-                    }
+                    // stale, already-decremented instances now as well: on the give-up path below,
+                    // IdentifiedBehavior saves this same context after the handler returns, which
+                    // would otherwise replay the stale write outside the transaction.
+                    DetachTrackedProducts();
 
                     if (attempt == MaxAttempts)
                     {
@@ -125,6 +129,14 @@ public class ReserveProductStock
                 await eventBus.PublishAsync(new StockReservedEvent(request.CorrelationId, Guid.Empty));
 
                 return ResultModel<bool>.Create(true);
+            }
+        }
+
+        private void DetachTrackedProducts()
+        {
+            foreach (var entry in dbContext.ChangeTracker.Entries<Product>().ToList())
+            {
+                entry.State = EntityState.Detached;
             }
         }
 

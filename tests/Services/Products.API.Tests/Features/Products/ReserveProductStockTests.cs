@@ -66,6 +66,50 @@ public class ReserveProductStockTests
         Items = [new ReserveProductStock.Command.StockItem(productId, quantity)]
     };
 
+    /// <summary>
+    /// Fails the first save with a transient-looking error before anything is written, as a dropped
+    /// connection would; the execution strategy then re-runs the handler on the same context.
+    /// </summary>
+    private sealed class TransientSaveFailureInterceptor : SaveChangesInterceptor
+    {
+        private bool _failed;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (_failed)
+            {
+                return ValueTask.FromResult(result);
+            }
+
+            _failed = true;
+            throw new TimeoutException("Simulated transient failure while saving.");
+        }
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce()
+    {
+        // Arrange: EnableRetryOnFailure re-runs TxBehavior's block, and so this handler, on the same
+        // DbContext, which still tracks the product the failed run decremented.
+        var correlationId = Guid.NewGuid();
+        var productId = await SeedProductAsync(availableStock: 10);
+        await using var handlerContext = CreateDbContext(new TransientSaveFailureInterceptor());
+        var handler = new ReserveProductStock.Handler(handlerContext, _eventBusMock.Object, _logger);
+        var command = CreateCommand(correlationId, productId, 4);
+        await Should.ThrowAsync<TimeoutException>(() => handler.HandleAsync(command, CancellationToken.None));
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        (await ReadStockAsync(productId)).ShouldBe(6); // 10 - 4 once, not 10 - 4 - 4
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+    }
+
     [Fact]
     public async Task HandleAsync_When_StockAvailable_Then_DecreasesStockAndPublishesEvent()
     {

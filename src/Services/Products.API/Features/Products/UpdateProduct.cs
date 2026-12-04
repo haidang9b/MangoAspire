@@ -23,6 +23,13 @@ public class UpdateProduct
 
         public int Stock { get; set; }
 
+        /// <summary>
+        /// Optional: the <c>Version</c> the product was read at (from <c>ProductDto</c>). When
+        /// given, the update is refused if the product changed since, so a stale form cannot
+        /// overwrite stock reserved in the meantime. Callers that omit it keep the old behaviour.
+        /// </summary>
+        public uint? Version { get; set; }
+
         public class Validator : AbstractValidator<Command>
         {
             public Validator()
@@ -51,16 +58,24 @@ public class UpdateProduct
                 product.ImageUrl = request.ImageUrl;
                 product.AvailableStock = request.Stock;
 
+                if (request.Version is { } version)
+                {
+                    // Check against the version the admin's form was loaded with, not the one just
+                    // read: the UPDATE then carries WHERE xmin = <form version>.
+                    dbContext.Entry(product).Property(p => p.Version).OriginalValue = version;
+                }
+
                 try
                 {
                     await dbContext.SaveChangesAsync(cancellationToken);
                 }
                 catch (DbUpdateConcurrencyException ex)
                 {
-                    // A checkout reserved or released stock after we read the product. Saving
-                    // would silently overwrite that change, so refuse and let the admin reload.
+                    // A checkout reserved or released stock after the product was read (by the
+                    // form, or by this request). Saving would silently overwrite that change, so
+                    // refuse and let the admin reload.
                     throw new DataVerificationException(
-                        "The product was changed by another request. Reload it and try again.", ex);
+                        "This product changed since you opened it. Reload it and try again.", ex);
                 }
 
                 return ResultModel<bool>.Create(true);

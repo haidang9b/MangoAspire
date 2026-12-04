@@ -14,6 +14,12 @@ public class UpsertCart
     /// </summary>
     public const int MaxLineQuantity = 100;
 
+    /// <summary>
+    /// The unique index on <c>cart_headers.user_id</c> (see <c>ShoppingCartDbContext</c>); PostgreSQL
+    /// reports it as the constraint name of the violation.
+    /// </summary>
+    private const string CartHeaderUserIdIndex = "ix_cart_headers_user_id";
+
     public class Command : ICommand<bool>
     {
         public required AddToCartRequestDto Cart { get; init; }
@@ -86,7 +92,11 @@ public class UpsertCart
                 {
                     await dbContext.SaveChangesAsync(cancellationToken);
                 }
-                catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+                catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.UniqueViolation,
+                    ConstraintName: CartHeaderUserIdIndex
+                })
                 {
                     // A concurrent request for the same user created the cart between our read and
                     // our insert; the unique index on cart_headers.user_id rejected ours. EF rolled

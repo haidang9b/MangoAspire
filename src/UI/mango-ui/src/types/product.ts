@@ -13,6 +13,8 @@ export interface Product {
     categoryName?: string;
     catalogType?: CatalogType;
     stock: number;
+    /** Row version the product was read at; sent back on update so a stale edit is refused. */
+    version?: number;
 }
 
 /** One product's stock, as returned by GET /api/products/stock-levels. */

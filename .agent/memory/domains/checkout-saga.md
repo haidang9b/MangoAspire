@@ -39,14 +39,21 @@ Note the order: the order is created **before** stock is reserved.
 
 - `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin` system column: no
   physical column and no DDL, so the Debezium `products` payload is unchanged.
-- `ReserveProductStock` / `ReleaseProductStock` retry a `DbUpdateConcurrencyException` (re-read,
-  re-check, re-apply) with jittered backoff. Reserve out of attempts → `StockReservationFailedEvent`
-  (normal compensation). Release out of attempts → rethrown → dead-lettered, not marked processed.
-- Admin `UpdateProduct` conflict → `DataVerificationException` (400). It only covers the read→save
-  window inside the request; the stock typed into the admin form is still last-write-wins.
+- `ReserveProductStock` retries a `DbUpdateConcurrencyException` (re-read, re-check, re-apply) up to 5
+  times with jittered backoff, detaching tracked `Product`s at the start of every attempt. Out of
+  attempts → `StockReservationFailedEvent` (normal compensation; under heavy contention this can
+  under-sell, never over-sell).
+- `ReleaseProductStock` is an atomic `ExecuteUpdateAsync` increment per product (id order), not a
+  read-modify-write: it never conflicts. EF InMemory cannot run `ExecuteUpdate`, so it has no unit
+  test; it was proven against Postgres.
+- Admin edits: `ProductDto.Version` → `UpdateProduct.Command.Version` (optional) is set as the
+  token's original value, so a stale admin form → `DataVerificationException` (400). Without it
+  (Mango.Web), only the read→save window is checked. `DeleteProduct` conflict → 400 too.
 - Gotcha: `IdentifiedBehavior` sits outside `TxBehavior` and calls `SaveChangesAsync` on the same
   scoped `DbContext` after the handler returns. Entities a handler leaves tracked and modified (for
   example on a failure result) are saved then, outside the transaction.
+- Gotcha: `EnableRetryOnFailure` re-runs `TxBehavior`'s block, and so the handler, on the same
+  `DbContext`; a tracking query returns the instance the failed run already modified.
 - Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
   stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
 

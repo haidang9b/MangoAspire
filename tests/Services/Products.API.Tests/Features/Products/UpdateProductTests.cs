@@ -114,4 +114,74 @@ public class UpdateProductTests
         updatedProduct.Price.ShouldBe(15);
         updatedProduct.AvailableStock.ShouldBe(20);
     }
+
+    private async Task<(Guid ProductId, uint Version)> SeedProductAsync(int availableStock)
+    {
+        var productId = Guid.NewGuid();
+        _dbContext.Products.Add(new Product
+        {
+            Id = productId,
+            Name = "Old Name",
+            Description = "Old Desc",
+            Price = 10,
+            CategoryName = "Category",
+            ImageUrl = "OldImg",
+            AvailableStock = availableStock
+        });
+        await _dbContext.SaveChangesAsync();
+
+        await using var reader = CreateDbContext();
+        var version = await reader.Products.Where(p => p.Id == productId).Select(p => p.Version).SingleAsync();
+        return (productId, version);
+    }
+
+    private static UpdateProduct.Command CreateCommand(Guid productId, int stock, uint? version) => new()
+    {
+        Id = productId,
+        Name = "New Name",
+        Price = 15,
+        Description = "New Desc",
+        ImageUrl = "NewImg",
+        Stock = stock,
+        Version = version
+    };
+
+    [Fact]
+    public async Task HandleAsync_When_FormVersionIsStale_Then_ThrowsDataVerificationExceptionAndKeepsStock()
+    {
+        // Arrange: the admin opened the form at an older version; a checkout has since reserved
+        // stock, which moved the row version on.
+        var (productId, currentVersion) = await SeedProductAsync(availableStock: 7);
+        await using var handlerContext = CreateDbContext();
+        var handler = new UpdateProduct.Command.Handler(handlerContext);
+
+        // Act / Assert
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(CreateCommand(productId, stock: 10, version: currentVersion + 7), CancellationToken.None));
+
+        exception.Message.ShouldContain("changed since you opened it");
+        await using var reader = CreateDbContext();
+        var stored = await reader.Products.SingleAsync(p => p.Id == productId);
+        stored.AvailableStock.ShouldBe(7);
+        stored.Name.ShouldBe("Old Name");
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_FormVersionIsCurrent_Then_UpdatesProduct()
+    {
+        // Arrange
+        var (productId, currentVersion) = await SeedProductAsync(availableStock: 7);
+        await using var handlerContext = CreateDbContext();
+        var handler = new UpdateProduct.Command.Handler(handlerContext);
+
+        // Act
+        var result = await handler.HandleAsync(CreateCommand(productId, stock: 12, version: currentVersion), CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        await using var reader = CreateDbContext();
+        var stored = await reader.Products.SingleAsync(p => p.Id == productId);
+        stored.AvailableStock.ShouldBe(12);
+        stored.Name.ShouldBe("New Name");
+    }
 }
