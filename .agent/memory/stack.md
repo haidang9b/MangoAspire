@@ -31,6 +31,12 @@
 - **EF Core** with **Npgsql** (PostgreSQL). Aspire integrations: `AddNpgsqlDataSource`,
   `EnrichNpgsqlDbContext<T>`.
 - **FluentValidation** for command/query validation.
+- **Refit 14 ships generated clients only.** A project that declares Refit interfaces needs a
+  **direct** `Refit` reference (the source generator is an analyzer; analyzers don't flow through
+  `Mango.Infrastructure`) **and** `AddRefitGeneratedClient<T>()`. Miss either and it compiles, then
+  throws "needs the reflection request builder" on resolution. ShoppingCart.API (every checkout
+  500'd) and Mango.Web (home page 500'd) shipped like that until CHECKOUT-HEALTH-001; guards:
+  `RefitClientRegistrationTests` in the ChatAgent and ShoppingCart test projects, plus the e2e suite.
 - Messaging: **RabbitMQ** via `EventBus.RabbitMQ` (abstraction `IEventBus`; an Azure Service Bus
   alternative lives in `EventBus.ServiceBus`). **Debezium** for CDC — now on a replayable RabbitMQ
   stream log (`docs/CDC.md`).
@@ -43,7 +49,9 @@
 
 - **React 19 + Vite + TypeScript**, strict mode, no `any`.
 - **pnpm** (`pnpm-lock.yaml`) — **not** npm.
-- ESLint via `eslint.config.js`. **No test runner is configured.**
+- ESLint via `eslint.config.js`. **No unit test runner is configured.**
+- End-to-end: Playwright in `tests/e2e` (its own pnpm package), run against the running AppHost
+  with the installed Edge. It changes the seed customer's data; see `tests/e2e/README.md`.
 - Path alias `@/` (Vite + tsconfig).
 
 ## Dependency management

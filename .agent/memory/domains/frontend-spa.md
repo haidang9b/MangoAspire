@@ -9,14 +9,22 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - TypeScript **strict**, no `any`. ESLint config: `eslint.config.js`.
 - Path alias `@/` is configured in `vite.config.ts` and `tsconfig`. Prefer alias imports and
   `import type` for type-only imports.
-- **No test runner is configured.** Verify with `pnpm lint` + `pnpm build` only — do not invent test
-  commands.
+- **No unit test runner is configured.** Verify with `pnpm lint` + `pnpm build` — do not invent test
+  commands. End-to-end checks live in `tests/e2e` (Playwright, needs the running stack).
 - API client code lives in `src/UI/mango-ui/src/api/` and is consumed through hooks and components.
 - Reuse the existing contexts before adding a global: `AuthContext`, plus the cart, theme and
   notification patterns.
 - Localization is i18next / react-i18next, EN + VI (`docs/frontend/i18n.md`). State management is
   Context API + custom hooks — Redux was deliberately not adopted
   (`docs/frontend/state-management.md`).
+- Admin pages are `React.lazy` routes in `App.tsx` (CHECKOUT-HEALTH-001) and are left out of the
+  `pages/index.ts` barrel, which would pull them back into the main chunk. Their CSS loads only
+  on first visit, so a class another page relies on must not live in an admin stylesheet
+  (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~295 kB +
+  shared `components` chunk ~196 kB after the split.
+- `components/RouteErrorBoundary` wraps the routes' `Suspense` in `App.tsx`: a lazy chunk that fails
+  to download (deploy, network) would otherwise unmount the whole app. It resets on navigation;
+  `React.lazy` caches the failed import, so its button reloads the page.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
 
@@ -28,7 +36,8 @@ what keep a security refresh from also shipping unrelated upgrades:
 - `eslint-plugin-react-hooks ~7.0.1` — 7.1.x adds `purity` / `refs` / `set-state-in-effect`
   rules that fail lint on 6 existing sites (SEC-DEPS-001).
 - `react`, `react-dom`, `@types/react`, `@types/react-dom ~19.2.x` — React 19.3 grows the JS
-  bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk is ~494 kB on 19.2) (SEC-DEPS-002).
+  bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk was ~494 kB on 19.2) (SEC-DEPS-002).
+  The admin-page split above may leave room now; re-measure before lifting the hold.
 
 `pnpm add pkg@~x.y.z` saves the range with `^` (default save-prefix) — set `~` by hand, then
 `pnpm install`.

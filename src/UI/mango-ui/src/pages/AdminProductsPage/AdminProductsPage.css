@@ -166,14 +166,6 @@
     color: var(--text-overlay);
 }
 
-.text-right {
-    text-align: right !important;
-}
-
-.text-center {
-    text-align: center !important;
-}
-
 /* ── Action Buttons ─────────────────────────────────── */
 .admin-table__actions {
     display: flex;

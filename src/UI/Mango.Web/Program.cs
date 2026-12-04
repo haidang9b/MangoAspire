@@ -60,19 +60,21 @@ void ConfigurationServices(IServiceCollection services, IConfiguration configura
     var oidcOptions = configuration.GetSection(OpenIdConnectOptions.SectionName).Get<OpenIdConnectOptions>()
         ?? new OpenIdConnectOptions();
 
-    services.AddRefitClient<IProductsApi>()
+    // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection request
+    // builder an opt-in package, so the plain overload throws at resolution time.
+    services.AddRefitGeneratedClient<IProductsApi>()
         .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.ProductsApi))
         .AddAuthToken();
 
-    services.AddRefitClient<ICartApi>()
+    services.AddRefitGeneratedClient<ICartApi>()
         .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.ShoppingCartApi))
         .AddAuthToken();
 
-    services.AddRefitClient<ICouponsApi>()
+    services.AddRefitGeneratedClient<ICouponsApi>()
         .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.CouponsApi))
         .AddAuthToken();
 
-    services.AddRefitClient<IOrdersApi>()
+    services.AddRefitGeneratedClient<IOrdersApi>()
         .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.OrdersApi))
         .AddAuthToken();
     services.AddHttpClient<ChatService>()
