@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Exceptions;
+using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
 
@@ -50,7 +51,17 @@ public class UpdateProduct
                 product.ImageUrl = request.ImageUrl;
                 product.AvailableStock = request.Stock;
 
-                await dbContext.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    // A checkout reserved or released stock after we read the product. Saving
+                    // would silently overwrite that change, so refuse and let the admin reload.
+                    throw new DataVerificationException(
+                        "The product was changed by another request. Reload it and try again.", ex);
+                }
 
                 return ResultModel<bool>.Create(true);
             }
