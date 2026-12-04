@@ -1,4 +1,5 @@
 ﻿using Mango.Events.Orders;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
@@ -32,7 +33,7 @@ public class ReserveProductStock
 
     internal class Handler(
         ProductDbContext dbContext,
-        IEventBus eventBus,
+        IOutbox outbox,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
@@ -54,11 +55,12 @@ public class ReserveProductStock
             {
                 var missing = string.Join(", ", missingProducts);
                 logger.LogWarning("Products not found: {ProductIds}", missing);
-                await eventBus.PublishAsync(new StockReservationFailedEvent(
+                outbox.Enqueue(new StockReservationFailedEvent(
                     request.CorrelationId,
                     Guid.Empty,
                     $"Products not found: {missing}"
                 ));
+                await dbContext.SaveChangesAsync(cancellationToken);
                 return ResultModel<bool>.Create(false, true, $"Products not found: {missing}");
             }
 
@@ -71,11 +73,12 @@ public class ReserveProductStock
                 {
                     logger.LogWarning("Insufficient stock for product {ProductId}: required {Required}, available {Available}",
                         product.Id, requiredQty, product.AvailableStock);
-                    await eventBus.PublishAsync(new StockReservationFailedEvent(
+                    outbox.Enqueue(new StockReservationFailedEvent(
                         request.CorrelationId,
                         Guid.Empty,
                         $"Insufficient stock for {product.Name}"
                     ));
+                    await dbContext.SaveChangesAsync(cancellationToken);
                     return ResultModel<bool>.Create(false, true, $"Insufficient stock for {product.Name}");
                 }
             }
@@ -87,8 +90,9 @@ public class ReserveProductStock
                 logger.LogInformation("Reserved {Quantity} of product {ProductId}", itemsDict[product.Id], product.Id);
             }
 
+            // The event commits with the stock change; the outbox relay publishes it afterwards.
+            outbox.Enqueue(new StockReservedEvent(request.CorrelationId, Guid.Empty));
             await dbContext.SaveChangesAsync(cancellationToken);
-            await eventBus.PublishAsync(new StockReservedEvent(request.CorrelationId, Guid.Empty));
 
             return ResultModel<bool>.Create(true);
         }

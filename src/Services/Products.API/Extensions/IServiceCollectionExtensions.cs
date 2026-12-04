@@ -1,6 +1,7 @@
 ﻿using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
+using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.EntityFrameworkCore;
@@ -23,10 +24,14 @@ public static class IServiceCollectionExtensions
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(
-                    sp.GetRequiredService<PerformanceInterceptor>());
+                    sp.GetRequiredService<PerformanceInterceptor>(),
+                    sp.GetRequiredService<OutboxInterceptor>());
             });
 
         services.AddScoped<PerformanceInterceptor>();
+
+        // Stock events are written to the outbox in the stock transaction and published after commit.
+        services.AddOutbox<ProductDbContext>();
 
         services.AddMediator(typeof(Program).Assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
