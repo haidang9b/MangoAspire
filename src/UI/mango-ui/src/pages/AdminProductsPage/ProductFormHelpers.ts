@@ -20,10 +20,10 @@ export const EMPTY_FORM: FormState = {
     stock: '0',
 };
 
+// Legacy rows may still hold markup. A DOMParser document is inert: unlike a detached element,
+// it runs no scripts and loads no images, so an `onerror` handler never fires.
 function stripHtml(html: string) {
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    return div.textContent || '';
+    return new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
 }
 
 export function productToForm(p: Product): FormState {
