@@ -17,7 +17,7 @@ namespace Orders.API.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.2")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -199,6 +199,9 @@ namespace Orders.API.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_order_headers");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_order_headers_user_id");
 
                     b.ToTable("order_headers", (string)null);
                 });
