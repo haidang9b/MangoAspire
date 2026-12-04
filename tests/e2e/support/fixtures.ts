@@ -13,13 +13,13 @@ export const test = base.extend<Fixtures>({
     context: async ({ context, storageState }, use) => {
         const role = roles.find(r => storageState === storageStatePath(r));
         if (role) {
-            await context.addInitScript(({ origin, entries }) => {
-                if (window.location.origin !== origin) return;
-                for (const [key, value] of Object.entries(entries)) {
-                    // Keep what the SPA stored since (a renewed user), and only fill in what is missing.
-                    if (window.sessionStorage.getItem(key) === null) window.sessionStorage.setItem(key, value);
-                }
-            }, { origin: new URL(env.spaUrl).origin, entries: savedSessionStorage(role) });
+            // Seed each tab once, on its first SPA page load: later loads keep whatever the SPA did
+            // since (a renewed user, or a real sign-out).
+            await context.addInitScript(({ origin, entries, marker }) => {
+                if (window.location.origin !== origin || window.sessionStorage.getItem(marker) !== null) return;
+                window.sessionStorage.setItem(marker, '1');
+                for (const [key, value] of Object.entries(entries)) window.sessionStorage.setItem(key, value);
+            }, { origin: new URL(env.spaUrl).origin, entries: savedSessionStorage(role), marker: 'e2e.session-seeded' });
         }
         await use(context);
     },

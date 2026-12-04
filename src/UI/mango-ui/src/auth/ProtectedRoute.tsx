@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/hooks';
 
 interface Props {
@@ -6,7 +7,7 @@ interface Props {
 }
 
 export function ProtectedRoute({ children }: Props) {
-    const { user, isLoading, login } = useAuth();
+    const { user, isLoading, isSigningOut, login } = useAuth();
 
     if (isLoading) {
         return (
@@ -17,6 +18,10 @@ export function ProtectedRoute({ children }: Props) {
     }
 
     if (!user || user.expired) {
+        // A sign-in started now could cancel the end-session redirect and sign straight back in.
+        if (isSigningOut) {
+            return <Navigate to="/" replace />;
+        }
         // No session, or its access token has expired: trigger login redirect immediately
         login();
         return null;

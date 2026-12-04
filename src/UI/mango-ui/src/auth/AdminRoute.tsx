@@ -8,7 +8,7 @@ interface Props {
 }
 
 export function AdminRoute({ children }: Props) {
-    const { user, userInfo, isLoading, login } = useAuth();
+    const { user, userInfo, isLoading, isSigningOut, login } = useAuth();
     // An expired access token counts as signed out. Check it before waiting for userInfo, which an
     // expired token can't load.
     const signedOut = !user || user.expired;
@@ -22,6 +22,10 @@ export function AdminRoute({ children }: Props) {
     }
 
     if (signedOut) {
+        // A sign-in started now could cancel the end-session redirect and sign straight back in.
+        if (isSigningOut) {
+            return <Navigate to="/" replace />;
+        }
         login();
         return null;
     }

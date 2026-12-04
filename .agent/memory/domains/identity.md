@@ -38,6 +38,9 @@ own configuration shape: `OpenIddict__Clients__*` versus `IdentityServer__Client
 ## Token revocation and refresh-token rotation (SEC-SPA-001)
 
 The SPA revokes its tokens on sign-out, so both providers must advertise `revocation_endpoint`.
+Revoking the access token does not reach the APIs: they validate JWTs locally, so a revoked access
+token keeps working there until it expires. Only the refresh token is really revoked, plus
+OpenIddict's own userinfo endpoint (Duende cannot revoke JWT access tokens at all).
 
 - **OpenIddict:** `SetRevocationEndpointUris("/connect/revoke")`, no passthrough. `mango-spa` needs
   `Permissions.Endpoints.Revocation`. `DbInitializer` only creates missing clients, so a permission
