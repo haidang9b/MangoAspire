@@ -157,6 +157,29 @@ The saga implements compensating transactions for failures:
 Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
 so where they stopped is unknown.
 
+## Payment Data
+
+Card details never travel past `ShoppingCart.API`. `POST /api/carts/checkout` still accepts
+`CardNumber`, `CVV` and `ExpiryMonthYear` (`CheckoutRequestDto`); a missing `CardNumber` or `CVV`
+returns `400 Bad Request`. `CheckoutHandler` then replaces the card with two fields:
+
+| Field | Value |
+|-------|-------|
+| `PaymentToken` | A random, opaque `tok_…` value. It is never derived from the card number. |
+| `CardLast4` | The card's last four digits, ignoring spaces and dashes; `null` if it has fewer than four. |
+
+`CartCheckedOutEvent` and `CreatePaymentCommand` carry only these two fields, so the saga's
+`ContextData` and the Orders table (`order_headers.card_last4`) hold no card number, CVV or expiry.
+Payments.API is simulated: it requires a non-empty `PaymentToken` and succeeds or fails according
+to `PaymentOptions.PaymentSucceeded`.
+
+In production the browser would send the card to the payment provider's tokenisation endpoint,
+and only the token would reach `ShoppingCart.API`.
+
+The migrations `ReplaceCardDataWithLast4` (Orders.API) and `ScrubCardDataFromContext`
+(Mango.Orchestrators) purge card data stored before this change. Messages already in a
+dead-letter queue are not purged automatically.
+
 ## Checkout Health Dashboard
 
 `GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)

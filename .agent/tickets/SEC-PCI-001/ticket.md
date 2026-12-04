@@ -1,0 +1,266 @@
+---
+id: SEC-PCI-001
+kind: security
+status: awaiting_approval
+priority: high
+createdUtc: 2026-12-04T17:22:37Z
+updatedUtc: 2026-12-04T17:38:04Z
+completedUtc: null
+tags: [pci, checkout, saga, orders, payments, logging, migrations]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# SEC-PCI-001 — Stop storing card number and CVV
+
+## Plan
+*Approved by the user before Step 2 starts.*
+
+### Threat / goal
+The checkout event `CartCheckedOutEvent` carries the full card number, CVV and expiry, and every
+service after the cart stores or forwards them in clear text with no expiry
+(backlog `docs/audits/2026-12-05-security-tech-debt-backlog.md`, item 2, P0 / High):
+
+- **Orders:** `CreateOrder.cs` copies `CardNumber`, `CVV` and `ExpiryMonthYear` onto `OrderHeader`
+  (`order_headers.card_number`, `cvv`, `expiry_month_year`).
+- **Saga:** `CheckoutSagaOrchestrator.StartAsync` stores the whole event as
+  `checkout_saga_states.context_data`, card included, and later copies the card into
+  `CreatePaymentCommand`.
+- **Payments:** `CreatePaymentCommand` / `ProcessPayment.Command` carry the card, although the
+  payment is simulated and only checks the fields are non-empty.
+- **Debug logs:** `TxBehavior` (shared, used by ShoppingCart's checkout command) and Orders'
+  `TransactionBehavior` log `JsonSerializer.Serialize(request)`, which for the checkout command is
+  the raw card number and CVV.
+- **Dead-letter queues:** any failed message of the old shape is kept in full.
+
+PCI DSS forbids keeping the CVV after authorisation (3.3.1.2) and requires the PAN to be unreadable
+at rest (3.5.1). SEC-LOG-001 removed card data from spans and warning logs and scoped storage out.
+
+### Scope
+In:
+- ShoppingCart's checkout slice becomes the only place the card exists: it creates an opaque
+  simulated payment token and the card's last four digits, and publishes only those.
+- `CartCheckedOutEvent`, `CreatePaymentCommand` and `ProcessPayment.Command`: card number, CVV and
+  expiry replaced by `PaymentToken` + `CardLast4`.
+- Orders: `OrderHeader` keeps only `CardLast4`; a migration backfills it, overwrites and drops the
+  card columns.
+- Saga: a data migration strips the card keys from existing `context_data` rows.
+- Both transaction behaviours log the request type name only.
+- `RabbitMQEventBus` dead-letter comment; the e2e helper that publishes the event by hand.
+- Tests, docs and memory for the above.
+
+Out:
+- The HTTP checkout contract (`Mango.RestApis/Requests/CheckoutRequestDto.cs`), the SPA and
+  Mango.Web: unchanged; the card still reaches ShoppingCart.API once, as it would reach a real
+  provider's tokenisation endpoint.
+- A real tokeniser / payment provider (the backlog's design step 1); Payments stays simulated.
+- Purging dead-letter queues and vacuuming tables: manual operator follow-ups (below), not done
+  by code.
+- `LoggingBehavior` / `ValidationBehavior` `{@Command}`: SEC-LOG-001 showed a class command renders
+  as its type name with Microsoft.Extensions.Logging, so they do not leak today.
+- Dead DTOs `ShoppingCart.API/Dtos/CheckoutHeaderDto.cs` and
+  `Mango.RestApis/Requests/CheckOutCartRequestDto.cs` (no references; carry no data) — left for
+  CHORE-CLEANUP-001.
+
+### Steps
+1. **Events** — `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
+   (`CreatePaymentCommand`).
+2. **ShoppingCart** — `Features/Carts/Checkout/CheckoutHandler.cs` (token + last 4),
+   `CheckoutRequestValidator.cs`, `Features/Carts/GetCarts/GetCardResponse.cs` (unused card fields).
+3. **Saga** — `Sagas/CheckoutSagaOrchestrator.cs` (forward token), data migration under
+   `Data/Migrations`.
+4. **Orders** — `Entities/OrderHeader.cs`, `Features/Orders/CreateOrder.cs`, schema + data
+   migration under `Data/Migrations`, `Behaviours/TransactionBehavior.cs`.
+5. **Payments** — `IntegrationHandlers/CreatePaymentCommandHandler.cs`, `Features/ProcessPayment.cs`.
+6. **Shared** — `Mango.Infrastructure/Behaviors/TxBehavior.cs`, `EventBus.RabbitMQ/RabbitMQEventBus.cs`
+   (comment only).
+7. **e2e helper** — `tests/e2e/support/api.ts` `publishCartCheckedOut` sends the new shape.
+8. **Tests** — update every construction of the changed types; add contract, checkout,
+   CreateOrder and log tests.
+9. **Docs / memory** — `docs/CHECKOUT_SAGA.md`, `.agent/memory/domains/checkout-saga.md`.
+
+### Verification
+`dotnet build MangoAspire.sln` (0 errors, per-project warnings not above the 108 baseline);
+`dotnet test MangoAspire.sln`; `dotnet format --verify-no-changes MangoAspire.sln --include <files>`;
+`dotnet ef migrations has-pending-model-changes` for Orders and the saga; a grep for
+`CardNumber|CVV|ExpiryMonthYear` over Orders, the Orchestrator, Payments and `Mango.Events`
+(migration history excepted).
+
+### Risks and open questions
+- **Old-shape messages:** a `CartCheckedOutEvent` without `PaymentToken` fails deserialisation
+  (`required`), and a `CreatePaymentCommand` without one fails validation; both are dead-lettered.
+  In-flight sagas whose stored context predates this change fail the same way when their next
+  event arrives. Dev-only data; accepted.
+- **Physical purge:** the Orders migration overwrites the card columns before dropping them, so
+  live rows hold no card data, but PostgreSQL keeps old row versions until (auto)vacuum, and WAL
+  and backups keep history. Operator follow-up below.
+- **Migration is one-way:** `Down` restores the columns empty; purged values cannot come back.
+
+## Steps
+- [x] **Step 1 — Scope and plan**
+  - [x] Define the vulnerability/hardening goal and scope
+  - [x] Write the plan above
+  - [x] Plan approved by the user — the user asked for the ticket to be implemented directly
+        with the design fixed in the request, without an approval pause (2026-12-05)
+- [x] **Step 2 — Execute**
+  - [x] Carry out the planned changes — all nine plan steps; files under `## Links`. Migrations:
+        Orders `20261204172447_ReplaceCardDataWithLast4`, saga
+        `20261204172536_ScrubCardDataFromContext` (scaffolded with `dotnet ef migrations add`,
+        `Up` hand-written)
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 8 projects, 338 passed,
+        0 failed (EventBus.RabbitMQ 3, Payments 11, Orchestrators 13, Coupons 43, Orders 11,
+        Products 13, ShoppingCart 27, ChatAgent 217). Both log tests were red against the pre-fix
+        behaviours (`TxBehavior` logged `"CardNumber":"4111111111111111","CVV":"737"`) and green
+        after. `dotnet format --verify-no-changes MangoAspire.sln --include <33 changed .cs files>`:
+        exit 0. `pnpm --dir tests/e2e typecheck`: exit 0. `dotnet ef migrations
+        has-pending-model-changes` (Orders, saga): "No changes have been made to the model since
+        the last migration." `sync-agent-harness.ps1 -Check`: "harness check: OK"
+  - [x] Security check clean (scan/audit shows no new findings) — `grep -rniE
+        "CardNumber|\bCVV\b|ExpiryMonthYear"` over `Orders.API`, `Mango.Orchestrators`,
+        `Payments.API` and `Mango.Events`, excluding `Data/Migrations/`: no matches. Remaining
+        backend hits are only the HTTP request DTOs, ShoppingCart's checkout handler/validator and
+        two dead DTOs (see Scope). Reflection contract tests cover the three types
+  - [x] Zero compiler warnings (fix-warnings), if code changed — `dotnet build MangoAspire.sln
+        --no-incremental`: "108 Warning(s) 0 Error(s)", per project Identity.API 82, Mango.Web 16,
+        Products.API.Tests 5, Products.API 2, ShoppingCart.API 1, ShoppingCart.API.Tests 1,
+        Orders.API.Tests 1 — identical to the master baseline; none in a touched file
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs`, if applicable — `docs/CHECKOUT_SAGA.md` "Payment Data" section;
+        `docs/EVENT_BUS.md` describes no card fields, unchanged
+  - [x] Conventional commit created — `641f08f`, `f889ab6`, plus the docs/ticket commit
+        (see `## Links`); not pushed, no PR
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
+        `.agent/memory/domains/checkout-saga.md` "Payment data (SEC-PCI-001)"
+
+## Links
+- Branch: `fix/SEC-PCI-001-stop-storing-card-data` (from `origin/master` at `194aba7`)
+- Commits: `641f08f` fix(checkout): replace card data with a payment token (SEC-PCI-001);
+  `f889ab6` fix(logging): log command type names, not request bodies (SEC-PCI-001);
+  docs(checkout-saga): document the payment token and purge steps (SEC-PCI-001)
+- PRs: none yet — awaiting review; not pushed
+- Files:
+  - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
+  - ShoppingCart: `Features/Carts/Checkout/CheckoutHandler.cs`, `CheckoutRequestValidator.cs`,
+    `Features/Carts/GetCarts/GetCardResponse.cs`
+  - Saga: `Sagas/CheckoutSagaOrchestrator.cs`,
+    `Data/Migrations/20261204172536_ScrubCardDataFromContext{,.Designer}.cs`,
+    `SagaDbContextModelSnapshot.cs`
+  - Orders: `Entities/OrderHeader.cs`, `Features/Orders/CreateOrder.cs`,
+    `Data/EntityTypeConfigurations/OrderHeaderEntityConfiguration.cs`,
+    `Data/Migrations/20261204172447_ReplaceCardDataWithLast4{,.Designer}.cs`,
+    `OrdersDbContextModelSnapshot.cs`, `Behaviours/TransactionBehavior.cs`
+  - Payments: `Features/ProcessPayment.cs`, `IntegrationHandlers/CreatePaymentCommandHandler.cs`
+  - Shared: `Mango.Infrastructure/Behaviors/TxBehavior.cs`, `EventBus.RabbitMQ/RabbitMQEventBus.cs`
+  - Tests: ShoppingCart `Checkout/CheckoutHandlerTests.cs` (+4), new `CheckoutRequestValidatorTests.cs`,
+    `CheckoutTxBehaviorLoggingTests.cs`; Orders `CreateOrderTests.cs`, four fixtures, new
+    `Behaviours/TransactionBehaviorTests.cs`; Payments `ProcessPaymentTests.cs`, new
+    `IntegrationHandlers/CreatePaymentCommandHandlerTests.cs`; Orchestrators
+    `CheckoutSagaOrchestratorTests.cs`; e2e helper `tests/e2e/support/api.ts`
+- Docs: `docs/CHECKOUT_SAGA.md`
+- Memory: `.agent/memory/domains/checkout-saga.md`
+
+## Decisions
+- **Card data stops at ShoppingCart's checkout handler.** The HTTP checkout contract is unchanged,
+  so neither the SPA (`CheckoutPage.tsx`) nor Mango.Web changes.
+- **Simulated token:** `tok_{Guid.NewGuid():N}`, random and never derived from the card number (a
+  hash of a PAN is brute-forceable). It lives inside the checkout slice: no new service or
+  abstraction. In a real system the browser sends the card to the provider and only the token
+  reaches our API.
+- **Event shape:** `CartCheckedOutEvent`, `CreatePaymentCommand` and `ProcessPayment.Command` drop
+  `CardNumber`, `CVV`, `ExpiryMonthYear` and gain `PaymentToken` (required) and `CardLast4`
+  (nullable). Payments validates `PaymentToken` NotEmpty instead of the card rules.
+- **Orders:** `OrderHeader` keeps `CardLast4` (nullable, max length 4) only.
+- **Saga:** `ContextData` stays the serialised event; once the event has no card fields neither
+  does new state. Existing rows are scrubbed by a data migration.
+- **Logs:** both transaction behaviours log the request type name only.
+- **Dead-letter queues:** comment updated; purging is a manual operator step (below).
+
+Choices made during implementation (picked without asking, per the lead's instruction):
+- **Card checks move to checkout.** `CheckoutRequestValidator` now requires `CardNumber` and `CVV`
+  (400 if missing). Reason: Payments' card rules had to go, and without a replacement an empty
+  card would now pay successfully; before, it never reached a payment. Rejected: no card check
+  anywhere (silent behaviour change); keeping it in Payments (it no longer sees the card).
+- **`CardLast4` = last four digits, separators ignored, `null` below four digits**, in the handler
+  and in the Orders backfill alike. Rejected: last four characters (a trailing space or dash
+  yields non-digits, and a short input would be copied whole).
+- **`GetCardResponse` card fields removed.** The handler never set them (always `null`), the SPA
+  only declares them as optional type fields and never reads them, and Mango.Web binds the card
+  from its own form; a missing JSON field deserialises to `null`, as before. Rejected: keeping
+  dead card fields on an API contract.
+- **Orders migration overwrites, then drops.** PostgreSQL's `DROP COLUMN` only hides a column; the
+  `UPDATE` first nulls/blanks the card columns so no live row keeps the data. Rejected:
+  `VACUUM FULL` inside the migration (cannot run in a transaction; `suppressTransaction` would
+  split the migration and risk a half-applied state), so it is an operator follow-up.
+- **Saga migration only removes keys.** It does not invent a `PaymentToken` for old rows. Rejected:
+  injecting a random token so in-flight sagas could finish (fabricates payment data; dev-only;
+  accepted as a risk instead).
+- **Orders `TransactionBehavior`** also lost `({@Command})` on its "Begin transaction" line, so it
+  logs the type name only. `LoggingBehavior` / `ValidationBehavior` are unchanged (SEC-LOG-001
+  analysis; out of scope).
+- **`HasMaxLength(4)`** via a new `OrderHeaderEntityConfiguration`, the repo's fluent-config pattern
+  (`Data/EntityTypeConfigurations`), not a data annotation.
+- **Test placement:** contract tests sit with the service that owns or consumes each type
+  (ShoppingCart: `CartCheckedOutEvent`; Payments: `CreatePaymentCommand`, `ProcessPayment.Command`;
+  Orders: `OrderHeader`). The shared `TxBehavior` is tested in ShoppingCart.API.Tests with the
+  checkout command, the one that still carries the card. Rejected: new `Mango.Events.Tests` /
+  `Mango.Infrastructure.Tests` projects.
+- **e2e helper** `publishCartCheckedOut` sends the new shape; the old one would now be
+  dead-lettered by the orchestrator (missing `PaymentToken`).
+
+## Gotchas
+- The shared scratchpad is used by parallel agents: the first baseline build log was overwritten
+  by another worktree's build (its paths named `agent-a4a3a1878ba365821`). The baseline counts
+  recorded on 2026-12-05 match the brief's master baseline, and the final non-incremental build
+  of this branch matches them per project; logs now live in a private subfolder.
+- `dotnet ef migrations add` on the saga produced an empty migration and corrected the snapshot's
+  stale entity name (`Mango.SagaOrchestrators.Entities.CheckoutSagaState` →
+  `Mango.Orchestrators.…`). The new migration uses namespace `Mango.Orchestrators.Data.Migrations`;
+  `Init` keeps the old `Mango.SagaOrchestrators…` one. EF finds migrations by attribute, so both run.
+- `dotnet-ef` 10.0.5 (global) works against EF Core 10.0.15 with a version warning only.
+- The migration SQL was checked with `dotnet ef migrations script` but not run against PostgreSQL
+  (no local server; Docker left alone for the parallel agents). The first AppHost start applies it.
+
+## Open Questions
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Manual follow-ups (operator)
+- Purge the dead-letter queues that may hold old-shape messages with card data:
+  `orders-domain.queue.dlx` (orchestrator), `orders.queue.dlx` (Orders), `payments.queue.dlx`
+  (Payments). Not done by this change.
+- After the migrations run, optionally `VACUUM FULL order_headers;` (ordersdb) and
+  `VACUUM FULL checkout_saga_states;` (sagaorchestratorsdb) to rewrite the tables now rather than
+  wait for autovacuum to reclaim old row versions. WAL archives and backups taken before the
+  change still contain card data.
+- e2e (lead, one branch at a time): `pnpm --dir tests/e2e test checkout-health.spec.ts
+  coupons.spec.ts`. Check that a cart checkout reaches "payment succeeded", the over-stock case
+  stops at stock reservation (it uses the updated `publishCartCheckedOut`), and that
+  `orders-domain.queue.dlx` / `payments.queue.dlx` gain no new messages. Also confirm both
+  services start, i.e. the two migrations apply.
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+### 2026-12-05
+- Branched from `origin/master` (`194aba7`) in an isolated worktree. The user asked for the ticket
+  to be implemented directly with the design given in the request, so the plan was written and
+  work proceeded without an approval pause.
+- Baseline `dotnet build MangoAspire.sln`: 0 errors, 108 unique warnings (Identity.API 82,
+  Mango.Web 16, Products.API.Tests 5, Products.API 2, ShoppingCart.API 1, ShoppingCart.API.Tests 1,
+  Orders.API.Tests 1).
+- Correction: that baseline log turned out to be another agent's (shared scratchpad, see
+  Gotchas). Its counts equal the brief's master baseline, which is what the final build is
+  compared against.
+- Implemented all steps; the lead then asked (at the user's direction) to decide choices without
+  asking and to not start the AppHost or run e2e — choices are under Decisions, e2e is a manual
+  follow-up.
+- Verified: build, full test suite, format on changed files, e2e typecheck, EF pending-model check,
+  harness check (evidence under Step 3). Red/green shown for the two log tests by temporarily
+  restoring the pre-fix behaviours.
+- Committed in three commits; status `awaiting_approval`: PR review, the e2e run and the operator
+  follow-ups are the user's call.

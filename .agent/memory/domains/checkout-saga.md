@@ -9,7 +9,8 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
 - `Sagas/CheckoutSagaOrchestrator.cs` (+ `ICheckoutSagaOrchestrator`) — the coordinator; publishes
   commands and reacts to events.
 - `Entities/CheckoutSagaState.cs` — persisted state (`EntityBase<Guid>`): `Id` (= the
-  `CorrelationId`), `CartId`, `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`),
+  `CorrelationId`), `CartId`, `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`,
+  PascalCase keys),
   `StatusId` (`OrderStatus` enum, declared in `Enums/CheckoutStatus.cs`; stored as int, so new values
   are appended only), `UpdatedDate`. `CartCreated` and `PaymentInitiated` are never set.
 - `Repositories/SagaRepository.cs` — upsert persistence to `SagaDbContext` (Postgres
@@ -27,6 +28,17 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
 Correlation is carried by the saga `Id`, propagated as `CorrelationId` on every command and event.
 
 Note the order: the order is created **before** stock is reserved.
+
+## Payment data (SEC-PCI-001)
+
+- The card stops at ShoppingCart's `CheckoutHandler`, which publishes a random `PaymentToken`
+  (`tok_…`, never derived from the card) and `CardLast4` instead. The HTTP checkout contract still
+  takes the card, so no client changed.
+- Events, `ContextData`, Orders (`CardLast4` only) and Payments (token only) hold no card data.
+  The saga persists the whole event, so any field added to it is stored too.
+- `PaymentToken` is `required`: a `ContextData` row or queued message from before the change fails
+  deserialisation. Old rows were scrubbed by migration; old dead-lettered messages need a manual
+  purge.
 
 ## Compensation
 
