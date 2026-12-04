@@ -8,10 +8,11 @@ namespace Mango.Infrastructure.ProcessedMessages;
 public class ProcessedMessageRepository<TDbContext>(TDbContext dbContext) : IProcessedMessageRepository
     where TDbContext : DbContext
 {
-    public async Task<bool> ExistsAsync(Guid id, string typeName)
+    public async Task<bool> ExistsAsync(Guid id)
     {
+        // Id only, like the primary key that TryCreateAsync's ON CONFLICT targets.
         return await dbContext.Set<ProcessedMessage>()
-            .AnyAsync(m => m.Id == id && m.Name == typeName);
+            .AnyAsync(m => m.Id == id);
     }
 
     public async Task<bool> TryCreateAsync(Guid id, string typeName, CancellationToken cancellationToken = default)
@@ -36,7 +37,7 @@ public class ProcessedMessageRepository<TDbContext>(TDbContext dbContext) : IPro
         return inserted > 0;
     }
 
-    private string BuildInsertSql()
+    internal string BuildInsertSql()
     {
         var entityType = dbContext.Model.FindEntityType(typeof(ProcessedMessage))
             ?? throw new InvalidOperationException($"{typeof(TDbContext).Name} does not map {nameof(ProcessedMessage)}.");
@@ -49,6 +50,7 @@ public class ProcessedMessageRepository<TDbContext>(TDbContext dbContext) : IPro
         return string.Concat(
             "INSERT INTO ", sql.DelimitIdentifier(tableName, entityType.GetSchema()),
             " (", Column(nameof(ProcessedMessage.Id)), ", ", Column(nameof(ProcessedMessage.Name)), ", ",
-            Column(nameof(ProcessedMessage.ProcessedDate)), ") VALUES ({0}, {1}, {2}) ON CONFLICT DO NOTHING");
+            Column(nameof(ProcessedMessage.ProcessedDate)), ") VALUES ({0}, {1}, {2}) ON CONFLICT (",
+            Column(nameof(ProcessedMessage.Id)), ") DO NOTHING");
     }
 }

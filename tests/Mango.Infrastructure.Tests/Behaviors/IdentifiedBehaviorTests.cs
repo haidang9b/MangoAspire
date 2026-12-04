@@ -25,7 +25,7 @@ public class IdentifiedBehaviorTests
     {
         // Arrange - a redelivered command. This path used to cast ResultModel<object> to
         // ResultModel<bool> and throw, so the duplicate was dead-lettered as an error.
-        _repository.Setup(r => r.ExistsAsync(_command.Id, typeof(ReserveTestCommand).FullName!)).ReturnsAsync(true);
+        _repository.Setup(r => r.ExistsAsync(_command.Id)).ReturnsAsync(true);
 
         // Act
         var result = await _behavior.HandleAsync(_command, Handler, CancellationToken.None);
@@ -40,7 +40,7 @@ public class IdentifiedBehaviorTests
     {
         // Arrange - both copies passed ExistsAsync; the other copy's transaction inserted the
         // processed row first, so this insert finds a conflict instead of throwing.
-        _repository.Setup(r => r.ExistsAsync(_command.Id, It.IsAny<string>())).ReturnsAsync(false);
+        _repository.Setup(r => r.ExistsAsync(_command.Id)).ReturnsAsync(false);
         _repository.Setup(r => r.TryCreateAsync(_command.Id, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         // Act
@@ -56,7 +56,7 @@ public class IdentifiedBehaviorTests
     {
         // Arrange - recording first is what makes a concurrent copy wait instead of running too.
         var calls = new List<string>();
-        _repository.Setup(r => r.ExistsAsync(_command.Id, It.IsAny<string>())).ReturnsAsync(false);
+        _repository.Setup(r => r.ExistsAsync(_command.Id)).ReturnsAsync(false);
         _repository.Setup(r => r.TryCreateAsync(_command.Id, typeof(ReserveTestCommand).FullName!, It.IsAny<CancellationToken>()))
             .Callback(() => calls.Add("record"))
             .ReturnsAsync(true);

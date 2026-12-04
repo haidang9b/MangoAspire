@@ -286,6 +286,38 @@ public class OutboxProcessorTests
     }
 
     [Fact]
+    public async Task PublishPendingAsync_When_NoQueueIsBound_Then_StaysPendingPastMaxAttemptsAtTheLongestDelay()
+    {
+        // Arrange - the consumer has not bound its queue for longer than MaxAttempts would allow.
+        // Counting these attempts made a saga command Failed, and nothing re-sends Failed rows.
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new UnroutableEventException(nameof(OrderPlacedTestEvent), "orders-domain.events"));
+        var @event = new OrderPlacedTestEvent(Guid.NewGuid(), "Ada");
+        await EnqueueAsync(@event);
+
+        // Act
+        for (var pass = 0; pass < _options.MaxAttempts + 2; pass++)
+        {
+            await RunPassAsync();
+            _clock.Advance(_options.RetryMaxDelay);
+        }
+
+        // Assert
+        _eventBus.Verify(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Exactly(_options.MaxAttempts + 2));
+        var row = await SingleRowAsync();
+        row.State.ShouldBe(OutboxMessageState.Pending);
+        row.Attempts.ShouldBe(0);
+        row.NextAttemptAt.ShouldBe(_clock.Now.UtcDateTime);
+        row.LastError.ShouldNotBeNull();
+        row.LastError.ShouldContain("not routed");
+
+        // ...and it goes out as soon as the queue exists.
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        await RunPassAsync();
+        (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.Published);
+    }
+
+    [Fact]
     public void RetryDelay_When_AttemptsGrow_Then_DoublesUpToTheCap()
     {
         // Arrange

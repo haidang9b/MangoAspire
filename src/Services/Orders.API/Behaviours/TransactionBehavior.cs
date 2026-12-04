@@ -41,6 +41,10 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
         var strategy = _dbFacadeResolver.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // A retried attempt must start clean: entities tracked by a failed attempt (an order,
+            // an Added outbox row) would otherwise be saved a second time.
+            _dbFacadeResolver.ChangeTracker.Clear();
+
             var response = default(TResponse);
             var typeName = typeof(TRequest).Name;
 

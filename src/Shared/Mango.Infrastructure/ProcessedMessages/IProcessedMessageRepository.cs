@@ -1,8 +1,13 @@
 ﻿namespace Mango.Infrastructure.ProcessedMessages;
 
+/// <summary>
+/// Which messages a service has already processed. Keyed by message Id alone — the primary key —
+/// so the existence check and the insert's conflict target agree; the type name is stored for
+/// reading by hand.
+/// </summary>
 public interface IProcessedMessageRepository
 {
-    Task<bool> ExistsAsync(Guid id, string typeName);
+    Task<bool> ExistsAsync(Guid id);
 
     /// <summary>
     /// Records the message as processed, in the current transaction. Returns <see langword="false"/>

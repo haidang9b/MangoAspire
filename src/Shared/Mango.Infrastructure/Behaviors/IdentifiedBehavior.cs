@@ -38,7 +38,7 @@ public class IdentifiedBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
 
             // Record first: the insert doubles as a lock. A concurrent copy of the same command waits
             // for this transaction and then finds the row, so only one copy ever runs the handler.
-            if (await _processedMessageRepository.ExistsAsync(identifiedCommand.Id, typeName)
+            if (await _processedMessageRepository.ExistsAsync(identifiedCommand.Id)
                 || !await _processedMessageRepository.TryCreateAsync(identifiedCommand.Id, typeName, cancellationToken))
             {
                 // Expected on redelivery: acknowledge quietly with the command's own default result.

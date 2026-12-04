@@ -155,6 +155,14 @@ public sealed class OutboxProcessor<TDbContext>(
             await eventBus.PublishAsync(message.Deserialize(), timeout.Token);
             message.MarkPublished(UtcNow());
         }
+        catch (UnroutableEventException ex)
+        {
+            // No consumer has bound its queue yet. Never Failed: retry at the longest delay, and
+            // warn every time so a missing consumer is visible.
+            message.MarkUnroutable(UtcNow(), $"{nameof(UnroutableEventException)}: {ex.Message}", _options.RetryMaxDelay);
+            logger.LogWarning("Outbox message {MessageId} ({EventType}) was not routed to any queue; next attempt at {NextAttemptAt:O}",
+                message.Id, message.EventType, message.NextAttemptAt);
+        }
         catch (Exception ex)
         {
             var error = ex is OperationCanceledException && !stoppingToken.IsCancellationRequested

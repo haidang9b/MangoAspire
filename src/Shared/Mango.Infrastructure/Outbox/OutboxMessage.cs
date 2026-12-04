@@ -121,6 +121,20 @@ public class OutboxMessage
         ConcurrencyStamp = Guid.NewGuid();
     }
 
+    /// <summary>
+    /// The broker accepted the event but no queue is bound for it yet. The event is still wanted, so
+    /// the row stays Pending however long that takes: the claim's attempt is given back, so an
+    /// unroutable row never reaches Failed (nothing would ever re-send it).
+    /// </summary>
+    internal void MarkUnroutable(DateTime utcNow, string error, TimeSpan retryDelay)
+    {
+        Attempts = Math.Max(0, Attempts - 1);
+        LastError = error.Length > LastErrorMaxLength ? error[..LastErrorMaxLength] : error;
+        State = OutboxMessageState.Pending;
+        NextAttemptAt = utcNow + retryDelay;
+        ConcurrencyStamp = Guid.NewGuid();
+    }
+
     /// <summary>Gives up on a row whose claims never reported an outcome, e.g. it crashed the process each time.</summary>
     internal void MarkAbandoned()
     {

@@ -56,6 +56,9 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
         await Should.ThrowAsync<PublishException>(() => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid())));
         VerifyPublishAttempts(Times.Exactly(2));
         _channelOptions.Count.ShouldBe(2); // the failed channel is replaced before the retry
+        // Disposed asynchronously: the sync Dispose blocked a thread-pool thread on the abort.
+        _channel.Verify(c => c.DisposeAsync(), Times.Exactly(2));
+        _channel.Verify(c => c.Dispose(), Times.Never);
     }
 
     [Fact]
@@ -115,8 +118,30 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
         using var bus = CreateBus(attemptTimeout: TimeSpan.FromMilliseconds(100));
 
         // Act & Assert
-        await Should.ThrowAsync<Polly.Timeout.TimeoutRejectedException>(
+        await Should.ThrowAsync<TimeoutException>(
             () => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid())).WaitAsync(TimeSpan.FromSeconds(10)));
+        VerifyPublishAttempts(Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task PublishAsync_When_WaitingForAnotherPublish_Then_TheWaitDoesNotCountAgainstTheAttemptTimeout()
+    {
+        // Arrange - the first publish holds the channel for 1.5 s; each attempt may take 200 ms.
+        // When the semaphore wait counted, the second publish timed out twice while waiting and failed.
+        var calls = 0;
+        SetupPublish().Returns<string, string, bool, BasicProperties, ReadOnlyMemory<byte>, CancellationToken>(
+            (_, _, _, _, _, _) => Interlocked.Increment(ref calls) == 1
+                ? new ValueTask(Task.Delay(TimeSpan.FromMilliseconds(1500)))
+                : ValueTask.CompletedTask);
+        using var bus = CreateBus(attemptTimeout: TimeSpan.FromMilliseconds(200));
+
+        // Act
+        var first = bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()));
+        await Task.Delay(50);
+        var second = bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()));
+
+        // Assert
+        await Should.NotThrowAsync(() => Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10)));
         VerifyPublishAttempts(Times.Exactly(2));
     }
 
