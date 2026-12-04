@@ -231,6 +231,13 @@ processed-message check (`IdentifiedBehavior`), keyed as follows. Step names mus
 | `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
 | `CreatePaymentCommand` | Payments.API | Nothing (see Payments) |
 
+Duplicate commands are safe only while each consumer handles one message at a time: one replica
+per service and the RabbitMQ client's default consumer dispatch concurrency of 1.
+`IdentifiedBehavior` runs outside the handler's transaction. It checks for the processed row
+before the handler and writes that row in a separate `SaveChangesAsync` after the handler commits.
+Two copies of a command handled in parallel can both pass the check. A crash between the commit
+and the write lets a redelivery run the handler again.
+
 ### Payments
 
 Payments.API has no database and does not de-duplicate `CreatePaymentCommand`. The simulated
@@ -245,7 +252,32 @@ is a follow-up.
   only when the event comes back. The consumer dead-letters a failed message instead of retrying
   it, so that means a broker redelivery or a replay from the dead-letter queue. A transactional
   outbox closes this gap.
+- Replay recovery only covers a publish that throws. Without publisher confirms, a message the
+  broker loses after `PublishAsync` returns is never detected, so its event is never replayed.
+  That needs publisher confirms plus the outbox. Both arrive with REL-OUTBOX-001, which also stops
+  `RabbitMQEventBus` from passing an async publish to Polly's synchronous `Execute` overload. Until
+  then, a publish that fails after its first `await` is not retried.
 - Re-publishing is only as safe as the consumer's de-duplication, which Payments.API lacks.
+
+### Before deploying
+
+Drain or inspect the orchestrator's dead-letter queue, `orders-domain.queue.dlx` (bound to the
+fanout exchange `orders-domain.events.dlx`), before this version goes live. Do not replay old
+messages from it blindly:
+
+- **`PaymentFailedEvent`:** the previous code published `ReleaseProductStockCommand` and
+  `CancelOrderCommand` with random ids, then saved `PaymentFailed`. A dead-lettered event may
+  already have released stock once. Replaying it now releases stock again under a new,
+  deterministic id that Products.API has never seen, so stock is released twice. Check the saga
+  and the product stock first.
+- **`StockReservationFailedEvent` on a legacy `Failed` saga:** code from before the
+  `StockReservedFailed` status saved `Failed` before publishing `CancelOrderCommand`. `Failed`
+  matches neither the step's expected status nor its result, so a replay is dropped. If the cancel
+  was lost, the order stays `Processing`; cancel it by hand. Sagas saved as `StockReservedFailed`
+  are fine: a replay re-publishes the cancel.
+- **`CartCheckedOutEvent`:** sagas saved by the previous code have no `source_event_id`, so a
+  replay cannot find its own saga. If that saga is running or completed, the cart rule refuses the
+  replay; if it failed, or none was saved, the replay starts a new saga.
 
 ## Checkout Health Dashboard
 

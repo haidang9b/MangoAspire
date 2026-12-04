@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:24:32Z
-updatedUtc: 2026-12-04T17:54:48Z
+updatedUtc: 2026-12-04T18:05:30Z
 completedUtc: null
 tags: [checkout-saga, idempotency, rabbitmq, payments, reliability]
 ---
@@ -95,6 +95,41 @@ the hook is gone. The partial unique index needs real Postgres: manual steps bel
   pre-check.
 - **Failed statuses** are listed once (`CheckoutSagaState.FailedStatuses`) and the index filter
   is built from that list; adding a failure status changes the model and needs a migration.
+- **Migration edited in place after the first push.** Review fix 2 (`24e400e`) changed
+  `20261204172753_AddSagaIdempotency` after the branch had been pushed once. The first version
+  built the cart index as `status_id NOT IN (4, 6, 7, 8)` and ran a data clean-up that closed older
+  unfinished duplicates as `Failed`. A database that applied that version keeps both: EF sees the
+  migration id as applied and never runs the new `Up`. Remedy on such a database: roll back to the
+  previous migration with `dotnet ef database update 20260206121627_Init --project
+  src/Services/Mango.Orchestrators/Mango.Orchestrators.csproj --startup-project
+  src/Services/Mango.Orchestrators/Mango.Orchestrators.csproj --connection "<that database>"`. This
+  runs `Down`, which drops both indexes and the `source_event_id` column. Then update again, either
+  with the same command without the migration name or by restarting the orchestrator
+  (`MigrateDatabaseAsync`). `Down` does not undo the clean-up, so rows it closed stay `Failed`. As
+  far as the lead knows, no database has applied the first version.
+- **Replay limits** (`docs/CHECKOUT_SAGA.md` → Known limits): replay recovery only covers a publish
+  that throws. A message lost after `PublishAsync` returns needs publisher confirms plus the outbox
+  (REL-OUTBOX-001). REL-OUTBOX-001 also replaces Polly's synchronous `Execute` overload in
+  `RabbitMQEventBus.PublishAsync`; until then, async publish failures are not retried. Duplicate
+  commands are safe only with one consumer replica and dispatch concurrency 1, because
+  `IdentifiedBehavior` checks and records processed messages outside the handler's transaction.
+
+### Deploy step
+Before deploying, drain or inspect the orchestrator's dead-letter queue `orders-domain.queue.dlx`
+(fanout exchange `orders-domain.events.dlx`; the name comes from
+`EventBus:SubscriptionClientName` = `orders-domain.queue` in
+`src/Services/Mango.Orchestrators/appsettings.json`). Do not replay old messages blindly:
+- An old `PaymentFailedEvent`: the previous code published release-stock and cancel-order with
+  random ids before saving. A replay now publishes them again under deterministic ids, so stock can
+  be released twice. Check the saga and stock first.
+- An old `StockReservationFailedEvent` whose saga holds legacy `Failed`: code from before
+  CHECKOUT-HEALTH-001 (`3a19370`) saved `Failed` before publishing `CancelOrderCommand`. The
+  replay is dropped, and if the cancel was lost the order stays `Processing`; cancel it by hand.
+  Master at `194aba7` saves `StockReservedFailed` there, and a replay on such a saga re-publishes
+  the cancel.
+- An old `CartCheckedOutEvent`: legacy sagas have no `source_event_id`; the cart rule refuses the
+  replay if the cart's saga is running or completed, and otherwise starts a new saga.
+The same steps are in `docs/CHECKOUT_SAGA.md` → Before deploying.
 - **Expected merge conflicts:** `SagaDbContextModelSnapshot.cs` (SEC-PCI-001, REL-OUTBOX-001);
   `CheckoutSagaOrchestrator.cs` `OnStockReservedAsync` (SEC-PCI-001 changes the
   `CreatePaymentCommand` arguments next to the new `Id` initialiser); the `CardNumber`/`CVV`
@@ -108,7 +143,14 @@ the hook is gone. The partial unique index needs real Postgres: manual steps bel
   idempotency key, so nothing stops a second charge. The backlog's original step 4 (unique
   constraint on `CorrelationId`/`OrderId`, return the earlier result) belongs there.
 - **Outbox (REL-OUTBOX-001):** makes save-then-publish atomic, so a command cannot be lost between
-  the save and the publish.
+  the save and the publish. Publisher confirms and the Polly async `ExecuteAsync` fix come with it.
+- **Processed-message write inside the transaction:** `IdentifiedBehavior` (Orders.API,
+  Products.API) checks `ExistsAsync` before the handler and writes the processed row in a separate
+  `SaveChangesAsync` after the handler's transaction commits. Write the row inside the same
+  transaction with `INSERT ... ON CONFLICT DO NOTHING`, and treat "0 rows inserted" as already
+  processed. A parallel duplicate (more replicas, or dispatch concurrency above 1) or a crash
+  between commit and record can then no longer run the handler twice. Not done here: the lead
+  ruled out changing `IdentifiedBehavior.cs` on this branch.
 - **Postgres-backed tests (TEST-INT-001, Testcontainers).** Skipped here by the review's
   instruction. Add to `tests/Services/Mango.Orchestrators.Tests` against a real
   `sagaorchestratorsdb` migrated with `AddSagaIdempotency`:
@@ -347,6 +389,19 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   `xmin` reload (Testcontainers belongs to TEST-INT-001). The exact tests are listed under
   Follow-ups.
 
+### Follow-up review notes (2026-12-05, `24e400e` approved)
+Docs and ticket only. No code changed; `RabbitMQEventBus.cs` and `IdentifiedBehavior.cs`
+untouched, as instructed. Two details in the notes were checked against the code and corrected:
+- The notes said master's `OnStockFailedAsync` saved `Failed`. Master at `194aba7` saves
+  `StockReservedFailed` before publishing, and a replay on such a saga re-publishes the cancel.
+  Only code from before CHECKOUT-HEALTH-001 (`3a19370`) saved `Failed`, and only those sagas drop
+  the replay. The deploy step says so.
+- The notes said the order stays "Pending". Orders.API has no such status: an order is created
+  `Processing` (`Orders.API/Enums/OrderStatus.cs`), so the docs say `Processing`.
+- Added a `CartCheckedOutEvent` bullet to the deploy step (legacy sagas have no
+  `source_event_id`), which the notes did not ask for, because a replayed old checkout can now
+  start a new saga.
+
 ## Gotchas
 - Npgsql maps `IsRowVersion()` on a `uint` to `xmin` (type `xid`) even under the snake-case naming
   convention. The scaffolded migration contains `AddColumn("xmin", ...)`, but the Npgsql SQL
@@ -383,6 +438,15 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   status (that is now a replay). 13 + 2 tests red against the pre-review code, 61/61 green after.
   Build 0 errors / 108 warnings (baseline), tests 362/0, format exit 0, no pending model changes,
   harness check OK. Not pushed.
+- Follow-up review approved `24e400e` with no code changes. Docs/ticket commit
+  `docs(checkout-saga): note replay limits and deploy steps (REL-SAGA-001)`:
+  - Known limits: replay covers only a publish that throws; publisher confirms, the outbox and the
+    Polly `Execute` fix come with REL-OUTBOX-001.
+  - De-duplication: holds only with one replica and dispatch concurrency 1.
+  - Deploy step: the `orders-domain.queue.dlx` dead-letter queue.
+  - Ticket: the in-place migration edit and its remedy, plus the processed-message follow-up
+    (same transaction, `ON CONFLICT DO NOTHING`).
+  - Corrected two details in the notes (Decisions → Follow-up review notes).
 - Implemented the saga changes, generated `AddSagaIdempotency` with `dotnet ef migrations add`
   (dotnet-ef 10.0.5, global) and hand-added the duplicate clean-up SQL; checked the script.
   Red/green evidence in Step 2. Payments idempotency key, hook removal, docs and memory.
