@@ -1,4 +1,5 @@
-﻿using Products.API.Features.Settings;
+﻿using Products.API.Extensions;
+using Products.API.Features.Settings;
 
 namespace Products.API.Routes;
 
@@ -8,10 +9,10 @@ public static class SettingEndpoints
     {
         public RouteGroupBuilder MapSettingsApi()
         {
-            // NOTE: unauthenticated, like every other endpoint in this service. The SPA shows
-            // these settings to admins only; lock this group down when Products.API gets auth.
+            // Store settings are admin-only: reading and changing them both need an admin token.
             var group = routeGroupBuilder.MapGroup("/api/settings")
-                .WithTags("Settings");
+                .WithTags("Settings")
+                .RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy);
 
             group.MapGet("/", async (ISender sender) =>
             {

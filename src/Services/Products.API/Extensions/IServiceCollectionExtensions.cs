@@ -1,9 +1,12 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using Mango.Core.Options;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Products.API.Extensions;
 
@@ -41,6 +44,23 @@ public static class IServiceCollectionExtensions
         services.AddEndpointsApiExplorer();
 
         services.AddGlobalExceptionHandler();
+
+        // Only /api/settings requires a token; catalogue reads stay public. The authority is the
+        // active identity provider, passed in by the AppHost as ServiceUrls__IdentityApp.
+        var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
+            ?? new ServiceUrlsOptions();
+
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+            {
+                options.Authority = serviceUrls.IdentityApp;
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateAudience = false
+                };
+            });
+
+        services.AddAuthorization(options => options.AddAdminPolicy());
 
         services.AddDocumentApi("Products API", "v1", "Products API");
 

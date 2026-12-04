@@ -36,7 +36,8 @@ changes the threshold on a settings page, and the chart reflects it on the next 
 - Creating or deleting settings from the UI. New keys arrive with code and a migration.
 - Alerts, e-mails, purchase orders or any reorder workflow.
 - Stock history or trends.
-- Authentication on `Products.API` (see Constraints).
+- Authentication on the catalogue endpoints (`/api/products`, including stock levels), which stay
+  public (see Constraints).
 - Filtering or paging the chart.
 
 ### Anti-goals
@@ -58,10 +59,14 @@ changes the threshold on a settings page, and the chart reflects it on the next 
   no config change. Keep it that way.
 - The gateway routes by path prefix; `/api/catalog-types` already maps a second prefix to
   `products-cluster`, so `/api/settings` follows it.
-- `Products.API` has no authentication and the gateway enforces none. `PUT /api/settings` is
-  therefore exactly as protected as the existing `PUT /api/products` and
-  `DELETE /api/products/{id}`: admin-only in the SPA, open at the service. This change does not
-  widen that gap in kind; closing it is separate work.
+- `/api/settings` (GET and PUT) requires an admin token: `Products.API` validates JWTs from the
+  active identity provider (`ServiceUrls__IdentityApp`, passed in by the AppHost) and applies an
+  `Admin` policy, the `mango` scope plus the admin role. This mirrors `Mango.Orchestrators`'
+  checkout-health endpoint, and the SPA already sends the bearer token.
+  - Added after the code review on 2026-12-05. The first draft left the endpoint open, matching
+    the rest of `Products.API`.
+  - The catalogue endpoints stay public. The existing `PUT /api/products` and
+    `DELETE /api/products/{id}` are still open; closing them is separate work.
 - 34 seeded products. Returning all products unpaged is fine at this size.
 
 ## Approaches
@@ -122,8 +127,10 @@ live as constants in `Entities/SettingKeys.cs` (shared by both slices, so neithe
 
 **Routes**
 - `Routes/SettingEndpoints.cs` → `MapSettingsApi()`: `GET /api/settings`, `PUT /api/settings`
-  (body `{ key, value }`, mirroring `PUT /api/products`). Mapped in
-  `Extensions/WebApplicationExtensions.cs` next to `MapCatalogTypesApi()`.
+  (body `{ key, value }`, mirroring `PUT /api/products`). The group is guarded by
+  `.RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy)`, so it returns 401 without a
+  token and 403 for a non-admin. Mapped in `Extensions/WebApplicationExtensions.cs` next to
+  `MapCatalogTypesApi()`.
 - `ProductEndpoints`: `GET /api/products/stock-levels` (no clash: the id route has a `:guid`
   constraint).
 - `src/Gateway/Mango.Gateway/appsettings.json`: `settings-route`, `/api/settings/{**catch-all}` to
@@ -210,6 +217,7 @@ Mango Lassi      ▇▇┆▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇
   - storage: a general typed key/value table in `Products.API`;
   - bundle budget: lazy-load the admin pages;
   - error language: translate in the SPA by key and type, falling back to the server's text.
+  - on 2026-12-05, from the code review: `/api/settings` is admin-only.
 
 ## Related
 - Ticket: `.agent/tickets/LOW-STOCK-001/ticket.md`

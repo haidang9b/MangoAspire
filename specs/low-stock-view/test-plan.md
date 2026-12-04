@@ -33,6 +33,7 @@ SPA has no unit test runner. Its ACs map to Lint/Build (`pnpm --dir src/UI/mango
 | AC-21 |              |        x         |     x      |
 | AC-22 |              |                  |     x      |
 | AC-23 |              |                  |     x      |
+| AC-24 |      x       |        x         |            |
 
 ## Scenarios
 - Priority 1 (main flow): read settings; update the threshold; stock levels flag products strictly
@@ -50,4 +51,6 @@ SPA has no unit test runner. Its ACs map to Lint/Build (`pnpm --dir src/UI/mango
 - AC-15 depends on the gateway route; a typo there shows up only at runtime, or in the e2e run.
 - The e2e tests change the shared reorder threshold and restore it after each test. A run aborted
   mid-test can leave a different threshold behind; reset it on `/admin/settings`.
-- `PUT /api/settings` inherits `Products.API`'s lack of authentication (see spec Constraints).
+- `/api/settings` depends on the identity provider being reachable from `Products.API`
+  (`ServiceUrls__IdentityApp`): if that variable is missing, every call there returns 401. The
+  e2e auth tests (AC-24) catch that.

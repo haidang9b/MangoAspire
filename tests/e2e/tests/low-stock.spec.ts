@@ -5,6 +5,7 @@ import {
     countProducts,
     getReorderThreshold,
     getStockLevels,
+    oidcUser,
     putSetting,
     reorderThresholdKey,
     setReorderThreshold,
@@ -15,22 +16,27 @@ import {
 
 // LOW-STOCK-001: specs/low-stock-view/acceptance-criteria.md
 //
+// /api/settings is admin-only; stock levels are public, like the product list they mirror.
 // These tests change the store-wide reorder threshold. Each one restores the value it found, so
 // the dev stack keeps whatever threshold it had before the run.
 
 let originalThreshold: string;
 
 test.beforeAll(async () => {
-    const api = await request.newContext({ baseURL: env.gatewayUrl, ignoreHTTPSErrors: true });
+    const admin = await request.newContext({
+        baseURL: env.gatewayUrl,
+        ignoreHTTPSErrors: true,
+        extraHTTPHeaders: { Authorization: `Bearer ${oidcUser('admin').access_token}` },
+    });
     try {
-        originalThreshold = (await getReorderThreshold(api)).value;
+        originalThreshold = (await getReorderThreshold(admin)).value;
     } finally {
-        await api.dispose();
+        await admin.dispose();
     }
 });
 
 test.afterEach(async ({ gateway }) => {
-    await setReorderThreshold(await gateway(), originalThreshold);
+    await setReorderThreshold(await gateway('admin'), originalThreshold);
 });
 
 /** Sets the threshold one above the lowest stock, so at least one product (never all) is low. */
@@ -48,18 +54,32 @@ function collectErrors(page: Page): string[] {
 }
 
 test.describe('settings and stock levels through the gateway', () => {
+    for (const [method, call] of [
+        ['GET', (api: APIRequestContext) => api.get('/api/settings')],
+        ['PUT', (api: APIRequestContext) => putSetting(api, reorderThresholdKey, '12')],
+    ] as const) {
+        test(`${method} /api/settings rejects an anonymous caller with 401`, async ({ gateway }) => {
+            expect((await call(await gateway())).status()).toBe(401);
+        });
+
+        test(`${method} /api/settings forbids a customer with 403`, async ({ gateway }) => {
+            expect((await call(await gateway('customer'))).status()).toBe(403);
+        });
+    }
+
     test('GET /api/settings lists the reorder threshold as an Integer', async ({ gateway }) => {
-        const setting = await getReorderThreshold(await gateway());
+        const setting = await getReorderThreshold(await gateway('admin'));
         expect(setting.valueType).toBe('Integer');
         expect(setting.value).toMatch(/^\d+$/);
     });
 
-    test('stock levels cover the whole catalogue, lowest first, flagging stock strictly below the threshold', async ({ gateway }) => {
-        const api = await gateway();
-        const levels = await makeSomeProductsLow(api);
+    test('stock levels stay public, cover the whole catalogue, lowest first, flagging stock strictly below the threshold', async ({ gateway }) => {
+        const levels = await makeSomeProductsLow(await gateway('admin'));
         const threshold = levels.reorderThreshold;
+        const anonymous = await gateway();
 
-        expect(levels.products).toHaveLength(await countProducts(api));
+        expect(await getStockLevels(anonymous)).toEqual(levels);
+        expect(levels.products).toHaveLength(await countProducts(anonymous));
         expect(levels.products.map(p => p.isLowStock)).toEqual(levels.products.map(p => p.stock < threshold));
         expect(levels.products.some(p => p.stock === threshold - 1 && p.isLowStock)).toBe(true);
         const stocks = levels.products.map(p => p.stock);
@@ -68,7 +88,7 @@ test.describe('settings and stock levels through the gateway', () => {
 
     for (const value of ['-1', 'abc', '1.5']) {
         test(`PUT rejects "${value}" for the threshold with a 400 and keeps the stored value`, async ({ gateway }) => {
-            const api = await gateway();
+            const api = await gateway('admin');
             const before = (await getReorderThreshold(api)).value;
 
             const response = await putSetting(api, reorderThresholdKey, value);
@@ -82,7 +102,7 @@ test.describe('settings and stock levels through the gateway', () => {
     }
 
     test('PUT stores an integer in normalised form', async ({ gateway }) => {
-        const response = await putSetting(await gateway(), reorderThresholdKey, ' 007 ');
+        const response = await putSetting(await gateway('admin'), reorderThresholdKey, ' 007 ');
 
         expect(response.status()).toBe(200);
         expect(((await response.json()) as ResultModel<Setting>).data.value).toBe('7');
@@ -94,7 +114,7 @@ test.describe('the inventory page as an admin', () => {
 
     test('shows one bar per product, the threshold line and the low-stock count, with no console errors', async ({ page, gateway }) => {
         const errors = collectErrors(page);
-        const levels = await makeSomeProductsLow(await gateway());
+        const levels = await makeSomeProductsLow(await gateway('admin'));
         const low = levels.products.filter(p => p.isLowStock).length;
         const total = levels.products.length;
 
@@ -114,7 +134,7 @@ test.describe('the inventory page as an admin', () => {
     });
 
     test('marks every low product with a warning icon and the text "Low stock", and only those', async ({ page, gateway }) => {
-        const levels = await makeSomeProductsLow(await gateway());
+        const levels = await makeSomeProductsLow(await gateway('admin'));
 
         await page.goto('/admin/inventory');
 
@@ -136,7 +156,7 @@ test.describe('the inventory page as an admin', () => {
     });
 
     test('stays readable at 375 px: no horizontal scroll, and the low-stock label is shown', async ({ page, gateway }) => {
-        await makeSomeProductsLow(await gateway());
+        await makeSomeProductsLow(await gateway('admin'));
         await page.setViewportSize({ width: 375, height: 812 });
 
         await page.goto('/admin/inventory');
@@ -150,7 +170,7 @@ test.describe('the inventory page as an admin', () => {
     });
 
     test('shows Vietnamese labels after switching the language', async ({ page, gateway }) => {
-        await makeSomeProductsLow(await gateway());
+        await makeSomeProductsLow(await gateway('admin'));
 
         await page.goto('/admin/inventory');
         await page.getByRole('combobox', { name: 'Language' }).selectOption('vi');
@@ -165,14 +185,14 @@ test.describe('the settings page as an admin', () => {
     test.use({ storageState: storageStatePath('admin') });
 
     test('saving a new threshold shows "Saved", and Inventory shows it straight away', async ({ page, gateway }) => {
-        const next = Number((await getReorderThreshold(await gateway())).value) + 3;
+        const next = Number((await getReorderThreshold(await gateway('admin'))).value) + 3;
 
         await page.goto('/admin/settings');
         await page.getByLabel('Reorder threshold').fill(String(next));
         await page.locator('.settings-list').getByRole('button', { name: 'Save' }).click();
 
         await expect(page.locator('.settings-list').getByRole('status')).toHaveText(/Saved/);
-        expect((await getReorderThreshold(await gateway())).value).toBe(String(next));
+        expect((await getReorderThreshold(await gateway('admin'))).value).toBe(String(next));
 
         // Within the old 60-second cache window: the inventory page must not show a stale copy.
         await page.getByRole('link', { name: 'Inventory' }).click();
@@ -180,14 +200,14 @@ test.describe('the settings page as an admin', () => {
     });
 
     test('an invalid threshold shows the rule inline and saves nothing', async ({ page, gateway }) => {
-        const before = (await getReorderThreshold(await gateway())).value;
+        const before = (await getReorderThreshold(await gateway('admin'))).value;
 
         await page.goto('/admin/settings');
         await page.getByLabel('Reorder threshold').fill('-1');
         await page.locator('.settings-list').getByRole('button', { name: 'Save' }).click();
 
         await expect(page.locator('.settings-list').getByRole('alert')).toHaveText('Must be a whole number, 0 or more.');
-        expect((await getReorderThreshold(await gateway())).value).toBe(before);
+        expect((await getReorderThreshold(await gateway('admin'))).value).toBe(before);
     });
 
     test('the rule is shown in Vietnamese when Vietnamese is selected', async ({ page }) => {
@@ -202,7 +222,7 @@ test.describe('the settings page as an admin', () => {
 
     // A save that fails for another reason (network, 5xx) must not blame the value.
     test('a save that fails without a 400 shows the generic error, not the rule', async ({ page, gateway }) => {
-        const next = Number((await getReorderThreshold(await gateway())).value) + 1;
+        const next = Number((await getReorderThreshold(await gateway('admin'))).value) + 1;
         await page.route(/\/api\/settings$/, route =>
             route.request().method() === 'PUT' ? route.abort() : route.fallback());
 
