@@ -34,6 +34,12 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 - Build: `pnpm --dir src/UI/mango-ui build`
 - Lint: `pnpm --dir src/UI/mango-ui lint`
 
+## End-to-end (Playwright, `tests/e2e`)
+
+- Needs the stack running first (`scripts/run-app.ps1`); drives the installed Edge by default.
+- Install: `pnpm install --dir tests/e2e` · run: `pnpm --dir tests/e2e test` · types:
+  `pnpm --dir tests/e2e typecheck`. Side effects on the dev data: `tests/e2e/README.md`.
+
 ## Dependency security scan
 
 - NuGet (authoritative, includes transitives and SDK auto-references like the Aspire dashboard):

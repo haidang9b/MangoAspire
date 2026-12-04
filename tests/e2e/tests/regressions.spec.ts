@@ -1,0 +1,33 @@
+import { test, expect, request } from '@playwright/test';
+import { env, storageStatePath } from '../support/env';
+
+// Regressions found while building CHECKOUT-HEALTH-001.
+
+test.describe('lazy-loaded admin pages', () => {
+    test.use({ storageState: storageStatePath('admin') });
+
+    test('the products admin page still loads on demand', async ({ page }) => {
+        await page.goto('/admin/products');
+        await expect(page.locator('.admin-page__title')).toBeVisible();
+    });
+});
+
+test.describe('global utility classes', () => {
+    test.use({ storageState: storageStatePath('customer') });
+
+    // .text-center used to live in the (now lazy) products admin stylesheet.
+    test('the order-details error state is centred without visiting an admin page', async ({ page }) => {
+        await page.goto('/orders/00000000-0000-0000-0000-000000000000');
+        const errorState = page.locator('.container.text-center');
+        await expect(errorState).toBeVisible();
+        await expect(errorState).toHaveCSS('text-align', 'center');
+    });
+});
+
+test.describe('Refit clients resolve (generated, not reflection)', () => {
+    test('the Mango.Web home page renders', async () => {
+        const web = await request.newContext({ baseURL: env.webUrl, ignoreHTTPSErrors: true });
+        const response = await web.get('/');
+        expect(response.status(), 'Mango.Web resolves IProductsApi to render the home page').toBe(200);
+    });
+});

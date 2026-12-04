@@ -27,12 +27,18 @@ sub-item, with each test or command in backticks:
   - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 11, Failed: 0. xUnit `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`,
     `AddAdminPolicy_When_ScopeSentAsSeparateClaims_Then_Allows`, `AddAdminPolicy_When_CustomerRole_Then_Denies`,
     `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_Anonymous_Then_Denies`.
-- [ ] AC-6: Given the gateway config, when a request hits `/api/checkout-health`, then it is routed
+- [x] AC-6: Given the gateway config, when a request hits `/api/checkout-health`, then it is routed
   to `mango-saga-orchestrators`, and the AppHost gives the gateway a reference to that service and
   gives the orchestrator the identity authority.
-- [ ] AC-7: Given an admin in the SPA, when they open `/admin/checkout-health` (linked from the
+  - Evidence: `pnpm --dir tests/e2e test` -> "12 passed (21.9s)": "GET /api/checkout-health through the gateway ›
+    rejects an anonymous caller with 401", "› forbids a customer with 403", "› returns the counts to an admin".
+- [x] AC-7: Given an admin in the SPA, when they open `/admin/checkout-health` (linked from the
   navbar), then the page shows the step bars, the in-progress count and the failure breakdown, and
   a non-admin is sent home by `AdminRoute`.
+  - Evidence: `pnpm --dir tests/e2e test` -> "12 passed (21.9s)": "the dashboard as an admin › shows the same counts as
+    the API, with a tooltip per bar and no console errors", "the dashboard as a customer › is not linked, and
+    opening it sends the customer home". The saga half: "a checkout through the cart completes and counts as
+    payment succeeded", "a checkout for more than the stock stops at stock reservation".
 - [x] AC-8: Every new user-facing string exists in both `locales/en` and `locales/vi`.
   - Evidence: `python` key-set check of both translation files against the `t()` keys in the page and
     navbar -> "keys used: 28; missing in en: []; missing in vi: []; en-only: []; vi-only: []".
@@ -40,7 +46,9 @@ sub-item, with each test or command in backticks:
 
 ## Non-functional
 - [ ] Performance: the endpoint runs one grouped `COUNT` query over `checkout_saga_states`.
-- [ ] Security: no new unauthenticated surface; the endpoint requires the admin role server-side.
+- [x] Security: no new unauthenticated surface; the endpoint requires the admin role server-side.
+  - Evidence: `pnpm --dir tests/e2e test` -> "12 passed (21.9s)": "rejects an anonymous caller with 401", "forbids a customer
+    with 403".
 - [ ] Accessibility: every bar has a text label and number; colour is never the only signal.
 
 ## Out of scope (reminder)

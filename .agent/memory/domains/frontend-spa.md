@@ -9,8 +9,8 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - TypeScript **strict**, no `any`. ESLint config: `eslint.config.js`.
 - Path alias `@/` is configured in `vite.config.ts` and `tsconfig`. Prefer alias imports and
   `import type` for type-only imports.
-- **No test runner is configured.** Verify with `pnpm lint` + `pnpm build` only — do not invent test
-  commands.
+- **No unit test runner is configured.** Verify with `pnpm lint` + `pnpm build` — do not invent test
+  commands. End-to-end checks live in `tests/e2e` (Playwright, needs the running stack).
 - API client code lives in `src/UI/mango-ui/src/api/` and is consumed through hooks and components.
 - Reuse the existing contexts before adding a global: `AuthContext`, plus the cart, theme and
   notification patterns.

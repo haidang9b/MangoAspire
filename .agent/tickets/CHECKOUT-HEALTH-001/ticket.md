@@ -4,7 +4,7 @@ kind: feature
 status: in_progress
 priority: normal
 createdUtc: 2026-12-04T14:40:23Z
-updatedUtc: 2026-12-04T15:00:33Z
+updatedUtc: 2026-12-04T15:19:53Z
 completedUtc: null
 tags: [checkout-saga, orchestrator, admin, spa, dashboard]
 ---
@@ -63,11 +63,13 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
   - [x] Frontend: React UI and api/ client calls
   - [x] Lazy-load the admin pages to keep the main chunk under Vite's 500 kB warning (user asked)
   - [x] Sync TypeScript interfaces with backend DTOs
-- [ ] **Step 3 — Verification and quality**
+- [x] **Step 3 — Verification and quality**
   - [x] Backend tests written and `dotnet test` passing (solution: 269 passed, 0 failed; new project 11/11)
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] Zero compiler warnings (fix-warnings): 108 warnings in the solution build, none in a changed project
-  - [ ] AC-6 / AC-7 end-to-end with the Aspire stack running and an admin login (manual)
+  - [x] AC-6 / AC-7 end-to-end with the Aspire stack running and an admin login (automated, 23/24 checks; the 1 failure is a dead image host, see Gotchas)
+  - [x] Fix the Refit 500s the E2E run exposed (ShoppingCart.API checkout, Mango.Web home), user asked
+  - [x] Playwright E2E suite in `tests/e2e` (user asked): 12 passed against the running stack
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation
   - [x] Conventional commit created
@@ -75,11 +77,13 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
 
 ## Links
 - Branch: `feat/checkout-health-dashboard`
-- Commits: `feat(checkout-saga): checkout health dashboard for admins (CHECKOUT-HEALTH-001)`
+- Commits: `feat(checkout-saga): checkout health dashboard for admins (CHECKOUT-HEALTH-001)`,
+  `fix(refit): use generated Refit clients in ShoppingCart.API and Mango.Web`,
+  `test(e2e): add Playwright suite against the running stack (CHECKOUT-HEALTH-001)`
 - PRs:
-- Files: see Touchpoints
+- Files: see Touchpoints; plus `tests/e2e/`, `src/Services/ShoppingCart.API/`, `src/UI/Mango.Web/`
 - Docs: `specs/checkout-health-dashboard/`, `docs/CHECKOUT_SAGA.md`
-- Memory: `.agent/memory/domains/checkout-saga.md`, `.agent/memory/domains/frontend-spa.md`
+- Memory: `.agent/memory/domains/checkout-saga.md`, `.agent/memory/domains/frontend-spa.md`, `.agent/memory/stack.md`, `.agent/memory/ops/commands.md`
 
 ## Decisions
 - Record the failure step going forward instead of inferring it: today's data cannot tell a stock
@@ -105,7 +109,22 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
 - `sync-agent-harness.ps1 -Check` also scans `.claude/worktrees/` (another session's worktree):
   all 241 findings came from there, none from this branch.
 
+- E2E found two pre-existing problems outside this ticket: `POST /api/carts/checkout` returns 500
+  ("needs the reflection request builder") because `ShoppingCart.API` declares `ICouponsApi` but
+  doesn't reference `Refit` directly (see the comment in `Directory.Packages.props`); and product
+  images point at `phanhaidang.blob.core.windows.net`, which no longer resolves (NXDOMAIN), so every
+  visit to `/` logs 5 console errors.
+
+- `dotnet run` on the AppHost uses the `https` launch profile, which sets `IdentityType=Duende` and
+  overrides `appsettings.json`'s `OpenIddict`. Pass `-- --IdentityType OpenIddict` to get OpenIddict.
+- Running the Duende provider rewrites its signing keys in the source tree:
+  `src/Services/Identity.API/keys/` is tracked, and the run deleted the committed key and wrote a
+  new untracked one. Left out of every commit; the user decides whether to restore it or ignore the
+  folder.
+
 ## Open Questions
+- Product images: `phanhaidang.blob.core.windows.net` no longer resolves. Needs a decision on where
+  images should come from; not fixed.
 
 ## Blockers
 
@@ -121,3 +140,24 @@ Spec: `specs/checkout-health-dashboard/` — problem, acceptance criteria and te
 - User asked to lazy-load and commit. Lazy-loaded both admin routes; found and fixed the
   `.text-center` dependency by diffing every class in `AdminProductsPage.css` against the other
   pages' markup. Lint + build green, no chunk over 500 kB.
+- E2E (user asked, "auto"): ran the AppHost (Duende, not OpenIddict as first reported: see Gotchas; Grafana off) and drove Edge with
+  playwright-core. Checkout through the cart API hit the Refit 500, so the run published two
+  `CartCheckedOutEvent`s to `carts.events` via the RabbitMQ management API instead; the real saga
+  then produced checkedOut 2, paymentSucceeded 1, failedAtStockReservation 1, unknown 0, and the page
+  matched. Side effects in the local dev DB: 2 orders and 1 reserved unit of Aloo Gobi for
+  customer1, and customer1's cart was emptied by the script and now holds 1 Aloo Gobi.
+- User asked to fix the problem and keep the E2E code. Refit fix, test first:
+  `AddServices_When_CouponsApiIsResolved_Then_ReturnsAGeneratedClient` failed with
+  `NotSupportedException` (same as production), then passed after a direct `Refit` reference +
+  `AddRefitGeneratedClient` in ShoppingCart.API. Mango.Web had the same bug (home page 500, no test
+  project); same fix, verified live (200) and by the e2e suite. No RF006 diagnostics.
+- `tests/e2e`: Playwright + TypeScript, own pnpm package, Edge channel, setup project saves each
+  role's OIDC session. The cart path now works, so only the over-stock case publishes to the broker.
+  `pnpm --dir tests/e2e test` -> 12 passed; saga table shows the new `StockReservedFailed` and
+  `Completed` rows from the run. `dotnet test MangoAspire.sln --no-build` -> 270 passed.
+- `sync-agent-harness.ps1 -Check` now crashes (DirIOError, path too long) inside the other session's
+  `.claude/worktrees/feat-low-stock-view/.../node_modules`: the harness scans all of `.claude/` for
+  markdown. Not caused by this branch; the last completed check had 0 findings outside the worktree.
+- The first e2e runs were on Duende (launch-profile override). Re-ran with
+  `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`:
+  `pnpm --dir tests/e2e test` -> 12 passed (29.8s). Both providers verified.
