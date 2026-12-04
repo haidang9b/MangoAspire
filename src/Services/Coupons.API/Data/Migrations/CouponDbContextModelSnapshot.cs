@@ -17,7 +17,7 @@ namespace Coupons.API.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.2")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -38,8 +38,16 @@ namespace Coupons.API.Data.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("discount_amount");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
                     b.HasKey("Id")
                         .HasName("pk_coupons");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coupons_code");
 
                     b.ToTable("coupons", (string)null);
 
@@ -48,25 +56,29 @@ namespace Coupons.API.Data.Migrations
                         {
                             Id = new Guid("fcc1596e-7dd5-486f-a498-8eacad314302"),
                             Code = "10OFF",
-                            DiscountAmount = 10m
+                            DiscountAmount = 10m,
+                            IsActive = true
                         },
                         new
                         {
                             Id = new Guid("9bb19343-3ba8-492c-8786-469ec240d266"),
                             Code = "20OFF",
-                            DiscountAmount = 20m
+                            DiscountAmount = 20m,
+                            IsActive = true
                         },
                         new
                         {
                             Id = new Guid("50aa664d-2984-4159-a0ae-4e3eeaf416c1"),
                             Code = "30OFF",
-                            DiscountAmount = 30m
+                            DiscountAmount = 30m,
+                            IsActive = true
                         },
                         new
                         {
                             Id = new Guid("b5a6b6d6-8c2f-4b2e-8f3e-2f5d3e4f5d3e"),
                             Code = "40OFF",
-                            DiscountAmount = 40m
+                            DiscountAmount = 40m,
+                            IsActive = true
                         });
                 });
 #pragma warning restore 612, 618

@@ -102,9 +102,12 @@ var products = builder.AddProject<Projects.Products_API>("products-api")
     .WaitFor(productdb).WithReference(productdb)
     .WaitFor(rabbitMq).WithReference(rabbitMq);
 
+// The identity authority validates the admin endpoints' bearer tokens.
 var coupon = builder.AddProject<Projects.Coupons_API>("coupons-api")
     .WaitFor(coupondb)
-    .WithReference(coupondb);
+    .WithReference(coupondb)
+    .WithReference(identityRef)
+    .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
 var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>("shoppingcart-api")
     .WaitFor(rabbitMq).WithReference(rabbitMq)

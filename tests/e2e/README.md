@@ -33,6 +33,7 @@ and set `E2E_BROWSER_CHANNEL=chromium`.
 |---|---|
 | `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each session to `.auth/` (git-ignored). |
 | `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
+| `tests/coupons.spec.ts` | COUPON-ADMIN-001: 401 / 403 on the admin coupon endpoints and an open lookup by code; create, duplicate and malformed codes, discount and status changes through the API; a coupon deactivated after it was applied is refused at checkout and on re-apply; the `/admin/coupons` page (create, edit, deactivate, reactivate; malformed codes, extra decimals and duplicate codes caught in the form without a request, in English and Vietnamese) and the customer redirect. |
 | `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
 
 The saga tests compare the counters before and after, so they run one at a time and expect nobody
@@ -46,7 +47,9 @@ The tests use the seed **customer** account and change real data:
   stock (stock goes down by 1);
 - the over-stock case publishes a `CartCheckedOutEvent` straight to the `carts.events` exchange
   (the cart rejects more than the stock up front), which creates a cancelled order;
-- the checkout-health counters only ever grow.
+- the checkout-health counters only ever grow;
+- coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
+  made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart.
 
 Payment failures are not covered here: they need `PaymentOptions:PaymentSucceeded=false` in
 Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cover that path.

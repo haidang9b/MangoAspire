@@ -16,12 +16,15 @@ public static class WebApplicationExtensions
             app.UseSwagger();
             app.UseSwaggerUI(options =>
             {
-                options.SwaggerEndpoint("/swagger/v1/swagger.json", "Products API");
+                options.SwaggerEndpoint("/swagger/v1/swagger.json", "Coupons API");
                 options.RoutePrefix = "swagger";
             });
         }
 
         app.UseHttpsRedirection();
+
+        app.UseAuthentication();
+        app.UseAuthorization();
 
         app.MapDefaultEndpoints();
         app.MapCouponEndpoints();

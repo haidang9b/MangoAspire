@@ -22,6 +22,7 @@
     "cart": "Cart",
     "orders": "Orders",
     "admin": "Admin",
+    "coupons": "Coupons",
     "checkoutHealth": "Checkout health",
     "login": "Login",
     "logout": "Logout"
@@ -91,7 +92,31 @@
   "admin": {
     "title": "Admin Dashboard",
     "createProduct": "Create Product",
-    "deleteConfirm": "Are you sure you want to delete this product?"
+    "deleteConfirm": "Are you sure you want to delete this product?",
+    "coupons": {
+      "title": "Coupons",
+      "subtitle": "{{active}} active of {{total}}",
+      "create": "Create Coupon",
+      "edit": "Edit Coupon",
+      "code": "Code",
+      "codeHint": "Letters, digits, - and _. The code can't be changed once the coupon is created.",
+      "codeRequired": "Enter a code.",
+      "codeTooLong": "Use 50 characters or fewer.",
+      "codeInvalid": "Use only letters, digits, - and _.",
+      "codeExists": "A coupon with this code already exists.",
+      "discount": "Discount",
+      "discountAmount": "Discount amount ($)",
+      "discountInvalid": "Enter an amount greater than 0, with at most 2 decimal places.",
+      "status": "Status",
+      "actions": "Actions",
+      "active": "Active",
+      "inactive": "Inactive",
+      "activate": "Activate",
+      "deactivate": "Deactivate",
+      "empty": "No coupons yet.",
+      "loadFailed": "Could not load coupons.",
+      "saveFailed": "Could not save the coupon."
+    }
   },
   "checkoutHealth": {
     "title": "Checkout health",

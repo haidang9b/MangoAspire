@@ -1,4 +1,4 @@
-﻿using Mango.Orchestrators.Extensions;
+﻿using Mango.Infrastructure.Extensions;
 using Mango.Orchestrators.Features.CheckoutHealth;
 using Mediator.Abstractions;
 using Microsoft.AspNetCore.Mvc;
