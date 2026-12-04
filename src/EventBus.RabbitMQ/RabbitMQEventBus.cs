@@ -307,9 +307,10 @@ public sealed class RabbitMQEventBus(
         var eventName = eventArgs.RoutingKey;
         var message = Encoding.UTF8.GetString(eventArgs.Body.Span);
 
-        // Never put the message body in a span, a log or an exception: events such as
-        // CartCheckedOutEvent carry card data. Known gap: a failed message, card data included,
-        // is still stored in full in the durable dead-letter queue until card data is tokenised.
+        // Never put the message body in a span, a log or an exception: events carry customer
+        // data. A failed message is kept in full in the durable dead-letter queue. Since
+        // SEC-PCI-001 events carry a payment token, not the card; messages dead-lettered before
+        // that change may still hold card numbers and CVVs and must be purged by an operator.
         try
         {
             if (message.Contains("throw-fake-exception", StringComparison.InvariantCultureIgnoreCase))

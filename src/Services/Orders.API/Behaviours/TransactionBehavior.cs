@@ -2,7 +2,6 @@
 using Microsoft.EntityFrameworkCore;
 using Orders.API.Services;
 using System.Data;
-using System.Text.Json;
 
 namespace Orders.API.Behaviours;
 
@@ -34,8 +33,8 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
             return await next();
         }
 
+        // Type name only, never the request body: commands can carry customer data.
         _logger.LogInformation("{Prefix} Handled command {MediatRRequest}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
-        _logger.LogDebug("{Prefix} Handled command {MediatRRequest} with content {RequestContent}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName, JsonSerializer.Serialize(request));
         _logger.LogInformation("{Prefix} Open the transaction for {MediatRRequest}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
         if (_dbFacadeResolver.Database.CurrentTransaction != null)
@@ -54,7 +53,7 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
             await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             using (_logger.BeginScope(new List<KeyValuePair<string, object>> { new("TransactionContext", transaction.TransactionId) }))
             {
-                _logger.LogInformation("Begin transaction {TransactionId} for {CommandName} ({@Command})", transaction.TransactionId, typeName, request);
+                _logger.LogInformation("Begin transaction {TransactionId} for {CommandName}", transaction.TransactionId, typeName);
 
                 response = await next();
 
