@@ -71,7 +71,8 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - [x] Backend tests written and `dotnet test` passing
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: the repo's rule is "no new warnings", not zero; the solution build has the same 108 distinct warning lines as the baseline
-  - [ ] Manual SPA pass in the running AppHost: AC-16 to AC-21 and Accessibility (needs a signed-in admin; not run here, see Session Log)
+  - [x] E2E tests written: `tests/e2e/tests/low-stock.spec.ts` (17 tests, typecheck passes)
+  - [ ] Run the e2e suite against this branch's stack and tick AC-16 to AC-21 and Accessibility with its results (not run yet, see Session Log)
   - [x] Final whole-branch review: "with fixes", no Critical. Fixed the lazy-route error boundary and the threshold-line contrast in `849053b`; nine minors deferred (listed in the hand-off).
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation
@@ -135,3 +136,13 @@ See the **Files** block of each task in `specs/low-stock-view/plan.md`.
   - normalisation of `" 007 "` to `"7"`;
   - the strictly-below flag on Npgsql, computed in two SQL commands.
 - Still manual: AC-16 to AC-21 and Accessibility, which need the SPA with a signed-in admin.
+- Merged `origin/master` (`3a19370`, CHECKOUT-HEALTH-001) into the branch as `c7735f5`.
+  - Took master's `RouteErrorBoundary`, `App.tsx` shell and pages barrel, and dropped this
+    branch's duplicate boundary and its strings.
+  - Re-added Inventory and Settings as lazy routes.
+  - Merged tree: no new warnings; 299 tests pass across 8 projects; SPA lint and build pass.
+- Added `tests/e2e/tests/low-stock.spec.ts`: 17 Playwright tests covering AC-1, 3, 4, 10, 12, 13
+  and 15–21, plus Review Focus 3, 4 and 5. `pnpm --dir tests/e2e typecheck` and `playwright test
+  --list` pass. Not run: the stack on the fixed ports (5173, 7000, 5435, 15672, 8083) belonged to
+  another worktree's AppHost (`feat-coupon-admin`), so this branch's AppHost could not start
+  beside it.

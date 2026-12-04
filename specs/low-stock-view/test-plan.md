@@ -2,36 +2,37 @@
 
 ## Coverage strategy
 Backend logic → xUnit + Moq + Shouldly in `tests/Services/Products.API.Tests/`, using the EF Core
-in-memory provider as the existing feature tests do. The in-memory provider does not apply
-`HasData` seeds, so tests insert their own rows; AC-1 (the seeded row) is verified against the
-generated migration and a running app. The SPA has no test runner, so its ACs map to Lint/Build
-(`pnpm --dir src/UI/mango-ui lint` and `build`) or Manual.
+in-memory provider as the existing feature tests do. Tests insert their own rows, except the seed
+test: `EnsureCreatedAsync` applies the `HasData` seed, so AC-1 is covered at unit level too. The
+SPA has no unit test runner. Its ACs map to Lint/Build (`pnpm --dir src/UI/mango-ui lint` and
+`build`) and to the Playwright suite against the running stack,
+`tests/e2e/tests/low-stock.spec.ts` (`pnpm --dir tests/e2e test`; see `tests/e2e/README.md`).
 
-| AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
-|-------|--------------|-------------|------------|--------|
-| AC-1  |              |             |            |   x    |
-| AC-2  |      x       |             |            |        |
-| AC-3  |      x       |             |            |        |
-| AC-4  |      x       |             |            |        |
-| AC-5  |      x       |             |            |        |
-| AC-6  |      x       |             |            |        |
-| AC-7  |      x       |             |            |        |
-| AC-8  |      x       |             |            |        |
-| AC-9  |      x       |             |            |        |
-| AC-10 |      x       |             |            |        |
-| AC-11 |      x       |             |            |        |
-| AC-12 |      x       |             |            |        |
-| AC-13 |      x       |             |            |        |
-| AC-14 |      x       |             |            |        |
-| AC-15 |              |             |            |   x    |
-| AC-16 |              |             |     x      |   x    |
-| AC-17 |              |             |     x      |   x    |
-| AC-18 |              |             |            |   x    |
-| AC-19 |              |             |            |   x    |
-| AC-20 |              |             |     x      |   x    |
-| AC-21 |              |             |     x      |   x    |
-| AC-22 |              |             |     x      |        |
-| AC-23 |              |             |     x      |        |
+| AC    | Unit (xUnit) | E2E (Playwright) | Lint/Build |
+|-------|--------------|------------------|------------|
+| AC-1  |      x       |        x         |            |
+| AC-2  |      x       |                  |            |
+| AC-3  |      x       |        x         |            |
+| AC-4  |      x       |        x         |            |
+| AC-5  |      x       |                  |            |
+| AC-6  |      x       |                  |            |
+| AC-7  |      x       |                  |            |
+| AC-8  |      x       |                  |            |
+| AC-9  |      x       |                  |            |
+| AC-10 |      x       |        x         |            |
+| AC-11 |      x       |                  |            |
+| AC-12 |      x       |        x         |            |
+| AC-13 |      x       |        x         |            |
+| AC-14 |      x       |                  |            |
+| AC-15 |              |        x         |            |
+| AC-16 |              |        x         |     x      |
+| AC-17 |              |        x         |     x      |
+| AC-18 |              |        x         |            |
+| AC-19 |              |        x         |            |
+| AC-20 |              |        x         |     x      |
+| AC-21 |              |        x         |     x      |
+| AC-22 |              |                  |     x      |
+| AC-23 |              |                  |     x      |
 
 ## Scenarios
 - Priority 1 (main flow): read settings; update the threshold; stock levels flag products strictly
@@ -44,7 +45,9 @@ generated migration and a running app. The SPA has no test runner, so its ACs ma
   access.
 
 ## Risks
-- The SPA's chart and settings page have no automated tests; their ACs rest on lint, build and a
-  manual pass in the running app (AppHost + gateway + Postgres).
-- AC-15 depends on the gateway route; a typo there shows up only at runtime.
+- The SPA's chart and settings page have no unit tests. Their ACs rest on lint, build and the
+  Playwright suite, which needs the running stack (AppHost, gateway, identity provider, Postgres).
+- AC-15 depends on the gateway route; a typo there shows up only at runtime, or in the e2e run.
+- The e2e tests change the shared reorder threshold and restore it after each test. A run aborted
+  mid-test can leave a different threshold behind; reset it on `/admin/settings`.
 - `PUT /api/settings` inherits `Products.API`'s lack of authentication (see spec Constraints).
