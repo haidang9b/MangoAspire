@@ -11,7 +11,8 @@ applyTo: "src/**/*.cs"
 - **No repository layer:** handlers use the `DbContext` directly. The one deliberate exception is `Mango.Orchestrators` (saga repository).
 - **No cross-slice calls:** a feature never uses another feature's handler or logic; share infrastructure only.
 - **Mediator:** requests go through the in-house mediator (`src/Shared/Mediator`). Routes call `ISender` (`SendAsync`); handlers implement `IRequestHandler<,>` with `HandleAsync`.
-- **Pipeline order:** register each behaviour as `IPipelineBehavior<,>` in this order: `IdentifiedBehavior` (services with idempotent commands), `LoggingBehavior`, `ValidationBehavior`, `TxBehavior`.
+- **Pipeline order:** register each behaviour as `IPipelineBehavior<,>` in this order: `LoggingBehavior`, `ValidationBehavior`, `TxBehavior`, then `IdentifiedBehavior` (services with idempotent commands) — inside the transaction, so its processed-message row commits with the command.
+- **Events:** in a service with a database, handlers enqueue integration events through `IOutbox` (`EnqueueAsync` for handlers a redelivery can replay) before `SaveChangesAsync`; never call `PublishAsync` on `IEventBus` from a handler. See `docs/EVENT_BUS.md`.
 - **Templates** for new slices, routes, wiring and events: the `add-feature-slice` skill.
 
 ## Language

@@ -129,10 +129,10 @@ using Mango.Infrastructure.Behaviors;
 services.AddMediator(typeof(Program).Assembly);
 
 // Register pipeline behaviors (order matters — first registered = outermost wrapper)
-services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>)); // Idempotency
 services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));    // Logging
 services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>)); // Validation
 services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TxBehavior<,>));         // Transaction
+services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>)); // Idempotency, inside the transaction
 ```
 
 ### 2. Define a Command and Handler
@@ -195,7 +195,7 @@ services.AddTransient(typeof(IPipelineBehavior<,>), typeof(MyBehavior<,>));
 Behaviors are executed in the order they are registered. The final call is always the handler:
 
 ```
-Request → IdentifiedBehavior → LoggingBehavior → ValidationBehavior → TxBehavior → Handler
+Request → LoggingBehavior → ValidationBehavior → TxBehavior → IdentifiedBehavior → Handler
                                                                                   ↑
                                                                             (innermost)
 ```

@@ -32,10 +32,11 @@ public static class IServiceCollectionExtensions
         services.AddScoped<PerformanceInterceptor>();
 
         services.AddMediator(typeof(Program).Assembly);
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
+        // Inside the transaction, so the processed-message row commits with the command's changes.
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
 
         services.AddProcessedMessages<OrdersDbContext>();
 
