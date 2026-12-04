@@ -30,19 +30,23 @@ Note the order: the order is created **before** stock is reserved.
 
 ## Publishing (transactional outbox, REL-OUTBOX-001)
 
-- Every saga hop except Payments writes its message to `outbox_messages` via `IOutbox.Enqueue`
+- Every saga hop except Payments writes its message to `outbox_messages` through `IOutbox`
   (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
-  `docs/EVENT_BUS.md#transactional-outbox`.
-- **Orchestrator ordering matters:** `outbox.Enqueue(cmd)` must come *before*
-  `sagaRepository.SaveAsync(saga)`. `Enqueue` only adds to the change tracker; the repository's
+  `docs/EVENT_BUS.md`, section "Transactional outbox".
+- **Orchestrator ordering matters:** `await outbox.EnqueueAsync(cmd)` must come *before*
+  `sagaRepository.SaveAsync(saga)`. Enqueueing only adds to the change tracker; the repository's
   `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command atomically. Enqueue after
   the save and the command is silently never written.
-- Outbox PK = the event's own `Id`. Enqueuing a command whose `Id` already exists (e.g. a
-  deterministic command Id re-sent on redelivery) fails the whole step's save — so a saga state
-  guard must run before enqueue.
-- Payments.API has no DB: it still publishes directly (no outbox) — a follow-up.
+- Outbox PK = the event's own `Id`. `EnqueueAsync` skips an Id that is already tracked or stored,
+  so a replayed step that re-sends a deterministic command Id neither fails nor republishes — until
+  the row is pruned (1 day), after which a replay publishes it again.
+- Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
+  follow-up.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
-  `IdentifiedBehavior`, the orchestrator does not.
+  `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review), the
+  orchestrator does not.
+- Unroutable publishes (no queue bound yet) throw and are retried by the outbox, except routing
+  keys listed in `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
 
 ## Compensation
 

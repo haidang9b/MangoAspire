@@ -23,7 +23,7 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
     (`Mango.Infrastructure.Caching`, HybridCache), registered via `AddCacheManager()`.
   - Outbox: `IOutbox` → `outbox_messages` + `OutboxRelay` (`Mango.Infrastructure.Outbox`), registered
     via `AddOutbox<TDbContext>()` plus `OutboxInterceptor` on the context. Handlers in services with a
-    DB enqueue instead of calling `IEventBus.PublishAsync`. See `docs/EVENT_BUS.md`.
+    DB enqueue instead of calling `PublishAsync` on `IEventBus`. See `docs/EVENT_BUS.md`.
 - `EventBus`, `EventBus.RabbitMQ`, `EventBus.ServiceBus` — abstracted event bus (`IEventBus`),
   RabbitMQ by default.
 - `UI/mango-ui/` — React 19 + Vite + TypeScript SPA. See

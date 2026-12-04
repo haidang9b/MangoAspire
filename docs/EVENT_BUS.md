@@ -39,8 +39,9 @@ has no database), then publish like this:
 1.  **Serialization**: When `PublishAsync<T>(event)` is called, the event object is serialized to JSON.
 2.  **Routing**: The event's class name (e.g., `OrderCreatedEvent`) is used as the **Routing Key**.
 3.  **Delivery**: The message is sent to a RabbitMQ **Exchange** (named in `appsettings.json`, e.g., `orders-events`).
-4.  **Publisher confirms**: the publish channel has confirms and confirm tracking enabled, so `PublishAsync` completes only when the broker has accepted the message, and throws on a nack. A message the broker confirms but cannot route to any queue (`basic.return`, e.g. an event nobody subscribes to) is logged as a warning and not retried.
-5.  **Resilience**: a failed publish is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time; then the exception surfaces to the caller.
+4.  **Publisher confirms**: the publish channel has confirms and confirm tracking enabled, so `PublishAsync` completes only when the broker has accepted the message, and throws on a nack.
+5.  **Unroutable messages**: a message the broker confirms but cannot route to any queue (`basic.return` — usually the consumer has not bound its queue on this broker yet) throws `UnroutableEventException`, which the bus does not retry and the outbox retries with backoff. Routing keys listed in `EventBus:UnroutableEvents` (events with no subscriber, e.g. `OrderCancelledEvent` in Orders.API) count as published instead.
+6.  **Resilience**: each attempt waits at most `EventBus:PublishAttemptTimeout` (default 30 s) for the confirm; a failed or timed-out attempt is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time; then the exception surfaces to the caller. `PublishAsync(event, cancellationToken)` stops waiting and retrying when the token is cancelled.
 
 ### 2. Subscribing Flow
 1.  **Registration**: In `Program.cs`, `AddSubscription<TEvent, THandler>` registers the handler in the DI container and maps the event type to the routing key.
@@ -117,6 +118,8 @@ Configure the connection settings.
   "DomainName": "orders-events",
   "SubscriptionClientName": "orders-queue", // Queue Name
   "RetryCount": 5,
+  "PublishAttemptTimeout": "00:00:30",      // Optional; per publish attempt
+  "UnroutableEvents": [ "OrderCancelledEvent" ], // Optional; published events nobody subscribes to
 
   // Optional; stream consumers only. Defaults shown.
   "Stream": {
@@ -144,22 +147,36 @@ graph LR
     Relay -->|PublishAsync, confirmed| Exchange{Exchange}
 ```
 
-1. **Enqueue** — `IOutbox.Enqueue(event)` adds an `OutboxMessage` to the handler's own `DbContext`.
-   The handler's `SaveChangesAsync` writes it in the same transaction as the business change. A
-   rollback or a failed save leaves no row, so nothing is published.
+1. **Enqueue** — `IOutbox` adds an `OutboxMessage` to the handler's own `DbContext`. The handler's
+   `SaveChangesAsync` writes it in the same transaction as the business change. A rollback or a
+   failed save leaves no row, so nothing is published. Both methods are idempotent on the event Id:
+   `Enqueue` skips an Id already tracked; `EnqueueAsync` also skips an Id already stored in any
+   state (and never changes that row) — use it in any handler a redelivered message can replay.
 2. **Wake** — `OutboxInterceptor` signals the relay once rows are committed: on `TransactionCommitted`
    inside `TxBehavior` (or Orders' `TransactionBehavior`), or straight after `SaveChanges` when no
    transaction is open (the saga's repository).
 3. **Relay** — `OutboxRelay<TDbContext>`, a `BackgroundService` per service, claims due rows
-   (`Pending`, or `InProgress` with an expired claim), publishes each, and marks it `Published`. A
-   failed publish goes back to `Pending` with exponential backoff; after `MaxAttempts` it becomes
-   `Failed` and is kept for inspection. Without a signal the relay polls every `PollInterval`.
+   (`Pending`, or `InProgress` with an expired claim), publishes each with the relay's stopping
+   token and a `PublishTimeout`, and marks it `Published`. A failed or timed-out publish goes back to
+   `Pending` with exponential backoff; after `MaxAttempts` it becomes `Failed` and is kept for
+   inspection. Without a signal the relay polls every `PollInterval`.
 4. **Claim** — compare-and-set on the row's `concurrency_stamp`, so two instances never publish the
-   same row; a crashed relay's claim expires after `ClaimDuration`.
-5. **Prune** — `Published` rows older than `PublishedRetention` are deleted every `PruneInterval`.
+   same row; a crashed relay's claim expires after `ClaimDuration`. Each claim counts as an attempt,
+   so a row that crashes the relay every time still ends up `Failed`.
+5. **Clean up** — every `PruneInterval`, `Published` rows older than `PublishedRetention` are
+   deleted, and `Failed` rows older than `FailedContentRetention` lose their `content` (the
+   metadata stays).
 
 **Delivery is at least once.** The row's `id` is the event's own `IntegrationEvent.Id`, so a retry
-republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages).
+republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages,
+in Orders.API and Products.API). Once a row has been pruned, a replayed handler that re-sends the
+same Id inserts and publishes it again; Payments.API does not de-duplicate.
+
+**Consumers** register `IdentifiedBehavior` inside the transaction (Logging → Validation → Tx →
+Identified → handler). It records the processed message first, with
+`INSERT … ON CONFLICT DO NOTHING`, so the record commits with the command's changes and outbox rows,
+and a concurrent copy of the same command waits, finds the record and is acknowledged quietly
+instead of running twice.
 
 ### Table `outbox_messages`
 
@@ -167,11 +184,11 @@ republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` +
 | --- | --- |
 | `id` | The event's `Id` (primary key) |
 | `event_type` | `Namespace.Type, Assembly`, used to deserialize |
-| `content` | The JSON payload. Checkout events still carry card data; never log it |
+| `content` | The JSON payload; `NULL` once cleared on an old Failed row. Checkout events still carry card data; never log it |
 | `state` | `0` Pending, `1` InProgress, `2` Published, `3` Failed |
-| `attempts`, `next_attempt_at`, `last_error` | Retry bookkeeping; `next_attempt_at` is the claim expiry while InProgress |
+| `attempts`, `next_attempt_at`, `last_error` | Retry bookkeeping; `attempts` counts claims; `next_attempt_at` is the claim expiry while InProgress |
 | `created_at`, `published_at` | Indexed with `state` as `(state, created_at)` |
-| `transaction_id` | The DB transaction that wrote it (indexed), for correlating with logs |
+| `transaction_id` | The DB transaction that wrote it, for correlating with logs by hand (not indexed) |
 
 ### Adopting it in a service (DI requirements)
 
@@ -195,16 +212,21 @@ Then add a migration and register `AddRabbitMQEventBus` as usual — the relay p
 "Outbox": {
   "BatchSize": 20,
   "PollInterval": "00:00:05",
+  "PublishTimeout": "00:02:00",
   "ClaimDuration": "00:05:00",
   "MaxAttempts": 20,
   "RetryBaseDelay": "00:00:01",
   "RetryMaxDelay": "00:05:00",
   "PublishedRetention": "1.00:00:00",
+  "FailedContentRetention": "7.00:00:00",
   "PruneInterval": "01:00:00"
 }
 ```
 
-Keep `ClaimDuration` above the bus's worst-case publish time, its own retries included.
+The settings are validated at startup (`ValidateOnStart`): counts and durations must be positive,
+`RetryMaxDelay >= RetryBaseDelay`, and **`ClaimDuration` must exceed `PublishTimeout`**.
+`PublishTimeout` caps one publish, the bus's own retries and per-attempt timeouts included, so a
+claim always outlives the publish it covers and a second relay cannot take the row over mid-publish.
 
 ### Operating it
 
@@ -213,15 +235,17 @@ Keep `ClaimDuration` above the bus's worst-case publish time, its own retries in
 SELECT id, event_type, state, attempts, next_attempt_at, last_error
 FROM outbox_messages WHERE state IN (0, 1, 3) ORDER BY created_at;
 
--- Retry a Failed row once the cause is fixed.
-UPDATE outbox_messages SET state = 0, attempts = 0, next_attempt_at = now() WHERE id = '<id>';
+-- Retry a Failed row once the cause is fixed (only while it still has its content).
+UPDATE outbox_messages SET state = 0, attempts = 0, next_attempt_at = now()
+WHERE id = '<id>' AND content IS NOT NULL;
 ```
 
 ### How to test
 
 - Unit tests: `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj`
-  (relay, claim, backoff, pruning, interceptor) and
-  `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj` (confirms and retries).
+  (relay, claim, backoff, timeouts, cleanup, idempotent enqueue, settings validation, interceptor,
+  `IdentifiedBehavior`) and `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj`
+  (confirms, retries, timeouts, unroutable messages).
 - Manually, with the AppHost running: stop the RabbitMQ container, check out a cart — the request
   succeeds and the row waits as `Pending` in `outbox_messages` with a growing `attempts`. Start
   RabbitMQ again and the saga continues within the retry delay.
