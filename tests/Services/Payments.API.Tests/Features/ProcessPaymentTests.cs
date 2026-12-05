@@ -1,68 +1,136 @@
-﻿namespace Payments.API.Tests.Features;
+﻿using Mango.Core.Domain;
+using Mango.Core.Exceptions;
+using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using Payments.API.Data;
+using Payments.API.Data.EntityTypeConfigurations;
+using Payments.API.Entities;
+
+namespace Payments.API.Tests.Features;
 
 public class ProcessPaymentTests
 {
-    private readonly Mock<IEventBus> _eventBusMock;
-    private readonly Mock<IOptionsMonitor<PaymentOptions>> _optionsMock;
-    private readonly ILogger<ProcessPayment.Handler> _logger;
+    private const string ChargeLogLine = "Charging order";
+
+    private readonly string _databaseName = Guid.NewGuid().ToString();
+    private readonly InMemoryDatabaseRoot _databaseRoot = new();
+    private readonly Mock<IOptionsMonitor<PaymentOptions>> _optionsMock = new();
 
     public ProcessPaymentTests()
     {
-        _eventBusMock = new Mock<IEventBus>();
-        _optionsMock = new Mock<IOptionsMonitor<PaymentOptions>>();
-        _logger = NullLogger<ProcessPayment.Handler>.Instance;
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
     }
 
-    [Fact]
-    public async Task HandleAsync_When_PaymentOptionsSucceed_Then_PublishesSuccessEventAndReturnsTrue()
+    /// <summary>A context on this test's in-memory store; contexts share the data.</summary>
+    private PaymentDbContext CreateDbContext(params IInterceptor[] interceptors)
     {
-        // Arrange
-        var correlationId = Guid.NewGuid();
-        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        var options = new DbContextOptionsBuilder<PaymentDbContext>()
+            .UseInMemoryDatabase(_databaseName, _databaseRoot)
+            .AddInterceptors(interceptors)
+            .Options;
+        return new PaymentDbContext(options);
+    }
 
-        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, _logger);
-        var command = new ProcessPayment.Command
+    private ProcessPayment.Handler CreateHandler(PaymentDbContext dbContext, ILogger<ProcessPayment.Handler>? logger = null)
+        => new(dbContext, new DbContextOutbox(dbContext), _optionsMock.Object, logger ?? NullLogger<ProcessPayment.Handler>.Instance);
+
+    /// <summary>Handles one delivery in a fresh context, as each message gets its own DI scope.</summary>
+    private async Task<ResultModel<bool>> DeliverAsync(ProcessPayment.Command command, ILogger<ProcessPayment.Handler>? logger = null)
+    {
+        await using var dbContext = CreateDbContext();
+        return await CreateHandler(dbContext, logger).HandleAsync(command, CancellationToken.None);
+    }
+
+    private static ProcessPayment.Command CreateCommand(
+        Guid? correlationId = null,
+        Guid? orderId = null,
+        decimal orderTotal = 100,
+        string? paymentToken = "tok_test_0001") => new()
         {
-            CorrelationId = correlationId,
-            OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
-            PaymentToken = "tok_test_0001",
+            CorrelationId = correlationId ?? Guid.NewGuid(),
+            OrderId = orderId ?? Guid.NewGuid(),
+            OrderTotal = orderTotal,
+            PaymentToken = paymentToken,
             CardLast4 = "1234",
             Email = "test@test.com"
         };
 
+    private async Task<List<Payment>> ReadPaymentsAsync()
+    {
+        await using var reader = CreateDbContext();
+        return await reader.Payments.AsNoTracking().ToListAsync();
+    }
+
+    private async Task<List<OutboxMessage>> ReadOutboxAsync()
+    {
+        await using var reader = CreateDbContext();
+        return await reader.Set<OutboxMessage>().AsNoTracking().ToListAsync();
+    }
+
+    /// <summary>Commits a payment and its result event the way a concurrent copy of the handler would.</summary>
+    private async Task CommitPaymentAsync(Payment payment)
+    {
+        await using var other = CreateDbContext();
+        other.Payments.Add(payment);
+        await new DbContextOutbox(other).EnqueueAsync(payment.Status == PaymentStatus.Succeeded
+            ? new PaymentSucceededEvent(payment.CorrelationId) { Id = payment.Id }
+            : new PaymentFailedEvent(payment.CorrelationId, payment.FailureReason!) { Id = payment.Id });
+        await other.SaveChangesAsync();
+    }
+
+    private static Payment RecordedPayment(ProcessPayment.Command command, PaymentStatus status, decimal? amount = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        CorrelationId = command.CorrelationId,
+        OrderId = command.OrderId,
+        Amount = amount ?? command.OrderTotal,
+        Status = status,
+        FailureReason = status == PaymentStatus.Failed ? "Payment declined" : null,
+        CreatedAt = DateTime.UtcNow
+    };
+
+    private static int Charges(params RecordingLogger<ProcessPayment.Handler>[] loggers)
+        => loggers.Sum(l => l.Entries.Count(e => e.Contains(ChargeLogLine)));
+
+    [Fact]
+    public async Task HandleAsync_When_PaymentOptionsSucceed_Then_RecordsPaymentAndEnqueuesSuccessEvent()
+    {
+        // Arrange
+        var command = CreateCommand();
+
         // Act
-        var result = await handler.HandleAsync(command, CancellationToken.None);
+        var result = await DeliverAsync(command);
 
         // Assert
         result.ShouldNotBeNull();
         result.IsError.ShouldBeFalse();
         result.Data.ShouldBeTrue();
 
-        // Called with CancellationToken.None, so a cancellable token proves the publish is bounded.
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentSucceededEvent>(e => e.CorrelationId == correlationId), It.Is<CancellationToken>(t => t.CanBeCanceled)), Times.Once);
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.CorrelationId.ShouldBe(command.CorrelationId);
+        payment.OrderId.ShouldBe(command.OrderId);
+        payment.Amount.ShouldBe(100m);
+        payment.Status.ShouldBe(PaymentStatus.Succeeded);
+        payment.FailureReason.ShouldBeNull();
+
+        // The result goes through the outbox, keyed by the payment's Id.
+        var row = (await ReadOutboxAsync()).ShouldHaveSingleItem();
+        row.Id.ShouldBe(payment.Id);
+        row.Deserialize().ShouldBeOfType<PaymentSucceededEvent>().CorrelationId.ShouldBe(command.CorrelationId);
     }
 
     [Fact]
-    public async Task HandleAsync_When_PaymentOptionsFail_Then_PublishesFailedEventAndReturnsFalseWithError()
+    public async Task HandleAsync_When_PaymentOptionsFail_Then_RecordsDeclineAndEnqueuesFailedEvent()
     {
         // Arrange
-        var correlationId = Guid.NewGuid();
         _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = false });
-
-        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, _logger);
-        var command = new ProcessPayment.Command
-        {
-            CorrelationId = correlationId,
-            OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
-            PaymentToken = "tok_test_0001",
-            CardLast4 = "1234",
-            Email = "test@test.com"
-        };
+        var command = CreateCommand();
 
         // Act
-        var result = await handler.HandleAsync(command, CancellationToken.None);
+        var result = await DeliverAsync(command);
 
         // Assert
         result.ShouldNotBeNull();
@@ -70,7 +138,15 @@ public class ProcessPaymentTests
         result.Data.ShouldBeFalse();
         result.ErrorMessage.ShouldBe("Payment declined");
 
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e => e.CorrelationId == correlationId && e.Reason == "Payment declined"), It.IsAny<CancellationToken>()), Times.Once);
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.Status.ShouldBe(PaymentStatus.Failed);
+        payment.FailureReason.ShouldBe("Payment declined");
+
+        var row = (await ReadOutboxAsync()).ShouldHaveSingleItem();
+        row.Id.ShouldBe(payment.Id);
+        var failed = row.Deserialize().ShouldBeOfType<PaymentFailedEvent>();
+        failed.CorrelationId.ShouldBe(command.CorrelationId);
+        failed.Reason.ShouldBe("Payment declined");
     }
 
     [Theory]
@@ -80,30 +156,22 @@ public class ProcessPaymentTests
     public async Task HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed(string? paymentToken)
     {
         // Arrange - a CreatePaymentCommand queued before SEC-PCI-001 arrives without a token.
-        var correlationId = Guid.NewGuid();
-        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
-
-        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, _logger);
-        var command = new ProcessPayment.Command
-        {
-            CorrelationId = correlationId,
-            OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
-            PaymentToken = paymentToken,
-            Email = "test@test.com"
-        };
+        var command = CreateCommand(paymentToken: paymentToken);
 
         // Act
-        var result = await handler.HandleAsync(command, CancellationToken.None);
+        var result = await DeliverAsync(command);
 
         // Assert - declined, so the saga compensates; not a thrown error that dead-letters it.
         result.IsError.ShouldBeTrue();
         result.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
-        // Called with CancellationToken.None, so a cancellable token proves the publish is bounded.
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e =>
-            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.MissingPaymentTokenReason),
-            It.Is<CancellationToken>(t => t.CanBeCanceled)), Times.Once);
-        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.Status.ShouldBe(PaymentStatus.Failed);
+        payment.FailureReason.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
+
+        var failed = (await ReadOutboxAsync()).ShouldHaveSingleItem().Deserialize().ShouldBeOfType<PaymentFailedEvent>();
+        failed.CorrelationId.ShouldBe(command.CorrelationId);
+        failed.Reason.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
     }
 
     [Theory]
@@ -113,49 +181,242 @@ public class ProcessPaymentTests
     public async Task HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge(string? paymentToken)
     {
         // Arrange - the decline must come before the simulated charge and its log line.
-        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
         var logger = new RecordingLogger<ProcessPayment.Handler>();
 
-        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, logger);
-        var command = new ProcessPayment.Command
-        {
-            CorrelationId = Guid.NewGuid(),
-            OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
-            PaymentToken = paymentToken,
-            Email = "test@test.com"
-        };
-
         // Act
-        await handler.HandleAsync(command, CancellationToken.None);
+        await DeliverAsync(CreateCommand(paymentToken: paymentToken), logger);
 
         // Assert
         logger.Entries.ShouldContain(e => e.Contains("no payment token"));
-        logger.Entries.ShouldNotContain(e => e.Contains("Charging order"));
+        logger.Entries.ShouldNotContain(e => e.Contains(ChargeLogLine));
     }
 
     [Fact]
     public async Task HandleAsync_When_PaymentTokenPresent_Then_LogsTheCharge()
     {
-        // Arrange - the counterpart, so the test above cannot pass on a renamed log line.
-        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        // Arrange - the counterpart, so the tests that count charges cannot pass on a renamed log line.
         var logger = new RecordingLogger<ProcessPayment.Handler>();
 
-        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, logger);
-        var command = new ProcessPayment.Command
-        {
-            CorrelationId = Guid.NewGuid(),
-            OrderId = Guid.NewGuid(),
-            OrderTotal = 100,
-            PaymentToken = "tok_test_0001",
-            Email = "test@test.com"
-        };
-
         // Act
-        await handler.HandleAsync(command, CancellationToken.None);
+        await DeliverAsync(CreateCommand(), logger);
 
         // Assert
-        logger.Entries.ShouldContain(e => e.Contains("Charging order"));
+        Charges(logger).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_When_SameCommandDeliveredTwice_Then_ChargesOnceAndReturnsTheSameResult(bool paymentSucceeds)
+    {
+        // Arrange - a relay retry or a dead-letter replay delivers the identical command again.
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = paymentSucceeds });
+        var command = CreateCommand();
+        var firstLogger = new RecordingLogger<ProcessPayment.Handler>();
+        var secondLogger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var first = await DeliverAsync(command, firstLogger);
+        var second = await DeliverAsync(command, secondLogger);
+
+        // Assert - one charge, and the repeat gets the first delivery's result back.
+        Charges(firstLogger, secondLogger).ShouldBe(1);
+        second.ShouldBe(first);
+        first.Data.ShouldBe(paymentSucceeds);
+
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        // The repeat enqueued nothing: the only result event is the first one.
+        (await ReadOutboxAsync()).ShouldHaveSingleItem().Id.ShouldBe(payment.Id);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_PaymentsSettingChangesBetweenDeliveries_Then_RepeatReturnsTheRecordedResult()
+    {
+        // Arrange - proves the repeat reads the record rather than charging again with new settings.
+        var command = CreateCommand();
+        var secondLogger = new RecordingLogger<ProcessPayment.Handler>();
+        await DeliverAsync(command);
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = false });
+
+        // Act
+        var second = await DeliverAsync(command, secondLogger);
+
+        // Assert
+        second.IsError.ShouldBeFalse();
+        second.Data.ShouldBeTrue();
+        Charges(secondLogger).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_TokenlessCommandDeliveredTwice_Then_DeclinesOnceAndReturnsTheSameDecline()
+    {
+        // Arrange
+        var command = CreateCommand(paymentToken: null);
+        var firstLogger = new RecordingLogger<ProcessPayment.Handler>();
+        var secondLogger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var first = await DeliverAsync(command, firstLogger);
+        var second = await DeliverAsync(command, secondLogger);
+
+        // Assert
+        first.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
+        second.ShouldBe(first);
+        Charges(firstLogger, secondLogger).ShouldBe(0);
+        secondLogger.Entries.ShouldNotContain(e => e.Contains("no payment token"));
+
+        (await ReadPaymentsAsync()).ShouldHaveSingleItem().FailureReason.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
+        (await ReadOutboxAsync()).ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("amount")]
+    [InlineData("order")]
+    [InlineData("correlation")]
+    public async Task HandleAsync_When_RepeatDiffersFromRecordedPayment_Then_ThrowsAndChangesNothing(string differs)
+    {
+        // Arrange - the same checkout with another amount or order, or the same order under another
+        // correlation: never a plain redelivery.
+        var command = CreateCommand();
+        await DeliverAsync(command);
+        var repeat = differs switch
+        {
+            "amount" => CreateCommand(command.CorrelationId, command.OrderId, orderTotal: 150),
+            "order" => CreateCommand(command.CorrelationId, orderId: Guid.NewGuid()),
+            _ => CreateCommand(orderId: command.OrderId)
+        };
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var act = () => DeliverAsync(repeat, logger);
+
+        // Assert - rejected (dead-lettered), not charged, and the recorded payment stands.
+        await Should.ThrowAsync<DataVerificationException>(act);
+        Charges(logger).ShouldBe(0);
+
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.CorrelationId.ShouldBe(command.CorrelationId);
+        payment.OrderId.ShouldBe(command.OrderId);
+        payment.Amount.ShouldBe(100m);
+        payment.Status.ShouldBe(PaymentStatus.Succeeded);
+        (await ReadOutboxAsync()).ShouldHaveSingleItem().Id.ShouldBe(payment.Id);
+    }
+
+    [Theory]
+    [InlineData(PaymentConfiguration.CorrelationIdIndex)]
+    [InlineData(PaymentConfiguration.OrderIdIndex)]
+    public async Task HandleAsync_When_ConcurrentCopyClaimsThePaymentFirst_Then_ReturnsItsResultWithoutCharging(string constraintName)
+    {
+        // Arrange - another copy of the command commits its payment between this copy's look-up and
+        // its claim. The winner declined, while this copy's settings would succeed, so the result
+        // shows whose outcome is returned.
+        var command = CreateCommand();
+        var winner = RecordedPayment(command, PaymentStatus.Failed);
+        var interceptor = new ConcurrentClaimInterceptor(() => CommitPaymentAsync(winner), constraintName);
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+        await using var dbContext = CreateDbContext(interceptor);
+
+        // Act
+        var result = await CreateHandler(dbContext, logger).HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        interceptor.ViolationsRaised.ShouldBe(1);
+        Charges(logger).ShouldBe(0);
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe("Payment declined");
+
+        (await ReadPaymentsAsync()).ShouldHaveSingleItem().Id.ShouldBe(winner.Id);
+        (await ReadOutboxAsync()).ShouldHaveSingleItem().Id.ShouldBe(winner.Id);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ClaimLosesRaceToPaymentWithDifferentAmount_Then_ThrowsDataVerificationException()
+    {
+        // Arrange
+        var command = CreateCommand();
+        var winner = RecordedPayment(command, PaymentStatus.Succeeded, amount: 150);
+        var interceptor = new ConcurrentClaimInterceptor(() => CommitPaymentAsync(winner), PaymentConfiguration.CorrelationIdIndex);
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+        await using var dbContext = CreateDbContext(interceptor);
+
+        // Act
+        var act = () => CreateHandler(dbContext, logger).HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        await Should.ThrowAsync<DataVerificationException>(act);
+        Charges(logger).ShouldBe(0);
+        (await ReadPaymentsAsync()).ShouldHaveSingleItem().Amount.ShouldBe(150m);
+        (await ReadOutboxAsync()).ShouldHaveSingleItem().Id.ShouldBe(winner.Id);
+    }
+
+    [Theory]
+    [InlineData("pk_payments")]
+    [InlineData("pk_outbox_messages")]
+    public async Task HandleAsync_When_ClaimFailsOnAnotherUniqueConstraint_Then_PropagatesTheError(string constraintName)
+    {
+        // Arrange - only the two payment indexes mean "another copy won"; anything else is a fault.
+        var interceptor = new ConcurrentClaimInterceptor(competingWrite: null, constraintName);
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+        await using var dbContext = CreateDbContext(interceptor);
+
+        // Act
+        var act = () => CreateHandler(dbContext, logger).HandleAsync(CreateCommand(), CancellationToken.None);
+
+        // Assert
+        var ex = await Should.ThrowAsync<DbUpdateException>(act);
+        ex.InnerException.ShouldBeOfType<PostgresException>().ConstraintName.ShouldBe(constraintName);
+        Charges(logger).ShouldBe(0);
+        (await ReadPaymentsAsync()).ShouldBeEmpty();
+        (await ReadOutboxAsync()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_PaymentRecorded_Then_SavesResultEventWithTheOutcome()
+    {
+        // Arrange - in production TxBehavior commits both saves at once; here each save is inspected.
+        var recorder = new SaveRecordingInterceptor();
+        await using var dbContext = CreateDbContext(recorder);
+
+        // Act
+        await CreateHandler(dbContext).HandleAsync(CreateCommand(), CancellationToken.None);
+
+        // Assert - the claim first, then the outcome and its result event in one SaveChangesAsync.
+        recorder.Saves.Count.ShouldBe(2);
+        recorder.Saves[0].ShouldBe(new SavedChanges(EntityState.Added, PaymentStatus.Pending, OutboxRowAdded: false));
+        recorder.Saves[1].ShouldBe(new SavedChanges(EntityState.Modified, PaymentStatus.Succeeded, OutboxRowAdded: true));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_RecordedPaymentIsStillPending_Then_ThrowsInsteadOfAcknowledging()
+    {
+        // Arrange - never committed in practice (claim and outcome share a transaction), so a Pending
+        // row is a fault to surface, not a result to return.
+        var command = CreateCommand();
+        await using (var seed = CreateDbContext())
+        {
+            seed.Payments.Add(RecordedPayment(command, PaymentStatus.Pending));
+            await seed.SaveChangesAsync();
+        }
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var act = () => DeliverAsync(command, logger);
+
+        // Assert
+        await Should.ThrowAsync<InvalidOperationException>(act);
+        Charges(logger).ShouldBe(0);
+        (await ReadOutboxAsync()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Handler_When_Inspected_Then_DoesNotDependOnTheEventBus()
+    {
+        // Arrange
+        var parameters = typeof(ProcessPayment.Handler).GetConstructors().Single().GetParameters();
+
+        // Act & Assert - results go through the outbox; nothing is published from the handler.
+        parameters.ShouldNotContain(p => p.ParameterType == typeof(IEventBus));
+        parameters.ShouldContain(p => p.ParameterType == typeof(IOutbox));
     }
 
     [Theory]
@@ -193,6 +454,66 @@ public class ProcessPaymentTests
 
         // Act & Assert - Payments works from the token only.
         properties.ShouldNotContain(p => string.Equals(p.Name, cardField, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Simulates another copy of the command claiming the same payment between this copy's look-up
+    /// and its claim: on the claim's save it commits <c>competingWrite</c> through another context,
+    /// then fails the save the way PostgreSQL does when a unique index rejects the second row. EF
+    /// InMemory does not enforce unique indexes, so it cannot raise this by itself.
+    /// </summary>
+    private sealed class ConcurrentClaimInterceptor(Func<Task>? competingWrite, string constraintName) : SaveChangesInterceptor
+    {
+        public int ViolationsRaised { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            var claims = eventData.Context?.ChangeTracker.Entries<Payment>().Any(e => e.State == EntityState.Added) ?? false;
+            if (!claims || ViolationsRaised > 0)
+            {
+                return result;
+            }
+
+            ViolationsRaised++;
+            if (competingWrite is not null)
+            {
+                await competingWrite();
+            }
+
+            throw new DbUpdateException(
+                "An error occurred while saving the entity changes.",
+                new PostgresException(
+                    $"duplicate key value violates unique constraint \"{constraintName}\"",
+                    "ERROR",
+                    "ERROR",
+                    PostgresErrorCodes.UniqueViolation,
+                    constraintName: constraintName));
+        }
+    }
+
+    private sealed record SavedChanges(EntityState PaymentState, PaymentStatus PaymentStatus, bool OutboxRowAdded);
+
+    /// <summary>Notes, for each save, the payment's state and status and whether an outbox row is added.</summary>
+    private sealed class SaveRecordingInterceptor : SaveChangesInterceptor
+    {
+        public List<SavedChanges> Saves { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            var tracker = eventData.Context!.ChangeTracker;
+            var payment = tracker.Entries<Payment>().Single();
+            Saves.Add(new SavedChanges(
+                payment.State,
+                payment.Entity.Status,
+                tracker.Entries<OutboxMessage>().Any(e => e.State == EntityState.Added)));
+            return ValueTask.FromResult(result);
+        }
     }
 
     /// <summary>Keeps each formatted log message.</summary>
