@@ -1,4 +1,5 @@
-﻿using OpenIdentity.App.Services;
+﻿using Mango.Core.Auth;
+using OpenIdentity.App.Services;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace OpenIdentity.App.Controllers;
@@ -38,7 +39,9 @@ public class AuthorizationController(
         var principal = await CreatePrincipalAsync(user);
 
         principal.SetScopes(request.GetScopes());
-        principal.SetResources("mango");
+        // Every API's audience ("aud"). Each API accepts only tokens naming its own, and the SPA,
+        // Mango.Web and services forwarding the user's token call all of them.
+        principal.SetResources(ApiAudiences.All);
 
         // Include the ID context
         principal.SetDestinations(GetDestinations);
@@ -63,6 +66,8 @@ public class AuthorizationController(
 
             var principal = new ClaimsPrincipal(identity);
             principal.SetScopes(request.GetScopes());
+            // Deliberately no resources: a machine token names no API audience, so no Mango API
+            // accepts it. Services forward the user's token instead (SEC-AUTH-002, OQ-2).
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
@@ -117,7 +122,10 @@ public class AuthorizationController(
 
             var principal = await CreatePrincipalAsync(user);
             principal.SetScopes(request.GetScopes());
-            principal.SetResources("mango");
+            // Set on every exchange, not derived from the scopes: a code exchange carries no scope
+            // parameter (OpenIddict restores the granted scopes only after this action returns),
+            // and a refresh of a token issued before the per-API audiences must gain them too.
+            principal.SetResources(ApiAudiences.All);
             principal.SetDestinations(GetDestinations);
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
