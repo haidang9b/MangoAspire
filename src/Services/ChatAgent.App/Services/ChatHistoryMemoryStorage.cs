@@ -17,9 +17,9 @@ namespace ChatAgent.App.Services;
 /// <para>
 /// The cache is bounded twice: by conversation count (<see cref="ChatHistoryOptions.CacheSizeLimit"/>)
 /// and by idle time (<see cref="ChatHistoryOptions.CacheSlidingExpirationMinutes"/>). Each cached
-/// conversation is trimmed to the prompt window by <c>AgentService</c>. Every message is persisted as
-/// it is appended, so an evicted or refused entry costs one indexed read on the next turn and
-/// loses nothing.
+/// conversation is trimmed to the prompt window, on load here and after each turn by
+/// <c>AgentService</c>. Every message is persisted as it is appended, so an evicted or refused
+/// entry costs a reload on the next turn (two queries: a count and one page) and loses nothing.
 /// </para>
 /// <para>
 /// An <see cref="IMemoryCache"/> rather than <c>HybridCache</c>: HybridCache hands out copies of
@@ -98,6 +98,9 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
                 else if (message.Role == ChatMessageRole.Assistant)
                     chatHistory.AddAssistantMessage(message.Content);
             }
+
+            // Paginate never returns fewer than 10 rows, so a window smaller than that is cut here.
+            ChatHistoryWindow.TrimToRecent(chatHistory, _messagesToLoad);
 
             // A full cache refuses the entry rather than growing; the history is still returned,
             // and the next turn reloads it from the database.

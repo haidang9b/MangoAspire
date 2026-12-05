@@ -95,6 +95,32 @@ public class ChatHistoryMemoryStorageTests
     }
 
     [Fact]
+    public async Task GetChatHistoryAsync_When_PromptWindowIsSmallerThanAPage_Then_KeepsOnlyTheWindow()
+    {
+        // Arrange
+        // Paginate never returns fewer than 10 rows, whatever page size is asked for.
+        _repository
+            .Setup(x => x.GetRecentMessagesAsync("user-1", It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync(new PaginatedItems<ChatMessageDto>(
+                1,
+                10,
+                10,
+                [.. Enumerable.Range(1, 10).Select(i => new ChatMessageDto
+                {
+                    UserId = "user-1",
+                    Role = i % 2 == 1 ? ChatMessageRole.User : ChatMessageRole.Assistant,
+                    Content = $"m{i}",
+                })]));
+        using var storage = CreateStorage(new ChatHistoryOptions { PromptTurns = 2 });
+
+        // Act
+        var history = await storage.GetChatHistoryAsync("user-1");
+
+        // Assert
+        history.Select(m => m.Content).ShouldBe(["You are Mango AI.", "m7", "m8", "m9", "m10"]);
+    }
+
+    [Fact]
     public async Task GetChatHistoryAsync_When_CacheIsFull_Then_AnotherCustomerIsServedWithoutBeingCached()
     {
         // Arrange

@@ -12,12 +12,14 @@ public class AIAgentConfiguration
 
     /// <summary>
     /// Cap on the tokens the chat model may generate per call, sent as
-    /// <c>max_completion_tokens</c>. <c>0</c> sends no cap.
+    /// <c>max_completion_tokens</c>. <c>0</c> or a negative value sends no cap.
     /// </summary>
     /// <remarks>
     /// Far above a typical answer on purpose: on a reasoning deployment the cap also counts the
-    /// model's reasoning tokens, and a cap it spends on reasoning alone returns an empty draft. Each
-    /// tool round-trip is a separate call with its own cap.
+    /// model's reasoning tokens. A draft that stops at the cap (finish reason <c>length</c>) or
+    /// comes back with no text is never verified or shown: the customer gets
+    /// <see cref="GuardOptions.UnverifiedMessage"/> and a warning naming this setting is logged.
+    /// Each tool round-trip is a separate call with its own cap.
     /// </remarks>
     public int MaxOutputTokens { get; set; } = 4096;
 

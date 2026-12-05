@@ -6,7 +6,8 @@
 /// </summary>
 /// <remarks>
 /// The database is the source of truth - every message is persisted as it is appended - so
-/// everything here bounds a copy. Dropping a cached conversation costs one indexed read, never data.
+/// everything here bounds a copy. Dropping a cached conversation costs a reload on its next turn
+/// (two queries: a count and one page of <c>chat_messages</c>), never data.
 /// </remarks>
 public class ChatHistoryOptions
 {
@@ -22,8 +23,11 @@ public class ChatHistoryOptions
     /// </summary>
     public int PromptCharBudget { get; set; } = 12000;
 
-    /// <summary>Conversations kept in memory at once. A conversation past the limit is served
-    /// straight from the database until room frees up.</summary>
+    /// <summary>
+    /// Conversations kept in memory at once. A conversation past the limit is served straight from
+    /// the database, and the cache compacts in the background - dropping about 5% of its
+    /// entries, least recently used first - to make room. <c>0</c> (or less) never caches.
+    /// </summary>
     public int CacheSizeLimit { get; set; } = 1000;
 
     /// <summary>Minutes a cached conversation survives without a turn.</summary>
