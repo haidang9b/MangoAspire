@@ -130,11 +130,12 @@ public class ResponseGuard : IResponseGuard
         var systemPrompt = $"{ReviewPrompt}\n\n{_fence.SystemPromptDirective}";
 
         var raw = await _chatClient.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
-        var json = GuardChatClient.ExtractJson(raw);
 
-        if (json is null)
+        if (string.IsNullOrWhiteSpace(raw))
         {
-            _logger.LogWarning("Response guard returned no usable verdict; fail-open is {FailOpen}.", _options.FailOpen);
+            // No reply at all: the call failed, timed out or came back empty. An unavailable
+            // model is the one case FailOpen covers; a reply without a verdict is handled below.
+            _logger.LogWarning("Response guard model gave no reply; fail-open is {FailOpen}.", _options.FailOpen);
 
             // Fail-open covers an unavailable model, not an unmet deterministic finding: a soft
             // finding stands on its own evidence and does not need the reviewer to confirm it.
@@ -149,17 +150,10 @@ public class ResponseGuard : IResponseGuard
                 : ReviewVerdict.Reject(_options.UnverifiedMessage, "guard unavailable");
         }
 
-        var verdict = json.Value.TryGetProperty("verdict", out var verdictElement)
-            ? verdictElement.GetString()?.ToLowerInvariant()
-            : null;
-
-        var content = json.Value.TryGetProperty("content", out var contentElement)
-            ? contentElement.GetString()
-            : null;
-
-        var reason = json.Value.TryGetProperty("reason", out var reasonElement)
-            ? reasonElement.GetString()
-            : null;
+        var json = GuardChatClient.ExtractJson(raw);
+        var verdict = GuardChatClient.ReadString(json, "verdict")?.ToLowerInvariant();
+        var content = GuardChatClient.ReadString(json, "content");
+        var reason = GuardChatClient.ReadString(json, "reason");
 
         switch (verdict)
         {
@@ -182,13 +176,15 @@ public class ResponseGuard : IResponseGuard
                 return ReviewVerdict.Reject(_options.UnverifiedMessage, reason);
 
             default:
-                // "revised" with no replacement text, or an unrecognised verdict. Treat it
-                // the same as an unavailable guard rather than sending unreviewed text.
-                _logger.LogWarning("Response guard returned an unusable verdict {Verdict}.", verdict);
+                // No JSON, no verdict, "revised" with no replacement text, or an unrecognised
+                // verdict. The model answered, so this is not an outage, and the reviewer reads
+                // retrieved text that may carry an injection; derailing it must not ship the draft
+                // unreviewed. Rejected whatever FailOpen says.
+                _logger.LogWarning(
+                    "Response guard returned an unusable verdict {Verdict}; rejecting regardless of fail-open.",
+                    verdict ?? "(none)");
 
-                return _options.FailOpen && factCheck.Passed
-                    ? ReviewVerdict.Approve(draft, "unusable verdict")
-                    : ReviewVerdict.Reject(_options.UnverifiedMessage, "unusable verdict");
+                return ReviewVerdict.Reject(_options.UnverifiedMessage, "unusable verdict");
         }
     }
 

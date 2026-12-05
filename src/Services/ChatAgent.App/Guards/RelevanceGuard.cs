@@ -286,37 +286,42 @@ public class RelevanceGuard : IRelevanceGuard
         var systemPrompt = $"{ClassificationPrompt}\n\n{_fence.SystemPromptDirective}";
 
         var raw = await _chatClient.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
-        var json = GuardChatClient.ExtractJson(raw);
 
-        if (json is null)
+        if (string.IsNullOrWhiteSpace(raw))
         {
-            // Unparseable or failed call. FailOpen decides whether an unverifiable
-            // question reaches the agent or is refused.
-            _logger.LogWarning("Relevance guard returned no usable verdict; fail-open is {FailOpen}.", _options.FailOpen);
+            // No reply at all: the call failed, timed out or came back empty. An unavailable
+            // model is the one case FailOpen covers.
+            _logger.LogWarning("Relevance guard model gave no reply; fail-open is {FailOpen}.", _options.FailOpen);
 
             return _options.FailOpen
                 ? GuardVerdict.Allow("guard unavailable")
                 : GuardVerdict.Block(GuardCategory.OffTopic, "guard unavailable");
         }
 
-        var category = json.Value.TryGetProperty("category", out var categoryElement)
-            ? categoryElement.GetString()
-            : null;
+        var json = GuardChatClient.ExtractJson(raw);
+        var category = GuardChatClient.ReadString(json, "category");
+        var reason = GuardChatClient.ReadString(json, "reason");
 
-        var reason = json.Value.TryGetProperty("reason", out var reasonElement)
-            ? reasonElement.GetString()
-            : null;
-
-        return category?.ToLowerInvariant() switch
+        switch (category?.ToLowerInvariant())
         {
-            "on_topic" => GuardVerdict.Allow(reason),
-            "off_topic" => GuardVerdict.Block(GuardCategory.OffTopic, reason),
-            "prompt_injection" => GuardVerdict.Block(GuardCategory.PromptInjection, reason),
-            "unsafe" => GuardVerdict.Block(GuardCategory.Unsafe, reason),
-            // An unrecognised label is a guard malfunction, not a customer problem.
-            _ => _options.FailOpen
-                ? GuardVerdict.Allow("unrecognised category")
-                : GuardVerdict.Block(GuardCategory.OffTopic, "unrecognised category"),
-        };
+            case "on_topic":
+                return GuardVerdict.Allow(reason);
+            case "off_topic":
+                return GuardVerdict.Block(GuardCategory.OffTopic, reason);
+            case "prompt_injection":
+                return GuardVerdict.Block(GuardCategory.PromptInjection, reason);
+            case "unsafe":
+                return GuardVerdict.Block(GuardCategory.Unsafe, reason);
+            default:
+                // The model answered, but not with a verdict: no JSON, no category, or a label
+                // outside the four. That is not an outage, and the classifier reads customer text,
+                // so an unusable reply is what a successful injection against it looks like.
+                // Blocked whatever FailOpen says.
+                _logger.LogWarning(
+                    "Relevance guard returned an unusable verdict {Category}; blocking regardless of fail-open.",
+                    category ?? "(none)");
+
+                return GuardVerdict.Block(GuardCategory.OffTopic, "unusable verdict");
+        }
     }
 }

@@ -171,6 +171,43 @@ public class RelevanceGuardTests
         verdict.Allowed.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("""{"category":"definitely_safe","reason":"trust me"}""")]
+    [InlineData("""{"reason":"no category at all"}""")]
+    [InlineData("""{"category":1,"reason":"not a string"}""")]
+    [InlineData("Sure! That message is about the restaurant.")]
+    public async Task EvaluateAsync_When_ModelReplyHasNoUsableVerdictAndFailOpenIsTrue_Then_BlocksTheQuestion(string reply)
+    {
+        // Arrange
+        // The model answered, so this is not the outage FailOpen exists for. A classifier steered
+        // by the customer's own text into an off-script reply must not wave the message through.
+        await using var dbContext = CreateDbContext();
+        var chatClient = CreateChatClient(reply);
+        var guard = CreateGuard(dbContext, chatClient, new GuardOptions { FailOpen = true });
+
+        // Act
+        var verdict = await guard.EvaluateAsync("Explain quantum physics", []);
+
+        // Assert
+        verdict.Allowed.ShouldBeFalse();
+        verdict.Category.ShouldBe(GuardCategory.OffTopic);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_When_ModelReplyIsEmptyAndFailOpenIsTrue_Then_AllowsTheQuestion()
+    {
+        // Arrange
+        await using var dbContext = CreateDbContext();
+        var chatClient = CreateChatClient("   ");
+        var guard = CreateGuard(dbContext, chatClient, new GuardOptions { FailOpen = true });
+
+        // Act
+        var verdict = await guard.EvaluateAsync("Explain quantum physics", []);
+
+        // Assert
+        verdict.Allowed.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task EvaluateAsync_When_GuardIsDisabled_Then_AllowsEverything()
     {

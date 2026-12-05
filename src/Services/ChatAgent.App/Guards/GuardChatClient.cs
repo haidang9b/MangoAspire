@@ -115,4 +115,15 @@ public class GuardChatClient
             return null;
         }
     }
+
+    /// <summary>
+    /// A string property of an extracted verdict, or null when the verdict, the property or a
+    /// string value is missing - rather than throwing on a malformed reply and failing the turn.
+    /// </summary>
+    public static string? ReadString(JsonElement? json, string property)
+        => json is { ValueKind: JsonValueKind.Object } verdict
+            && verdict.TryGetProperty(property, out var element)
+            && element.ValueKind == JsonValueKind.String
+                ? element.GetString()
+                : null;
 }
