@@ -47,8 +47,11 @@ on i18next 26. Document and ticket ACs are checked by reading the files plus
   - `ChatAgent.App` restore resolves `Microsoft.SemanticKernel.Abstractions` 1.78.0 (AC-4).
 - Priority 3 (edge):
   - i18next 26: `pnpm ls` shows no unmet peer for `react-i18next`; grep for the removed options (AC-7).
-  - EN↔VI switching: `tests/e2e/tests/low-stock.spec.ts` ("shows Vietnamese labels after switching
-    the language") and `coupons.spec.ts` (Vietnamese duplicate-code message) (AC-8, lead e2e).
+  - EN↔VI switching: `tests/e2e/tests/language.spec.ts` ("switches the navbar from English to
+    Vietnamese and back", added by this ticket: signed out, EN → VI → EN on the navbar's Login button
+    and the selector's label); `low-stock.spec.ts` ("shows Vietnamese labels after switching the
+    language") and `coupons.spec.ts` (Vietnamese duplicate-code message) cover EN → VI on admin
+    pages (AC-8, lead e2e).
 - Priority 4 (docs and tickets): read `docs/architecture/overview.md`, the two new tickets and
   `.agent/memory/domains/identity.md` (AC-11, AC-12, AC-13).
 

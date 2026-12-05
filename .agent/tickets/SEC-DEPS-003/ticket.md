@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:21:20Z
-updatedUtc: 2026-12-05T06:50:20Z
+updatedUtc: 2026-12-05T07:06:52Z
 completedUtc: null
 tags: [security, dependencies, nuget, frontend, identity]
 ---
@@ -18,8 +18,8 @@ struck through as skipped. Do not maintain progress anywhere else.
 
 # SEC-DEPS-003 — Dependency updates since SEC-DEPS-002
 
-> **Status note (2026-12-05):** implementation done; waiting on lead review + e2e (AC-8 EN↔VI
-> switching, AC-10 Duende 7.4.15 sign-in/sign-out).
+> **Status note (2026-12-05):** implementation done; lead review done and e2e passed (48/48, AC-10
+> ticked). Waiting on the lead's run of `language.spec.ts` for AC-8 (EN → VI → EN).
 
 ## Plan
 *Approved by the user before Step 2 starts.*
@@ -145,8 +145,9 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
   - [x] Review fixes applied (2026-12-05 review triage): sign-out e2e spec
         `tests/e2e/tests/auth-logout.spec.ts`, AC-6 baseline wording and count (20), licence wording,
         OQ-2 matrix, frontend-spa minimatch wording — `pnpm --dir tests/e2e typecheck` exit 0
-  - [ ] Lead e2e: AC-8 (EN↔VI switching) and AC-10 (Duende 7.4.15 sign-in, and sign-out through
-        `auth-logout.spec.ts`) — pending lead e2e/manual
+  - [x] Lead e2e for AC-10 — 2026-12-05 on `331840b`: `pnpm --dir tests/e2e test` 48 passed;
+        `auth.setup.ts` and `auth-logout.spec.ts` passed on Duende 7.4.15
+  - [ ] Lead run of `language.spec.ts` for AC-8 (EN → VI → EN) — pending lead e2e; the lead ticks AC-8
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — `docs/architecture/overview.md` (Licensing),
         `docs/PACKAGE_MANAGEMENT.md` (advisories and deprecations)
@@ -164,7 +165,7 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
   src/UI/mango-ui/src/i18n.ts (read), src/UI/mango-ui/src/components/Navbar/LanguageSelector.tsx (read),
   src/Services/Identity.API/Extensions/IdentityServerExtensions.cs (read),
   src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs (read),
-  tests/e2e/tests/auth-logout.spec.ts, tests/e2e/README.md
+  tests/e2e/tests/auth-logout.spec.ts, tests/e2e/tests/language.spec.ts, tests/e2e/README.md
 - Docs: specs/dependency-updates-2026-12/, docs/architecture/overview.md (Licensing),
   docs/PACKAGE_MANAGEMENT.md (Checking for Advisories and Deprecations)
 - Memory: .agent/memory/domains/identity.md, .agent/memory/domains/frontend-spa.md,
@@ -273,3 +274,12 @@ longer claim the key can never come from configuration; OQ-2's matrix has no Unk
 frontend-spa.md says the floor keeps minimatch on 11.x and the lockfile pins 11.0.10. While writing
 the spec found that Duende's sign-out stops on its signed-out page (no auto-redirect); recorded as a
 gotcha and in identity.md.
+
+Lead e2e (same day, AppHost from this worktree, Duende default, branch at `331840b`):
+`pnpm --dir tests/e2e test` -> 48 passed (1.2m), exit 0. `auth.setup.ts` signed in the seed customer
+and admin on Duende 7.4.15; `auth-logout.spec.ts` "signs out at the identity provider and returns to
+the SPA signed out" passed (4.5s); the three Vietnamese specs passed (`coupons.spec.ts:254`,
+`low-stock.spec.ts:172`, `low-stock.spec.ts:213`). AC-10 ticked. The suite only proved EN → VI, so
+added `tests/e2e/tests/language.spec.ts` "switches the navbar from English to Vietnamese and back"
+(signed out; Login button and selector label checked after each switch) plus its README row;
+typecheck exit 0. AC-8 stays open for the lead's run of it.
