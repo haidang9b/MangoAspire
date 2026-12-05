@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:23:17Z
-updatedUtc: 2026-12-05T06:46:40Z
+updatedUtc: 2026-12-05T07:11:28Z
 completedUtc: null
 tags: [chat-agent, rate-limiting, cost, guards, jwt]
 ---
@@ -126,9 +126,9 @@ Out:
 - `max_completion_tokens` must be accepted by the configured deployment; on a reasoning model the
   cap includes reasoning tokens, hence the generous default (OQ-4). Manual check on the stack.
 - Blocking unusable guard replies can refuse more customers if a guard model is non-conformant;
-  the warning logs make that measurable (OQ-1, OQ-8).
-- OQ-1..OQ-8 analysed in `specs/chat-limits/open-questions.md`; all decided under the user's blanket
-  approval.
+  the warning logs make that measurable (OQ-1, OQ-8, OQ-9).
+- OQ-1..OQ-9 analysed in `specs/chat-limits/open-questions.md`; all decided under the user's blanket
+  approval (OQ-9 added in review round 1).
 
 ## Steps
 - [x] **Step 1 — Scope and plan**
@@ -167,6 +167,17 @@ Out:
         `identity.md` (JwtBearer `sub` → `NameIdentifier` in the APIs) and its index line;
         `ops/commands.md` (whole-solution format verify fails on master; new files need a BOM)
   - [x] ~~set activeTicketId~~ — skipped: parallel run (six agents; `.agent/state/current.json` untouched)
+  - [x] Code-review fixes (lead review round 1, 2026-12-05; all 13 findings applied) — empty guard
+        reply is unusable, new OQ-9 (`7904a42`); capped or empty draft falls back, per-conversation
+        lock on the cached history, cache holds the stored text, cold load trimmed (`4a7ff83`);
+        in-flight limiter scope and release tests, test app disposed (`140054c`); docs
+        (`041638e`); OQ authority lines, Status on the Owner line, OQ-4 recommendation without the
+        implementation note, AC-17..AC-22, AC-10 backed by a wire test. Re-verified:
+        `dotnet test tests/Services/ChatAgent.App.Tests` →
+        `Passed!  - Failed: 0, Passed: 274, Skipped: 0, Total: 274`; `dotnet build MangoAspire.sln`
+        → `107 Warning(s)`, `0 Error(s)`, the same normalised list as before, and a
+        `--no-incremental` ChatAgent rebuild → `0 Warning(s)`; `dotnet format --verify-no-changes
+        --include <the 14 changed .cs files>` → exit 0; `sync-agent-harness.ps1 -Check` → OK
   - [ ] Lead review and e2e (AC-15, AC-16), then ship: spec `shipped`, ticket `completed` —
         implementation done; waiting on lead review + e2e
 
@@ -178,7 +189,12 @@ Out:
   `7579a51` fix(chat-agent): limit guard fail-open to a missing model reply,
   `76417d4` test(chat-agent): pin the decided chat history and output limits,
   `f6deb5c` docs(chat-agent): document chat limits and guard fail-open,
-  plus the ticket/memory commit that records this
+  `d2bb7f1` chore(harness): record SEC-CHAT-001 evidence, ticket and memory;
+  review round 1: `7904a42` fix(chat-agent): treat an empty guard reply as an unusable verdict,
+  `4a7ff83` fix(chat-agent): fall back on a capped draft and guard the cached history,
+  `140054c` test(chat-agent): pin the in-flight limiter's scope and release,
+  `041638e` docs(chat-agent): document the guard and output-cap review fixes,
+  plus the spec/ticket commit that records this
 - PRs: none (the lead opens it after review and e2e)
 - Files: `src/Services/ChatAgent.App/Extensions/RateLimitingExtensions.cs`,
   `src/Services/ChatAgent.App/Routes/ChatRoute.cs`,
@@ -226,6 +242,26 @@ Out:
   no TestHost package is needed; the route test reads the real endpoint built by `MapChatRoutes`
   on `WebApplication.CreateSlimBuilder()`. Principals come from `new JwtBearerOptions().TokenHandlers`.
 - Tests go in the existing `tests/Services/ChatAgent.App.Tests` project.
+- **Review round 1:**
+  - **`GuardChatClient.CompleteAsync` returns null only from its failure and timeout handlers**, and
+    `""` for a successful empty reply; both guards apply `FailOpen` to null alone (OQ-9).
+  - **A capped or empty draft returns null from `GenerateDraftAsync`** and the turn answers with
+    `UnverifiedMessage` (review verdict left null, as on the error path) without calling the
+    response guard. The stop cause is read from the connector's `FinishReason` metadata,
+    compared case-insensitively to `length`; a test through the real
+    `AzureOpenAIChatCompletionService` pins the key and value.
+  - **The per-conversation lock is `lock (chatHistory)` on the cached instance.** Only
+    `AgentService` and the storage touch it, and the storage builds it before caching. Each turn
+    takes the lock twice (append the question and snapshot the prompt; append the answer and
+    trim), and never across a model call or guard call. Turns of one customer can interleave
+    when the concurrency limit is off, but a read never races a change and the last step of any
+    turn is a trim.
+  - **The cache stores the column-width text** (`storedQuestion`, and the answer truncated to
+    `ChatMessageConfiguration.MaxContentLength`); the customer still receives the full answer.
+  - **AC-10 is backed by the request body**, not just the settings flag: the real connector over a
+    capturing `HttpClient`. The live deployment's acceptance stays with AC-16 (manual).
+  - Negative `MaxOutputTokens` means no cap, documented rather than rejected: the existing options
+    have no validation layer, and `> 0` is the only branch that sends the parameter.
 
 ## Gotchas
 - The rate limiter middleware applies one `EnableRateLimitingAttribute` per endpoint (the last
@@ -240,9 +276,18 @@ Out:
 - Parallel agents share the session scratchpad: a sibling overwrote `baseline-warnings.txt`
   mid-run. The comparison still held (107 before and after, identical lists once worktree paths
   are stripped), but scratch files need ticket-prefixed names.
+- `Paginate` (`Mango.Core.Pagination`) never returns fewer than 10 rows, so a smaller requested
+  page silently gets 10.
+- A `MemoryCache` over its `SizeLimit` refuses the new entry and compacts in the background, about
+  5% of entries, least recently used first: other customers' conversations are evicted.
+- `GetRecentMessagesAsync` is two queries (a count, then the page), not one.
+- An incremental `dotnet build` does not re-report warnings for projects that are already up to
+  date; use `--no-incremental` on the affected projects to see their warnings.
 
 ## Open Questions
-See `specs/chat-limits/open-questions.md` (OQ-1..OQ-8, all decided 2026-12-05).
+See `specs/chat-limits/open-questions.md` (OQ-1..OQ-9, all decided 2026-12-05). OQ-1, OQ-6, OQ-7,
+OQ-8 and OQ-9 are security calls whose Decides is the security lead; the lead raises them with the
+user for explicit confirmation.
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -276,3 +321,8 @@ See `specs/chat-limits/open-questions.md` (OQ-1..OQ-8, all decided 2026-12-05).
   build 107 warnings, identical to the baseline; format clean on the 17 changed files; harness
   check OK. AC-1..AC-14 and both non-functional items ticked with evidence.
 - Status `awaiting_approval`: implementation done; waiting on lead review + e2e (AC-15, AC-16).
+- Lead code review, round 1: approved with 2 important, 6 minor and 5 nit findings, all applied.
+  The important two: an empty guard reply still failed open (new OQ-9, decided under the same
+  blanket approval), and a draft cut off at the output cap reached the customer blank or truncated.
+  ChatAgent tests 224 → 256 → 274; build still 107 warnings, none in ChatAgent; spec lint OK with
+  AC-17..AC-22 ticked.

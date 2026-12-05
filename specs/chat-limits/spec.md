@@ -43,9 +43,11 @@ for everyone or run up model cost, and let a manipulated guard wave a message th
   `History:CacheSizeLimit` conversations and a sliding expiry of
   `History:CacheSlidingExpirationMinutes`; each conversation keeps at most the prompt window
   (OQ-5).
-- `Guard:FailOpen` covers only a guard call that produced no reply (failed, timed out, empty). Any
-  reply without a usable verdict blocks the question (relevance guard, OQ-1) or rejects the draft
-  (response guard, OQ-8).
+- `Guard:FailOpen` covers only a guard call that produced no reply (failed or timed out). Any
+  reply without a usable verdict, an empty reply from a successful call included (OQ-9), blocks the
+  question (relevance guard, OQ-1) or rejects the draft (response guard, OQ-8).
+- A draft that stops at the output cap or has no text is never verified or shown: the customer
+  gets the unverified-answer fallback (OQ-4).
 - Unit tests; `docs/CHAT_AGENT_RAG.md`; a memory note on JwtBearer claim mapping.
 
 ### Out
@@ -86,6 +88,7 @@ for everyone or run up model cost, and let a manipulated guard wave a message th
 - [x] OQ-6: Should the limiter's fallback for a principal without a subject stay IP-based? — owner: security lead
 - [x] OQ-7: The per-minute window is not enforced on `POST /api/chat`; should this ticket fix it? — owner: security lead
 - [x] OQ-8: Should the response reviewer follow the OQ-1 rule, so `FailOpen` covers only a missing reply and an unusable verdict rejects the draft? — owner: security lead
+- [x] OQ-9: Does an empty reply from a successful guard call count as unusable? — owner: security lead
 
 ## Related
 - Ticket: `.agent/tickets/SEC-CHAT-001/ticket.md`

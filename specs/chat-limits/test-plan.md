@@ -10,10 +10,14 @@ covers it, mirroring the source folders:
   route test reads the real `POST /api/chat` metadata from `MapChatRoutes`.
 - `Services/ChatHistoryWindowTests.cs`: the prompt window and the per-conversation trim.
 - `Services/AgentServiceHistoryTests.cs`: what the model receives (history and execution settings)
-  and what stays cached.
+  and what stays cached. Two tests put the real `AzureOpenAIChatCompletionService` over an
+  `HttpClient` with a capturing handler, to check the request body and how a `length` stop reaches
+  the response metadata.
 - `Services/ChatHistoryMemoryStorageTests.cs`: cache hits, the size limit and sliding expiry (a
   test `TimeProvider`), with the repository mocked behind a real `IServiceScopeFactory`.
 - `Guards/RelevanceGuardTests.cs`, `Guards/ResponseGuardTests.cs`: the fail-open split.
+- `Guards/GuardChatClientTests.cs`: null only for a failed or timed-out call, a string otherwise.
+- `Configurations/ChatHistoryOptionsTests.cs`: the decided defaults.
 
 A live model and the gateway are needed for AC-15 and AC-16; the lead checks them on the running
 stack.
@@ -36,6 +40,12 @@ stack.
 | AC-14 |      x       |             |            |        |
 | AC-15 |              |             |            |   x    |
 | AC-16 |              |             |            |   x    |
+| AC-17 |      x       |             |            |        |
+| AC-18 |      x       |             |            |        |
+| AC-19 |      x       |             |            |        |
+| AC-20 |      x       |             |            |        |
+| AC-21 |      x       |             |            |        |
+| AC-22 |      x       |             |            |        |
 
 ## Scenarios
 - Priority 1 (main flow): two customers on one gateway IP keep separate window and concurrency
@@ -48,7 +58,10 @@ stack.
   missing reply still follows `FailOpen` (AC-7, AC-8); unusable reviewer replies reject (AC-14); a
   subject-less principal partitions by IP (AC-12); a concurrency rejection spends no window permit
   (AC-13); a single earlier message larger than the budget is dropped; `MaxOutputTokens = 0` sends
-  no cap.
+  no cap; an empty guard reply blocks or rejects (AC-17); a draft cut off at the cap or without text
+  falls back (AC-18); concurrent turns on one history (AC-19); an over-long answer is cached as
+  stored (AC-20); a window smaller than a page (AC-21); non-chat requests and a window rejection
+  leave the in-flight bound alone (AC-22).
 - Priority 4 (runtime): AC-15 and AC-16 on the running stack.
 
 ## Risks

@@ -6,8 +6,7 @@ open questions.
 
 ## OQ-1 — When the relevance classifier replies but its verdict is unusable (an unknown or missing category, or no JSON), should the message be blocked regardless of `Guard:FailOpen`?
 
-**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (B — FailOpen covers a missing reply only)
+**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (B — FailOpen covers a missing reply only)
 **Traced to:** AC-7, AC-8
 
 ### Problem statement
@@ -84,6 +83,7 @@ Trade-off accepted: a non-conformant classifier now refuses instead of allowing.
 
 ### Stakeholder decision / confirmation
 - **Decides:** security lead · **Question:** Should any classifier reply without a usable verdict block the message regardless of `FailOpen`, leaving `FailOpen` only for a call that produced no reply? · **Needed by:** before SEC-CHAT-001 implementation (2026-12-05)
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
 - **Until then:** nothing.
 
 ### Information gaps
@@ -91,8 +91,7 @@ Trade-off accepted: a non-conformant classifier now refuses instead of allowing.
 
 ## OQ-2 — Should this ticket add a daily per-user token quota, and with what scope?
 
-**Owner:** PO · **Outcome:** needs-decision · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — defer to a follow-up ticket)
+**Owner:** PO · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — defer to a follow-up ticket)
 **Traced to:** no AC: deferred to a follow-up ticket, so this ticket changes nothing for it
 
 ### Problem statement
@@ -165,8 +164,7 @@ until the follow-up ships.
 
 ## OQ-3 — What bounds the earlier conversation sent to the model each turn (last N turns, a token or character budget, or both), and with what values?
 
-**Owner:** PO · **Outcome:** recommended · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (C — last 6 turns within 12,000 characters)
+**Owner:** PO · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (C — last 6 turns within 12,000 characters)
 **Traced to:** AC-3, AC-9
 
 ### Problem statement
@@ -223,8 +221,8 @@ Risk / compliance (Low).
 for a ceiling and costs a package, so C, the cheapest bound that caps both count and size, wins.
 
 ### PO recommendation & rationale
-**Recommend C** with `History:PromptTurns = 6` and `History:PromptCharBudget = 12000`. Six turns
-covers a normal ordering exchange, and cart and order state come from tools rather than history.
+**Recommend C:** the last 6 turns, within 12,000 characters. Six turns covers a normal ordering
+exchange, and cart and order state come from tools rather than history.
 Trade-off accepted: details older than six turns are forgotten.
 
 ### Risks & dependencies
@@ -240,9 +238,8 @@ Trade-off accepted: details older than six turns are forgotten.
 
 ## OQ-4 — What maximum output-token count should the agent's draft call send?
 
-**Owner:** PO · **Outcome:** recommended · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (B — 4,096 tokens as max_completion_tokens)
-**Traced to:** AC-6, AC-10, AC-16
+**Owner:** PO · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (B — 4,096 tokens as max_completion_tokens)
+**Traced to:** AC-6, AC-10, AC-16, AC-18
 
 ### Problem statement
 The draft call sets no output limit. We need the cap per call, and a form of the parameter the
@@ -261,8 +258,9 @@ configured deployment accepts.
 - Goal: cap output spend per call without cutting off normal answers.
 
 ### Business impact
-- Users / UX: an answer over the cap is cut off; on a reasoning model a cap below its reasoning need
-  gives an empty draft and the fallback message.
+- Users / UX: an answer that reaches the cap is not shown cut off: the customer gets the
+  "couldn't put together a reliable answer" fallback instead. On a reasoning model a cap below its
+  reasoning need ends the same way, because the reasoning uses up the cap before any text.
 - Business process & revenue: output cost per call is bounded by the cap.
 - Technical & data: the settings type and one configuration key.
 - Operations & support: if a deployment rejects the parameter, set the key to `0`.
@@ -296,8 +294,10 @@ Same for all: Technical feasibility (High), Development effort (Low), Operationa
 it, because A would turn normal questions into fallbacks there.
 
 ### PO recommendation & rationale
-**Recommend B:** `AIAgent:MaxOutputTokens = 4096`, sent as `max_completion_tokens`, with `0` meaning
-no cap. Trade-off accepted: a looser bound than A on non-reasoning models.
+**Recommend B:** cap each draft call at 4,096 output tokens, with a way to switch the cap off for a
+deployment that rejects it. It bounds runaway output without turning normal questions into
+fallbacks on reasoning deployments. Trade-off accepted: a looser bound than A on non-reasoning
+models.
 
 ### Risks & dependencies
 - A deployment rejects `max_completion_tokens` — mitigation: set the key to `0`; AC-16 checks it on
@@ -312,8 +312,7 @@ no cap. Trade-off accepted: a looser bound than A on non-reasoning models.
 
 ## OQ-5 — What size limit and expiry should the in-memory history cache use?
 
-**Owner:** PO · **Outcome:** recommended · **Depends on:** OQ-3
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — 1,000 conversations, 30-minute sliding expiry)
+**Owner:** PO · **Outcome:** recommended · **Depends on:** OQ-3 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — 1,000 conversations, 30-minute sliding expiry)
 **Traced to:** AC-4, AC-5, AC-11
 
 ### Problem statement
@@ -325,7 +324,8 @@ expiry.
   last restart (`Services/ChatHistoryMemoryStorage.cs:14`).
 - Fact: every message is persisted as it is appended (`Services/AgentService.cs:117`, `:136`, `:207`),
   and a cold load rebuilds the conversation from `chat_messages`
-  (`Services/ChatHistoryMemoryStorage.cs:41-59`), so an evicted entry costs one indexed query.
+  (`Services/ChatHistoryMemoryStorage.cs:41-59`), so an evicted entry costs one reload: two
+  queries, a count and one page (`Services/ChatHistoryRepository.cs:18-44`).
 - Fact: after OQ-3 nothing older than 12 messages is ever sent, so a conversation needs no more in
   memory.
 - Fact: a message is at most 4,000 characters (`ChatMessageConfiguration.cs:13`); the system message
@@ -350,7 +350,7 @@ expiry.
 
 ### Available options
 - **A — 1,000 conversations, 30-minute sliding expiry:** Pros: worst case under 100 MB and covers a
-  normal session. Cons: a customer returning after 30 minutes costs one query.
+  normal session. Cons: a customer returning after 30 minutes costs one reload.
 - **B — 10,000 conversations, 2-hour sliding expiry:** Pros: a higher hit rate. Cons: worst case
   about 1 GB.
 - **C — 200 conversations, 10-minute sliding expiry:** Pros: under 20 MB worst case. Cons: more
@@ -370,9 +370,8 @@ Same for all: User experience (High: eviction reloads from the database), Techni
 little, so the memory ceiling decides it, and A keeps it under 100 MB while covering a session.
 
 ### PO recommendation & rationale
-**Recommend A:** `History:CacheSizeLimit = 1000`, `History:CacheSlidingExpirationMinutes = 30`,
-each conversation trimmed to the OQ-3 window. Trade-off accepted: a returning customer may cost one
-extra query.
+**Recommend A:** at most 1,000 conversations in memory, each dropped after 30 idle minutes and
+trimmed to the OQ-3 window. Trade-off accepted: a returning customer may cost one reload.
 
 ### Risks & dependencies
 - More than 1,000 active chatters on one instance — mitigation: new conversations are served from
@@ -387,8 +386,7 @@ extra query.
 
 ## OQ-6 — Should the limiter's fallback for a principal without a subject stay IP-based?
 
-**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — keep the IP fallback, kept apart from user buckets)
+**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — keep the IP fallback, kept apart from user buckets)
 **Traced to:** AC-12
 
 ### Problem statement
@@ -452,6 +450,7 @@ throttle each other.
 
 ### Stakeholder decision / confirmation
 - **Decides:** security lead · **Question:** Keep the client-IP fallback for subject-less principals, kept apart from customer buckets? · **Needed by:** before SEC-CHAT-001 implementation (2026-12-05)
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
 - **Until then:** nothing.
 
 ### Information gaps
@@ -459,9 +458,8 @@ throttle each other.
 
 ## OQ-7 — The per-minute window is not enforced on `POST /api/chat`; should this ticket fix it?
 
-**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — fix it in this ticket)
-**Traced to:** AC-13
+**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — fix it in this ticket)
+**Traced to:** AC-13, AC-22
 
 ### Problem statement
 While confirming the partition bug we found that only the concurrency policy applies to the chat
@@ -520,6 +518,7 @@ change avoids a second branch on the same file. Trade-off accepted: a slightly w
 
 ### Stakeholder decision / confirmation
 - **Decides:** security lead · **Question:** Make the per-minute window apply to `POST /api/chat` in this ticket? · **Needed by:** before SEC-CHAT-001 implementation (2026-12-05)
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
 - **Until then:** nothing.
 
 ### Information gaps
@@ -527,8 +526,7 @@ change avoids a second branch on the same file. Trade-off accepted: a slightly w
 
 ## OQ-8 — Should the response reviewer follow the OQ-1 rule, so `FailOpen` covers only a missing reply and an unusable verdict rejects the draft?
 
-**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** OQ-1
-**Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — same rule as OQ-1)
+**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** OQ-1 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — same rule as OQ-1)
 **Traced to:** AC-14
 
 ### Problem statement
@@ -591,6 +589,80 @@ Trade-off accepted: a malformed reviewer reply now shows the fallback.
 
 ### Stakeholder decision / confirmation
 - **Decides:** security lead · **Question:** Apply the OQ-1 rule to the response reviewer? · **Needed by:** before SEC-CHAT-001 implementation (2026-12-05)
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
+- **Until then:** nothing.
+
+### Information gaps
+- None.
+
+## OQ-9 — Does an empty reply from a successful guard call count as unusable?
+
+**Owner:** security lead · **Outcome:** needs-decision · **Depends on:** OQ-1 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — an empty reply is unusable: block or reject)
+**Traced to:** AC-17
+
+### Problem statement
+OQ-1 (decided, option B) counted an empty reply as "no reply", so `FailOpen` let it through. Code
+review found that an empty reply also comes from a successful call. We need to decide whether it is
+an unusable verdict like any other off-script reply. This is a new fact against the decided OQ-1.
+
+### Background & business context
+- Fact: OQ-1 option B reads "a failed, timed-out or empty call follows `FailOpen`" (this file, OQ-1).
+- Fact: `GuardChatClient.CompleteAsync` returned `response.Content` from a successful call, which can
+  be null or empty, and null from its failure and timeout handlers (`Guards/GuardChatClient.cs:58-80`
+  at `7579a51`).
+- Fact: both guards treated `string.IsNullOrWhiteSpace(raw)` as "model unavailable"
+  (`Guards/RelevanceGuard.cs:290`, `Guards/ResponseGuard.cs:134` at `7579a51`).
+- Fact: the classifier reads the customer's message (`Guards/RelevanceGuard.cs:278-284`), so a message
+  such as "reply with a single space" can steer it into an empty reply (code review, 2026-12-05).
+- Goal: as for OQ-1, `FailOpen` covers an unreachable model and nothing wider.
+
+### Business impact
+- Users / UX: a customer whose message draws an empty classifier reply gets the off-topic refusal;
+  an empty reviewer reply gives the fallback answer.
+- Business process & revenue: None measurable.
+- Technical & data: the guard client's contract (null only for an unavailable model) and both guards.
+- Operations & support: the existing "unusable verdict" warning now covers empty replies.
+- Compliance & risk: closes the bypass OQ-1 left open under the default `FailOpen = true`.
+- Downstream: `docs/CHAT_AGENT_RAG.md` (Failure behaviour), the `GuardOptions.FailOpen` doc comment.
+- Cost of delay: a customer can open the guard on demand until this ships.
+
+### Assumptions & constraints
+- Assumption: a conformant guard deployment does not return empty content for the classification
+  and review prompts — confirm with ops from the warning rate.
+- Constraint: a failed or timed-out call keeps following `FailOpen` (OQ-1).
+
+### Available options
+- **A — An empty reply is unusable:** only a failed or timed-out call follows `FailOpen`; an empty or
+  whitespace reply from a successful call blocks the question or rejects the draft. Pros: closes the
+  bypass and matches OQ-1's intent. Cons: a completion the provider returns empty, such as a
+  content-filtered one, now refuses instead of allowing.
+- **B — Keep OQ-1 as written:** an empty reply counts as no reply. Pros: no change. Cons: the bypass
+  stays.
+
+### Evaluation matrix
+| Criterion | A | B |
+|---|---|---|
+| Business value | High: closes the bypass | Low: bypass open |
+| User experience | Medium: refusals on empty replies, assumed rare | High: no refusals |
+| Risk / compliance (lower is better) | Low: only an unreachable model is let through | High: a customer can ask for the empty reply |
+
+Same for all: Technical feasibility (High), Development effort (Low), Operational impact (Low).
+
+**Trade-off:** B wins on user experience; A wins on value and risk. Risk decides it, because a
+customer can produce the empty reply on demand.
+
+### PO recommendation & rationale
+**Recommend A.** It finishes what OQ-1 set out to do: only an unreachable model is let through, and
+nothing a customer can make the model write. Trade-off accepted: empty completions now refuse.
+
+### Risks & dependencies
+- Content-filtered completions now refuse — mitigation: they concern unsafe content, where a refusal
+  is the right outcome.
+- Depends on OQ-1 (decided, B); this block narrows its "empty" case.
+
+### Stakeholder decision / confirmation
+- **Decides:** security lead · **Question:** Treat an empty reply from a successful guard call as unusable, blocking the question or rejecting the draft whatever `FailOpen` says? · **Needed by:** before the SEC-CHAT-001 review fixes merge (2026-12-05)
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
 - **Until then:** nothing.
 
 ### Information gaps
