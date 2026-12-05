@@ -1,10 +1,10 @@
 ---
 id: SEC-AUTH-002
 kind: security
-status: in_progress
+status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:26:36Z
-updatedUtc: 2026-12-05T06:26:36Z
+updatedUtc: 2026-12-05T06:51:13Z
 completedUtc: null
 tags: [auth, jwt, audience, orders-api, coupons-api, duende, openiddict, zero-trust]
 ---
@@ -123,7 +123,7 @@ the clients, merging the two admin policies.
 - Neither provider has automated tests. A wrong resource definition shows up only as 401s on the
   running stack, so the lead's e2e run under both providers is the real proof.
 - OQ-1 (coupon lookup) and OQ-2 (service-to-service identity): decided, see
-  `specs/token-audience/open-questions.md`.
+  `specs/token-audience/open-questions.md`. OQ-3 (stock levels) was added during implementation.
 
 ## Steps
 - [x] **Step 1 — Scope and plan**
@@ -132,31 +132,62 @@ the clients, merging the two admin policies.
   - [x] Write the plan above
   - [x] Plan approved by the user — approved by the user's blanket approval, 2026-12-05 lead session
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: parallel run (six agents)
-- [ ] **Step 2 — Execute**
-  - [x] Merge `origin/master` into the SEC-AUTH-001 base (setup, before the spec)
-  - [ ] Audience constants and shared validation
-  - [ ] Every API on the shared extension with its audience; Orders `ApiScope`
-  - [ ] Duende API resources
-  - [ ] OpenIddict audiences and seeding update
-  - [ ] Unit tests and e2e specs
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Security check clean (scan/audit shows no new findings)
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
+- [x] **Step 2 — Execute**
+  - [x] Merge `origin/master` into the SEC-AUTH-001 base (setup, before the spec) — `fdaaa04`
+  - [x] Audience constants and shared validation — `173ecd7` (constants), `8d6b0e9`
+  - [x] Every API on the shared extension with its audience; Orders `ApiScope` — `8d6b0e9`, `94338f7`
+  - [x] Duende API resources — `173ecd7`
+  - [x] OpenIddict audiences and seeding update — `173ecd7`
+  - [x] Unit tests and e2e specs — `8d6b0e9`, `94338f7`, `f4b97f3`
+  - [x] Stock levels admin-only, a second merge clash found during implementation (OQ-3) — `a41bad7`
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 634 passed, 0 failed
+        (Payments 21, ShoppingCart 39, Mango.Infrastructure 71, Orchestrators 96, EventBus.RabbitMQ 11,
+        Coupons 44, Products 101, Orders 33, ChatAgent 218; 581 after the merge, +53 new).
+        `pnpm --dir tests/e2e typecheck`: exit 0. `sync-agent-harness.ps1 -Check`: "harness check: OK".
+        e2e not run here (lead runs it per provider)
+  - [x] Security check clean (scan/audit shows no new findings) — red checks: with
+        `ValidateAudience = false`, 19 of the 36 audience tests fail; with Orders' old default policy,
+        4 of the 10 Orders route tests fail. `MapProductsApi_When_AnyRouteIsAnonymous_Then_ItIsAKnownCatalogRead`
+        passes (no new anonymous route). No secret, key or token committed
+  - [x] Zero compiler warnings (fix-warnings), if code changed — `dotnet build MangoAspire.sln
+        --no-incremental`: "106 Warning(s)", "0 Error(s)"; the 106 unique warning lines are identical to
+        the post-merge baseline, none in a changed file. `dotnet format --verify-no-changes --include
+        <36 .cs files changed against origin/master>`: exit 0 (the full-solution run reports the same 20
+        pre-existing CHARSET/FINALNEWLINE findings as before, all in untouched files)
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
-  - [ ] Push `fix/SEC-AUTH-002-token-audience` (no PR; the lead reviews and runs e2e)
+  - [x] Sync `/docs`, if applicable — `docs/api/endpoints.md`, `docs/architecture/overview.md`,
+        `docs/ARCHITECTURE.md` (`852daed`)
+  - [x] Conventional commit created — see `## Links` → Commits
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
+        `identity.md` "Token audience" (`852daed`)
+  - [x] Push `fix/SEC-AUTH-002-token-audience` (no PR; the lead reviews and runs e2e)
+  - [ ] Lead review, e2e under Duende and OpenIddict, manual checks (AC-5, AC-6, AC-7, AC-10, AC-11,
+        AC-12); then spec `shipped`, ticket `completed`
 
 ## Links
 - Branch: `fix/SEC-AUTH-002-token-audience`, from `origin/fix/SEC-AUTH-001-service-auth` (`15a58e9`)
   with `origin/master` (`2237ea0`) merged in. The PR targets `master` and carries SEC-AUTH-001.
-- Commits: `fdaaa04` (merge)
-- PRs:
-- Files:
-- Docs: `specs/token-audience/` (spec, acceptance criteria, test plan, open questions)
-- Memory: `.agent/memory/domains/identity.md`
+- Commits: `fdaaa04` (merge), `580da2f` (spec, ticket), `173ecd7` (identity providers), `8d6b0e9`
+  (shared audience validation), `94338f7` (Orders scope), `f4b97f3` (e2e), `a41bad7` (stock levels,
+  OQ-3), `852daed` (docs, memory), plus the ticket/AC-evidence commit
+- PRs: none (the lead opens it; it targets `master` and carries SEC-AUTH-001's seven commits)
+- Files: `src/Shared/Mango.Core/Auth/ApiAudiences.cs`,
+  `src/Shared/Mango.Infrastructure/Extensions/JwtAuthenticationExtensions.cs`,
+  `src/Services/{Products.API,Coupons.API,ShoppingCart.API,Orders.API,ChatAgent.App,Mango.Orchestrators}/Extensions/IServiceCollectionExtensions.cs`,
+  `src/Services/Mango.Orchestrators/Mango.Orchestrators.csproj`, `src/Services/Orders.API/Routes/OrderEndpoints.cs`,
+  `src/Services/Identity.API/Extensions/IdentityServerExtensions.cs`,
+  `src/Services/OpenIdentity.App/Controllers/AuthorizationController.cs`,
+  `src/Services/OpenIdentity.App/Data/DbInitializer.cs`; tests under
+  `tests/Mango.Infrastructure.Tests/Auth/`, `tests/Services/*/Extensions/JwtAudienceRegistrationTests.cs`,
+  `tests/Services/Orders.API.Tests/Routes/OrderEndpointsTests.cs`,
+  `tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs`; `tests/e2e/tests/coupons.spec.ts`,
+  `low-stock.spec.ts`, `token-audience.spec.ts`
+- Docs: `specs/token-audience/` (spec, acceptance criteria, test plan, open questions);
+  `docs/api/endpoints.md`, `docs/architecture/overview.md`, `docs/ARCHITECTURE.md`; supersession notes in
+  `specs/coupon-admin/acceptance-criteria.md` (AC-7) and `specs/low-stock-view/spec.md`
+- Memory: `.agent/memory/domains/identity.md` ("Token audience"), `.agent/memory/domains/ui-web.md`,
+  `.agent/memory/index.md`
 
 ## Decisions
 ### Merge with master (setup)
@@ -182,12 +213,63 @@ the clients, merging the two admin policies.
   `AddServices()`.
 - SEC-AUTH-001's ticket predates the spec-first rule and is on the closed legacy list
   (`scripts/harness/spec-first-legacy.txt`), so the SpecFirst lint skips it. No change needed.
+- COUPON-ADMIN-001's AC-7 cited the removed `StaysAnonymous` test, which the Specs lint reported. Its
+  evidence now drops that name and carries a "superseded in part" note pointing at OQ-1. The AC stays
+  ticked: its admin part still holds.
+
+### Implementation (my calls, per the "pick the best one yourself" instruction)
+- **Audience names:** `products-api`, `coupons-api`, `shoppingcart-api`, `orders-api`, `chatagent-api`,
+  `orchestrators-api`, constants in `Mango.Core.Auth.ApiAudiences`. Mango.Core is referenced by both
+  providers and every API, so one list serves all three sides. Names follow the Aspire resource names.
+- **One `mango` scope maps to all six audiences.** The SPA and Mango.Web call every API, and services
+  forward the user's token (OQ-2), so a user token must name them all. Per-API scopes would narrow
+  nothing for these clients; they come with service identities (OQ-2 follow-up).
+- **The audience is a parameter** of `AddMangoJwtAuthentication(configuration, audience)`, a
+  compile-time constant per service, not configuration. A typo cannot ship silently, and a test pins
+  each service's wiring.
+- **Duende resources are built in code** from `ApiAudiences` (`AddInMemoryApiResources`), not added to
+  `sd.json`, so they cannot drift from the APIs. `EmitStaticAudienceClaim` stays on (minimal change);
+  no API accepts `{issuer}/resources`.
+- **OpenIddict sets the resources unconditionally** (`ApiAudiences.All`) on authorize and on every
+  code/refresh exchange, as it did with `"mango"`. Deriving them from `request.GetScopes()` would
+  break the code exchange, which has no `scope` parameter: OpenIddict restores granted scopes only
+  after the action returns. A refresh of a pre-change token also gains the audiences. The seeded
+  `mango` scope's `Resources` are kept equal to the same list (exact set, so the legacy `mango`
+  resource is dropped), and an existing row is updated, written only when it differs. Tokens do not
+  depend on that row, so a seeding failure cannot strip `aud`.
+- **Client credentials get no resources.** No API accepts a machine token until services get their
+  own identity (OQ-2).
+- **Mango.Orchestrators** moved onto the shared extension. Its inline JwtBearer, `ApiScope` and
+  `Admin` registrations, and its direct JwtBearer package reference, are gone. The shared extension
+  registers the same policies.
+- **Orders:** `ApiScope` on the group; the per-route bare `RequireAuthorization()` calls are removed.
+- **Tests without a new package:** no `Microsoft.AspNetCore.TestHost` in `Directory.Packages.props`
+  (a hotspot), so `JwtTestPipeline` drives the real authentication and authorization middleware
+  through an `ApplicationBuilder`, with a static RSA key and `OpenIdConnectConfiguration` in place of
+  discovery. Orders.API.Tests compiles it as a linked file rather than a copy.
+- **No OpenIdentity.App test project** for the seeding update. Precedent: SEC-SPA-001 deferred
+  provider-manager tests to TEST-INT-001, and the token path no longer depends on that row. AC-7
+  stays a manual check.
 
 ## Gotchas
+- **A second merge clash with no textual conflict:** LOW-STOCK-001's `GET /api/products/stock-levels`
+  landed inside SEC-AUTH-001's `AdminOnly` `/api/products` group, so it silently became admin-only
+  while its e2e test still expected anonymous access. The lead's brief named only the coupons clash.
+  Analysed and decided as OQ-3. Lesson: after merging a protected-by-default route group, diff the
+  routes the other side added to that group.
+- **Products registered JwtBearer twice after the merge** (master's inline block plus the shared
+  extension). It compiled, and only startup would have thrown "Scheme already exists: Bearer".
+- **`AuthorizationPolicyCache` needs `EndpointDataSource`:** a hand-built auth pipeline in a test needs
+  `services.AddRouting()`.
+- **Git Bash `sed -i` rewrites CRLF files as LF.** It is harmless here (`* text=auto` normalises
+  on commit), but check before relying on it.
+- **New `.cs` files need a UTF-8 BOM** (`charset = utf-8-bom`), or `dotnet format` reports CHARSET.
+
 ## Open Questions
-Both decided; analysis in `specs/token-audience/open-questions.md`.
+All decided; analysis in `specs/token-audience/open-questions.md`.
 - OQ-1: the coupon lookup requires the `mango` scope (option B).
 - OQ-2: services keep forwarding the user's token, now audience-checked (option A).
+- OQ-3: stock levels are admin-only (option A). This clash was found during implementation.
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -201,3 +283,9 @@ Both decided; analysis in `specs/token-audience/open-questions.md`.
   merge committed as `fdaaa04`. Warning baseline after the merge: 106 unique warnings.
 - Spec `specs/token-audience/` written with OQ-1 and OQ-2. Both decided and the plan approved under the
   user's blanket instruction in the lead session ("auto approved, auto choice").
+- Implemented in five commits: identity providers, shared validation, Orders, e2e, and stock levels.
+  OQ-3 (stock levels) came up mid-implementation and was decided under the same instruction. Build
+  106 warnings (= baseline), 634/634 tests, format clean on changed files, harness check OK.
+  ACs 1–4, 8, 9 and 13 plus both non-functional items are ticked with evidence. AC-5, 6, 7, 10, 11 and
+  12 need the running stack.
+- Status `awaiting_approval`: implementation done; waiting on lead review + e2e.
