@@ -25,9 +25,9 @@ sub-item, with each test or command in backticks:
   they count as in progress and as having reached order created and stock reserved, and not as
   payment succeeded (the Completed tile) until they are `Completed`.
   - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   141`. xUnit `HandleAsync_When_SagasCompletingOrTimedOut_Then_CountsCompletingAsInProgressAndTimedOutApart`.
-- [ ] AC-5: Given the running stack, when a customer checks out through the cart, then the checkout
+- [x] AC-5: Given the running stack, when a customer checks out through the cart, then the checkout
   still reaches `Completed` and counts once as payment succeeded on the dashboard.
-  - Evidence: pending lead e2e — `tests/e2e/tests/checkout-health.spec.ts` "a checkout through the cart completes and counts as payment succeeded" passes (the saga now reaches Completed through `OrderCompletedEvent`).
+  - Evidence: Lead e2e on `615a16f` (AppHost from this worktree, Duende), `pnpm --dir tests/e2e test` -> `47 passed (1.1m)`, exit 0: `checkout-health.spec.ts` "a checkout through the cart completes and counts as payment succeeded" passed, the saga completing through `OrderCompletedEvent`; the tolerant step-delta asserts held with a temporary 30 s saga timeout active.
 - [x] AC-6: Given a saga that fails at stock reservation, at payment, or for a missing payment token,
   when the failure transition runs, then `CheckoutFailedEvent` (id
   `SagaCommandId.For(sagaId, "checkout-failed")`, carrying the cart id, user id, coupon code, every
@@ -47,9 +47,9 @@ sub-item, with each test or command in backticks:
   are skipped, counts are capped at 100 and non-positive lines dropped; an event with nothing left to
   restore creates no cart. (OQ-1)
   - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> `Passed!  - Failed:     0, Passed:    51`. xUnit `HandleAsync_When_ProductsAreUnknownOrDelisted_Then_SkipsThem`, `HandleAsync_When_LinesAreOutOfRange_Then_CapsLargeCountsAndDropsTheRest`, `HandleAsync_When_NothingIsLeftToRestore_Then_CreatesNoCart`, `HandleAsync_When_SameProductListedTwice_Then_RestoresOneLineWithTheSum`.
-- [ ] AC-10: Given the running stack, when a checkout for more than the stock fails at stock
+- [x] AC-10: Given the running stack, when a checkout for more than the stock fails at stock
   reservation, then the customer's cart holds that product again. (OQ-1)
-  - Evidence: pending lead e2e — `checkout-health.spec.ts` "a checkout for more than the stock stops at stock reservation and gives the cart back" passes (the customer's cart holds the product, count capped at 100).
+  - Evidence: Lead e2e on `615a16f` (AppHost from this worktree, Duende), `pnpm --dir tests/e2e test` -> `47 passed (1.1m)`, exit 0: `checkout-health.spec.ts` "a checkout for more than the stock stops at stock reservation and gives the cart back" passed, including its restored-cart assertion (the product back in the customer's cart, count capped at 100).
 - [x] AC-11: Given a customer who already has a cart, when a `CheckoutFailedEvent` is restored, then
   its lines are merged into that cart (a matching line's count is increased, capped at 100; other
   products are added) and the cart keeps its own coupon, or takes the restored one when it has
@@ -102,11 +102,11 @@ sub-item, with each test or command in backticks:
 - [x] AC-23: Given a sweep in which one saga's timeout throws, when the sweeper continues, then the
   error is logged and the other stuck sagas in the batch are still timed out. (OQ-3)
   - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   141`. xUnit `SweepAsync_When_OneSagaFails_Then_StillTimesOutTheOthers`.
-- [ ] AC-24: Given the running stack with a short `SagaTimeout:Timeout`, when a checkout's saga is
+- [x] AC-24: Given the running stack with a short `SagaTimeout:Timeout`, when a checkout's saga is
   stuck in `Started` (e.g. a `CartCheckedOutEvent` whose first name holds a NUL), then after the
   timeout the saga is `TimedOut`, the dashboard counts it as timed out and the customer's cart is
   back. (OQ-3)
-  - Evidence: pending lead manual — start the orchestrator with `SagaTimeout__Timeout=00:00:30`, publish a `CartCheckedOutEvent` whose `FirstName` holds `\u0000` to `carts.events`; after ~1.5 min the saga is `TimedOut` (status 10), the dashboard shows 1 more "Timed out", and the customer's cart holds the product.
+  - Evidence: lead manual check on `615a16f`, with a temporary, uncommitted `SagaTimeout: { Timeout: 00:00:30, SweepInterval: 00:00:10 }` in the orchestrator's `appsettings.Development.json` (reverted afterwards): a `CartCheckedOutEvent` published to `carts.events` for the seed customer with `FirstName: "A\u0000B"`, cart id `af6947b1-f37a-4947-87f3-4b3b135a1f82`, 1 × Aloo Gobi. The saga stuck in Started and, after the gate (consumer consuming for at least 30 s), `checkout_saga_states` row `998f0598-be66-4d61-acdf-ef6a21268f7d` showed `status_id = 10` (TimedOut, `updated_date` 07:59:19Z); the customer's cart line for that product went 0 -> 1 at about t+40 s (checkout under 1 h old). The dashboard's "Timed out" count follows from that status-10 row (`HandleAsync_When_SagasCompletingOrTimedOut_Then_CountsCompletingAsInProgressAndTimedOutApart`); it was not read separately for this saga.
 - [x] AC-25: Given a consumer whose setup throws after the connection opens, when the bus has
   started, then `StartAsync` returned without waiting for the setup and the `rabbitmq-consumer`
   health check reports Unhealthy with the exception. (OQ-4)
@@ -119,9 +119,9 @@ sub-item, with each test or command in backticks:
   `rabbitmq-consumer` is registered without the `live` tag, so `/health` includes it and `/alive`
   does not. (OQ-4)
   - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   141`. xUnit `AddRabbitMQEventBus_When_Registered_Then_AddsTheConsumerCheckToHealthButNotToAlive`.
-- [ ] AC-28: Given the running stack, when `/health` of a consuming service (e.g. the orchestrator)
+- [x] AC-28: Given the running stack, when `/health` of a consuming service (e.g. the orchestrator)
   is requested, then it answers Healthy with the consumer up. (OQ-4)
-  - Evidence: pending lead manual — `GET /health` on mango-saga-orchestrators (Development) returns `Healthy`, and the `rabbitmq-consumer` entry is Healthy.
+  - Evidence: lead manual check on `615a16f`: `GET https://localhost:7006/health` on mango-saga-orchestrators -> `Healthy`. `/health` aggregates every check, so `rabbitmq-consumer` was Healthy too (Degraded or Unhealthy would show).
 - [x] AC-29: Given `TimedOut` sagas, when an admin reads `GET /api/checkout-health`, then
   `failedByTimeout` counts them, they count as checked out and in no other step, and checked out
   equals payment succeeded + in progress + every failure bucket. (OQ-6)

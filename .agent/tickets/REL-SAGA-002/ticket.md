@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:22:20Z
-updatedUtc: 2026-12-05T11:30:00Z
+updatedUtc: 2026-12-05T08:01:03Z
 completedUtc: null
 tags: [checkout-saga, compensation, timeout, rabbitmq, health-checks, reliability]
 ---
@@ -146,17 +146,17 @@ approval (OQ-8 and OQ-9 added for the code review). Residual risks (also in the 
 - [x] **Step 2 — Fix**
   - [x] Implement the fix in the affected slice(s)
   - [x] Add or update a regression test that fails before the fix and passes after
-- [ ] **Step 3 — Verification and quality**
+- [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 629 passed, 0 failed; SPA lint + build clean; e2e typecheck clean
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 107 before, 107 after (`--no-incremental`)
   - [x] Code-review fixes (C1, W1, W2, M1–M5, N1–N4) applied and verified — 2026-12-05
   - [x] Round-2 review fixes (I1, I2, M-a … M-f, N-a … N-e) applied and verified — 2026-12-05
-  - [ ] Lead review + e2e on the running stack (AC-5, AC-10, AC-24, AC-28 pending)
+  - [x] Lead review + e2e on the running stack — review approved at `615a16f`; `pnpm --dir tests/e2e test` 47 passed; AC-5, AC-10, AC-24 (temporary 30 s timeout), AC-28 verified live by the lead, 2026-12-05
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`, `tests/e2e/README.md` (update-docs preview step covered by the user's blanket approval)
   - [x] Conventional commit created
   - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious — `.agent/memory/domains/checkout-saga.md` (Flow, Compensation, Timeouts, Read side, Consumer health)
-  - [ ] Spec shipped and ticket completed — after lead review + e2e (implementation done; waiting on lead review + e2e)
+  - [ ] Spec shipped and ticket completed — waiting on the user's confirmations (OQ-3/OQ-8: refunds and the sweeper; OQ-9: the restore bound and event field) and the PR merge
 
 ## Links
 - Branch: `fix/REL-SAGA-002-saga-compensation`
@@ -328,3 +328,16 @@ Tracked in `specs/saga-compensation/open-questions.md` (OQ-1 … OQ-7, all decid
 ### 2026-12-05 (round-2 review fixes)
 - Applied I1, I2, M-a … M-f, N-a … N-e; appended AC-41 (broker-cancelled consumer) and AC-42 (ack on
   the delivering channel); AC-36 and AC-37 reworded, AC-35 and AC-40 evidence narrowed.
+
+### 2026-12-05 (lead e2e)
+- Lead e2e on `615a16f` (AppHost from this worktree, Duende default), with a temporary, uncommitted
+  `SagaTimeout: { Timeout: 00:00:30, SweepInterval: 00:00:10 }` in the orchestrator's
+  `appsettings.Development.json`, reverted afterwards: `pnpm --dir tests/e2e test` -> 47 passed
+  (1.1m), including AC-5 (completion through `OrderCompletedEvent`) and AC-10 (restored cart); the
+  tolerant step-delta asserts held with the short timeout.
+- AC-28: `/health` on mango-saga-orchestrators -> Healthy. AC-24: a `CartCheckedOutEvent` with a NUL
+  in `FirstName` left saga `998f0598-be66-4d61-acdf-ef6a21268f7d` in Started; after the gate it was
+  TimedOut (status 10) and the customer's cart got the product back about 40 s after publishing.
+- All 42 ACs ticked. The PostgreSQL halves of AC-35 (relay-claim race) and AC-40 (savepoint
+  rollback) stay pending TEST-INT-001 / a live check. Status stays `awaiting_approval`: waiting on
+  the user's confirmations (OQ-3/OQ-8 refunds and the sweeper, OQ-9) and the PR merge.
