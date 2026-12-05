@@ -22,6 +22,12 @@ public static class ProductEndpoints
             });
 
 
+            group.MapGet("/stock-levels", async (ISender sender) =>
+            {
+                var result = await sender.SendAsync(new GetStockLevels.Query());
+                return Results.Ok(result);
+            });
+
             group.MapGet("/{id:guid}", async (Guid id, ISender sender) =>
             {
                 var result = await sender.SendAsync(new GetProductById.Query { ProductId = id });

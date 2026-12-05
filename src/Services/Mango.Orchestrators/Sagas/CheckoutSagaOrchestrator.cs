@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
 namespace Mango.Orchestrators.Sagas;
@@ -7,8 +8,16 @@ namespace Mango.Orchestrators.Sagas;
 /// Orchestrates the Checkout Saga workflow.
 /// Coordinates order creation, stock reservation, and payment processing.
 /// </summary>
+/// <remarks>
+/// Every step enqueues its commands <b>before</b> the repository saves the saga
+/// (<see cref="ISagaRepository.TryStartAsync"/> or <see cref="ISagaRepository.SaveAsync"/>): the
+/// outbox and the repository share the scoped <c>SagaDbContext</c>, so the saga state and the
+/// commands are written by one <c>SaveChangesAsync</c> and commit together. The outbox relay
+/// publishes the commands after commit. A replayed event therefore has nothing left to send: its
+/// step's commands were committed with the status it finds.
+/// </remarks>
 public class CheckoutSagaOrchestrator(
-    IEventBus eventBus,
+    IOutbox outbox,
     ISagaRepository sagaRepository,
     ILogger<CheckoutSagaOrchestrator> logger
 ) : ICheckoutSagaOrchestrator
@@ -31,17 +40,9 @@ public class CheckoutSagaOrchestrator(
         var existing = await sagaRepository.FindBySourceEventIdAsync(@event.Id);
         if (existing is not null)
         {
-            if (existing.StatusId != OrderStatus.Started)
-            {
-                logger.LogInformation("Saga {SagaId}: ignoring replayed CartCheckedOutEvent {EventId} in status {Status}",
-                    existing.Id, @event.Id, existing.StatusId);
-                return;
-            }
-
-            // The earlier delivery may have saved the saga and then failed to publish.
-            logger.LogInformation("Saga {SagaId}: CartCheckedOutEvent {EventId} replayed. Re-publishing CreateOrderCommand",
-                existing.Id, @event.Id);
-            await PublishCreateOrderAsync(existing, @event);
+            // Its CreateOrderCommand was committed with it, so the outbox delivers it.
+            logger.LogInformation("Saga {SagaId}: ignoring replayed CartCheckedOutEvent {EventId} in status {Status}",
+                existing.Id, @event.Id, existing.StatusId);
             return;
         }
 
@@ -55,6 +56,12 @@ public class CheckoutSagaOrchestrator(
             ContextData = SerializeContext(@event),
         };
 
+        await outbox.EnqueueAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event)
+        {
+            Id = SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder)
+        });
+
+        // A refused start discards the command enqueued above along with the saga.
         if (!await sagaRepository.TryStartAsync(saga))
         {
             logger.LogInformation(
@@ -64,14 +71,7 @@ public class CheckoutSagaOrchestrator(
         }
 
         logger.LogInformation("Saga {SagaId} created. Publishing CreateOrderCommand", saga.Id);
-        await PublishCreateOrderAsync(saga, @event);
     }
-
-    private Task PublishCreateOrderAsync(CheckoutSagaState saga, CartCheckedOutEvent @event)
-        => eventBus.PublishAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event)
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder)
-        });
 
     #endregion
 
@@ -82,78 +82,76 @@ public class CheckoutSagaOrchestrator(
         logger.LogInformation("Order created for Saga: {SagaId}, Order: {OrderId}",
             @event.CorrelationId, @event.OrderId);
 
-        var saga = await TransitionAsync(@event.CorrelationId, nameof(OrderCreatedEvent),
-            OrderStatus.Started, OrderStatus.OrderCreated, s => s.OrderId = @event.OrderId);
-        if (saga is null)
-        {
-            return;
-        }
+        await TransitionAsync(@event.CorrelationId, nameof(OrderCreatedEvent),
+            OrderStatus.Started, OrderStatus.OrderCreated,
+            apply: saga => saga.OrderId = @event.OrderId,
+            enqueueCommands: async saga =>
+            {
+                var context = DeserializeContext(saga.ContextData);
+                var stockItems = context?.CartDetails.Select(cd => new ReserveProductStockCommand.StockItem
+                {
+                    ProductId = cd.ProductId,
+                    Quantity = cd.Count
+                }) ?? [];
 
-        var context = DeserializeContext(saga.ContextData);
-        var stockItems = context?.CartDetails.Select(cd => new ReserveProductStockCommand.StockItem
-        {
-            ProductId = cd.ProductId,
-            Quantity = cd.Count
-        }) ?? [];
-
-        logger.LogInformation("Saga {SagaId}: Publishing ReserveProductStockCommand", saga.Id);
-        await eventBus.PublishAsync(new ReserveProductStockCommand
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.ReserveStock),
-            CorrelationId = saga.Id,
-            Items = stockItems
-        });
+                logger.LogInformation("Saga {SagaId}: Publishing ReserveProductStockCommand", saga.Id);
+                await outbox.EnqueueAsync(new ReserveProductStockCommand
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.ReserveStock),
+                    CorrelationId = saga.Id,
+                    Items = stockItems
+                });
+            });
     }
 
     public async Task OnStockReservedAsync(StockReservedEvent @event)
     {
         logger.LogInformation("Stock reserved for Saga: {SagaId}", @event.CorrelationId);
 
-        var saga = await TransitionAsync(@event.CorrelationId, nameof(StockReservedEvent),
-            OrderStatus.OrderCreated, OrderStatus.StockReserved);
-        if (saga is null)
-        {
-            return;
-        }
+        await TransitionAsync(@event.CorrelationId, nameof(StockReservedEvent),
+            OrderStatus.OrderCreated, OrderStatus.StockReserved,
+            enqueueCommands: async saga =>
+            {
+                var context = DeserializeContext(saga.ContextData)
+                    ?? throw new InvalidOperationException($"Saga {saga.Id}: Context data is null or invalid");
 
-        var context = DeserializeContext(saga.ContextData)
-            ?? throw new InvalidOperationException($"Saga {saga.Id}: Context data is null or invalid");
+                logger.LogInformation("Saga {SagaId}: Publishing CreatePaymentCommand for Order: {OrderId}",
+                    saga.Id, saga.OrderId);
 
-        logger.LogInformation("Saga {SagaId}: Publishing CreatePaymentCommand for Order: {OrderId}",
-            saga.Id, saga.OrderId);
-
-        await eventBus.PublishAsync(new CreatePaymentCommand(
-            saga.Id,
-            saga.OrderId.GetValueOrDefault(),
-            context.OrderTotal,
-            context.CardNumber,
-            context.CVV,
-            context.ExpiryMonthYear ?? "",
-            context.Email
-        )
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)
-        });
+                await outbox.EnqueueAsync(new CreatePaymentCommand(
+                    saga.Id,
+                    saga.OrderId.GetValueOrDefault(),
+                    context.OrderTotal,
+                    context.CardNumber,
+                    context.CVV,
+                    context.ExpiryMonthYear ?? "",
+                    context.Email
+                )
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)
+                });
+            });
     }
 
     public async Task OnPaymentSucceededAsync(PaymentSucceededEvent @event)
     {
         logger.LogInformation("Payment succeeded for Saga: {SagaId}", @event.CorrelationId);
 
-        var saga = await TransitionAsync(@event.CorrelationId, nameof(PaymentSucceededEvent),
-            OrderStatus.StockReserved, OrderStatus.Completed);
-        if (saga is null)
+        var completed = await TransitionAsync(@event.CorrelationId, nameof(PaymentSucceededEvent),
+            OrderStatus.StockReserved, OrderStatus.Completed,
+            enqueueCommands: async saga =>
+            {
+                // Publish command to complete the order
+                await outbox.EnqueueAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault())
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.CompleteOrder)
+                });
+            });
+
+        if (completed)
         {
-            return;
+            logger.LogInformation("Saga {SagaId}: Completed successfully", @event.CorrelationId);
         }
-
-        // Publish command to complete the order
-        await eventBus.PublishAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault())
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.CompleteOrder)
-        });
-
-        logger.LogInformation("Saga {SagaId}: Completed successfully", saga.Id);
     }
 
     #endregion
@@ -165,18 +163,16 @@ public class CheckoutSagaOrchestrator(
         logger.LogWarning("Stock reservation failed for Saga: {SagaId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
 
-        var saga = await TransitionAsync(@event.CorrelationId, nameof(StockReservationFailedEvent),
-            OrderStatus.OrderCreated, OrderStatus.StockReservedFailed);
-        if (saga is null)
-        {
-            return;
-        }
-
-        logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason)
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.CancelOrder)
-        });
+        await TransitionAsync(@event.CorrelationId, nameof(StockReservationFailedEvent),
+            OrderStatus.OrderCreated, OrderStatus.StockReservedFailed,
+            enqueueCommands: async saga =>
+            {
+                logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
+                await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason)
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.CancelOrder)
+                });
+            });
     }
 
     public async Task OnPaymentFailedAsync(PaymentFailedEvent @event)
@@ -184,40 +180,39 @@ public class CheckoutSagaOrchestrator(
         logger.LogWarning("Payment failed for Saga: {SagaId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
 
-        // Saved before compensating. A redelivered PaymentFailedEvent finds PaymentFailed and
-        // re-publishes the same two commands, so a compensation lost to a failed publish is redone.
-        var saga = await TransitionAsync(@event.CorrelationId, nameof(PaymentFailedEvent),
-            OrderStatus.StockReserved, OrderStatus.PaymentFailed);
-        if (saga is null)
+        var compensated = await TransitionAsync(@event.CorrelationId, nameof(PaymentFailedEvent),
+            OrderStatus.StockReserved, OrderStatus.PaymentFailed,
+            enqueueCommands: async saga =>
+            {
+                var context = DeserializeContext(saga.ContextData);
+
+                // Compensate: Release reserved stock
+                var stockItems = context?.CartDetails.Select(cd => new ReleaseProductStockCommand.StockItem
+                {
+                    ProductId = cd.ProductId,
+                    Quantity = cd.Count
+                }) ?? [];
+
+                logger.LogInformation("Saga {SagaId}: Publishing ReleaseProductStockCommand", saga.Id);
+                await outbox.EnqueueAsync(new ReleaseProductStockCommand
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
+                    CorrelationId = saga.Id,
+                    Items = stockItems
+                });
+
+                // Compensate: Cancel order
+                logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
+                await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason)
+                {
+                    Id = SagaCommandId.For(saga.Id, SagaCommandId.CancelOrder)
+                });
+            });
+
+        if (compensated)
         {
-            return;
+            logger.LogInformation("Saga {SagaId}: Failed - compensation completed", @event.CorrelationId);
         }
-
-        var context = DeserializeContext(saga.ContextData);
-
-        // Compensate: Release reserved stock
-        var stockItems = context?.CartDetails.Select(cd => new ReleaseProductStockCommand.StockItem
-        {
-            ProductId = cd.ProductId,
-            Quantity = cd.Count
-        }) ?? [];
-
-        logger.LogInformation("Saga {SagaId}: Publishing ReleaseProductStockCommand", saga.Id);
-        await eventBus.PublishAsync(new ReleaseProductStockCommand
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
-            CorrelationId = saga.Id,
-            Items = stockItems
-        });
-
-        // Compensate: Cancel order
-        logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason)
-        {
-            Id = SagaCommandId.For(saga.Id, SagaCommandId.CancelOrder)
-        });
-
-        logger.LogInformation("Saga {SagaId}: Failed - compensation completed", saga.Id);
     }
 
     #endregion
@@ -225,18 +220,19 @@ public class CheckoutSagaOrchestrator(
     #region Private Helpers
 
     /// <summary>
-    /// Moves the saga from <paramref name="expected"/> to <paramref name="next"/>, saves it and
-    /// returns it, and the caller publishes the step's commands. A saga already in
-    /// <paramref name="next"/> is a replay (a redelivery, or a retry after the publish failed): it is
-    /// returned unchanged, so the caller publishes the same commands again with the same ids, which
-    /// the consumers de-duplicate. Any other status returns null, having changed nothing: the event
-    /// is stale or out of order. A concurrent update makes it reload and check again.
+    /// Moves the saga from <paramref name="expected"/> to <paramref name="next"/>: enqueues the step's
+    /// commands, then saves, so the new status and the commands commit together. Returns
+    /// <c>false</c>, having changed nothing, for a saga already in <paramref name="next"/> (a replay:
+    /// its commands were committed with that status) or in any other status (a stale or out-of-order
+    /// event). A concurrent update makes it reload and check again; the failed save has discarded that
+    /// attempt's commands, so a retried transition enqueues them again.
     /// </summary>
-    private async Task<CheckoutSagaState?> TransitionAsync(
+    private async Task<bool> TransitionAsync(
         Guid correlationId,
         string trigger,
         OrderStatus expected,
         OrderStatus next,
+        Func<CheckoutSagaState, Task> enqueueCommands,
         Action<CheckoutSagaState>? apply = null)
     {
         for (var attempt = 1; ; attempt++)
@@ -244,25 +240,26 @@ public class CheckoutSagaOrchestrator(
             var saga = await GetSagaAsync(correlationId);
             if (saga.StatusId == next)
             {
-                logger.LogInformation("Saga {SagaId}: {Trigger} replayed in status {Status}. Re-publishing the step's commands",
+                logger.LogInformation("Saga {SagaId}: ignoring replayed {Trigger}; already in {Status}, its commands are in the outbox",
                     saga.Id, trigger, saga.StatusId);
-                return saga;
+                return false;
             }
 
             if (saga.StatusId != expected)
             {
                 logger.LogInformation("Saga {SagaId}: ignoring {Trigger} in status {Status}; it expects {Expected}",
                     saga.Id, trigger, saga.StatusId, expected);
-                return null;
+                return false;
             }
 
             saga.StatusId = next;
             apply?.Invoke(saga);
+            await enqueueCommands(saga);
 
             try
             {
                 await sagaRepository.SaveAsync(saga);
-                return saga;
+                return true;
             }
             catch (DbUpdateConcurrencyException) when (attempt < MaxTransitionAttempts)
             {

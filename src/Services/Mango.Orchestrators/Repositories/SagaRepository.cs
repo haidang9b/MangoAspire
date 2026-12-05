@@ -37,7 +37,8 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Forget the stale copy, so the caller's next GetAsync reads the row as it is now.
+            // Forget the stale copy, so the caller's next GetAsync reads the row as it is now, and
+            // the outbox rows enqueued for this save, so a retry never saves them twice.
             dbContext.ChangeTracker.Clear();
             throw;
         }
@@ -59,6 +60,8 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
 
         if (duplicate)
         {
+            // Also drops anything the caller enqueued for this start (its outbox rows).
+            dbContext.ChangeTracker.Clear();
             return false;
         }
 

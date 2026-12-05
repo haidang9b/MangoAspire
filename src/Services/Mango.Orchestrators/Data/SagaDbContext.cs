@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace Mango.Orchestrators.Data;
@@ -31,5 +32,7 @@ public class SagaDbContext : AppDbContextBase
                 .IsUnique()
                 .HasFilter($"status_id NOT IN ({failed}) AND source_event_id IS NOT NULL");
         });
+
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }

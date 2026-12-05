@@ -25,7 +25,9 @@
     "coupons": "Mã giảm giá",
     "checkoutHealth": "Tình trạng thanh toán",
     "login": "Đăng nhập",
-    "logout": "Đăng xuất"
+    "logout": "Đăng xuất",
+    "inventory": "Kho hàng",
+    "settings": "Cài đặt"
   },
   "products": {
     "title": "Sản phẩm",
@@ -150,6 +152,34 @@
       "detail": "{{percent}} số lượt thất bại",
       "unknownHint": "thất bại trước khi hệ thống ghi lại bước",
       "none": "Không có lượt thanh toán nào thất bại."
+    }
+  },
+  "inventory": {
+    "title": "Kho hàng",
+    "summary_other": "{{count}} trên {{total}} sản phẩm đang dưới ngưỡng đặt hàng {{threshold}}.",
+    "reorderAt": "Ngưỡng đặt hàng: {{threshold}}",
+    "lowStock": "Sắp hết hàng",
+    "changeThreshold": "Đổi ngưỡng",
+    "empty": "Chưa có sản phẩm nào.",
+    "chartLabel": "Tồn kho theo sản phẩm"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "subtitle": "Cài đặt chung cho cửa hàng.",
+    "saved": "Đã lưu",
+    "empty": "Chưa có cài đặt nào.",
+    "items": {
+      "inventory_reorder_threshold": {
+        "label": "Ngưỡng đặt hàng lại",
+        "error": "Phải là số nguyên từ 0 trở lên."
+      }
+    },
+    "errors": {
+      "Integer": "Phải là số nguyên.",
+      "Decimal": "Phải là một số.",
+      "Char": "Phải đúng một ký tự.",
+      "Text": "Tối đa 500 ký tự.",
+      "Boolean": "Phải là đúng hoặc sai."
     }
   }
 }

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../support/fixtures';
 import { env, storageStatePath } from '../support/env';
 
 // Regressions found while building CHECKOUT-HEALTH-001.
@@ -21,6 +21,17 @@ test.describe('lazy-loaded admin pages', () => {
         await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
         await expect(page.getByRole('button', { name: /logout/i })).toBeVisible();
     });
+
+    // LOW-STOCK-001 moved the shared admin layout to pages/admin-shared.css. Each lazy admin page
+    // must import it itself: the coupons page, written against the old layout, lost its styling.
+    for (const path of ['/admin/products', '/admin/coupons', '/admin/inventory', '/admin/settings']) {
+        test(`${path} is styled on a direct visit`, async ({ page }) => {
+            await page.goto(path);
+            const layout = page.locator('.admin-page');
+            await expect(layout).toHaveCSS('max-width', '1200px');
+            await expect(layout.locator('.admin-page__title')).toHaveCSS('font-weight', '700');
+        });
+    }
 });
 
 test.describe('global utility classes', () => {

@@ -21,6 +21,9 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
   `Mango.ServiceDefaults`.
   - Caching: `ICacheManager` (`Mango.Core.Caching`) → `HybridCacheManager`
     (`Mango.Infrastructure.Caching`, HybridCache), registered via `AddCacheManager()`.
+  - Outbox: `IOutbox` → `outbox_messages` + `OutboxRelay` (`Mango.Infrastructure.Outbox`), registered
+    via `AddOutbox<TDbContext>()` plus `OutboxInterceptor` on the context. Handlers in services with a
+    DB enqueue instead of calling `PublishAsync` on `IEventBus`. See `docs/EVENT_BUS.md`.
 - `EventBus`, `EventBus.RabbitMQ`, `EventBus.ServiceBus` — abstracted event bus (`IEventBus`),
   RabbitMQ by default.
 - `UI/mango-ui/` — React 19 + Vite + TypeScript SPA. See
@@ -30,7 +33,9 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
 
 - `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`,
   `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
-- `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry).
+- `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry, publisher
+  confirms and retries).
+- `tests/Mango.Infrastructure.Tests/`: shared infrastructure (the outbox), EF InMemory.
 
 All use xUnit + Moq + Shouldly.
 

@@ -1,7 +1,11 @@
-﻿namespace Mango.Orchestrators.Tests.Repositories;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace Mango.Orchestrators.Tests.Repositories;
 
 public class SagaRepositoryTests
 {
+    private readonly FailNextSaveInterceptor _failNextSave = new();
     private readonly SagaDbContext _dbContext;
     private readonly SagaRepository _repository;
 
@@ -9,6 +13,7 @@ public class SagaRepositoryTests
     {
         var options = new DbContextOptionsBuilder<SagaDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
+            .AddInterceptors(_failNextSave)
             .Options;
         _dbContext = new SagaDbContext(options);
         _repository = new SagaRepository(_dbContext);
@@ -108,6 +113,68 @@ public class SagaRepositoryTests
         found.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task TryStartAsync_When_Refused_Then_DiscardsCommandsEnqueuedForTheStart()
+    {
+        // Arrange: the orchestrator enqueues CreateOrderCommand before TryStartAsync.
+        var cartId = Guid.NewGuid();
+        await SeedAsync(NewSaga(cartId, Guid.NewGuid()));
+        var saga = NewSaga(cartId, Guid.NewGuid());
+        await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
+
+        // Act
+        var started = await _repository.TryStartAsync(saga);
+
+        // Assert: a later save on the same context writes nothing for the refused start.
+        started.ShouldBeFalse();
+        _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
+        await _dbContext.SaveChangesAsync();
+        (await _dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task TryStartAsync_When_Started_Then_CommitsEnqueuedCommandWithTheSaga()
+    {
+        // Arrange
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        var command = StepCommand(saga.Id);
+        await new DbContextOutbox(_dbContext).EnqueueAsync(command);
+
+        // Act
+        var started = await _repository.TryStartAsync(saga);
+
+        // Assert
+        started.ShouldBeTrue();
+        (await _dbContext.Set<OutboxMessage>().AsNoTracking().SingleAsync()).Id.ShouldBe(command.Id);
+    }
+
+    [Fact]
+    public async Task SaveAsync_When_ConcurrencyConflict_Then_ClearsTrackerSoNoEnqueuedCommandIsSavedLater()
+    {
+        // Arrange
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        var loaded = await _repository.GetAsync(saga.Id);
+        loaded.StatusId = OrderStatus.Completed;
+        await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
+        _failNextSave.Exception = new DbUpdateConcurrencyException("xmin changed");
+
+        // Act
+        var act = () => _repository.SaveAsync(loaded);
+
+        // Assert
+        await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
+        _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
+        await _dbContext.SaveChangesAsync();
+        (await _dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+        (await _repository.GetAsync(saga.Id)).StatusId.ShouldBe(OrderStatus.Started);
+    }
+
+    private static CompleteOrderCommand StepCommand(Guid sagaId) => new(sagaId, Guid.NewGuid())
+    {
+        Id = SagaCommandId.For(sagaId, SagaCommandId.CompleteOrder)
+    };
+
     private async Task SeedAsync(CheckoutSagaState saga)
     {
         _dbContext.CheckoutSagaStates.Add(saga);
@@ -124,4 +191,22 @@ public class SagaRepositoryTests
         StatusId = status,
         ContextData = "{}",
     };
+
+    /// <summary>Makes the next <c>SaveChangesAsync</c> throw, as Postgres would on a conflict.</summary>
+    private sealed class FailNextSaveInterceptor : SaveChangesInterceptor
+    {
+        public Exception? Exception { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Exception is { } exception)
+            {
+                Exception = null;
+                throw exception;
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
 }

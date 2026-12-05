@@ -100,7 +100,10 @@ var identityEndpoint = identityRef.GetEndpoint(launchProfileName);
 
 var products = builder.AddProject<Projects.Products_API>("products-api")
     .WaitFor(productdb).WithReference(productdb)
-    .WaitFor(rabbitMq).WithReference(rabbitMq);
+    .WaitFor(rabbitMq).WithReference(rabbitMq)
+    // /api/settings is admin-only, so Products.API validates tokens from the active provider.
+    .WithReference(identityRef)
+    .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
 // The identity authority validates the admin endpoints' bearer tokens.
 var coupon = builder.AddProject<Projects.Coupons_API>("coupons-api")

@@ -157,21 +157,43 @@ The saga implements compensating transactions for failures:
 Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
 so where they stopped is unknown.
 
+## Reliable Publishing
+
+Every hop of the saga goes through a transactional outbox (see
+[EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)), so a step's state change and the message it
+sends commit together:
+
+- **ShoppingCart.API** writes `CartCheckedOutEvent` in the same `SaveChangesAsync` that removes the cart.
+- **Orders.API** and **Products.API** write their events in the handler's transaction, together
+  with the processed-message record that makes a redelivered command a quiet no-op.
+- **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`
+  (`TryStartAsync` for a new saga); the outbox and the repository share the scoped
+  `SagaDbContext`, so one `SaveChangesAsync` writes the saga state and the command. Commands carry
+  deterministic Ids and every step is guarded by the saga's status (see Idempotency), so a
+  redelivered event writes no second command.
+- **Payments.API** has no database and still publishes directly (no outbox yet), and does not
+  de-duplicate commands.
+
+If RabbitMQ is down, or a consumer has not bound its queue yet, steps keep committing and their
+messages wait in each service's `outbox_messages` table; the relays deliver them when the broker or
+the consumer is back. Delivery is at least once, with the event's original `Id`.
+
 ## Idempotency
 
 RabbitMQ can deliver a message more than once, and a user can submit checkout twice. The saga
-treats every message as possibly duplicated, late or out of order, and publishes at least once:
-a replayed event re-publishes the same commands with the same ids, and the consumers de-duplicate.
+treats every message as possibly duplicated, late or out of order. A step's new status and its
+commands commit together, so each step runs at most once per saga, and the outbox relay delivers
+its commands at least once. A replayed event finds its step done and changes nothing.
 
 ### Starting a saga
 
 `StartAsync` first looks for a saga started by the same `CartCheckedOutEvent` id:
 
-- **Found, still `Started`:** a replay, perhaps after the first publish failed. It re-publishes
-  that saga's `CreateOrderCommand` with the same id and saves nothing.
-- **Found, further on:** logged at Information and acknowledged; nothing is published.
-- **Not found:** `ISagaRepository.TryStartAsync` inserts the saga unless one of the rules below
-  already holds. A refused start is logged at Information and acknowledged; nothing is published.
+- **Found:** a replay. That saga's `CreateOrderCommand` was committed with it, so the event is
+  logged at Information and acknowledged; nothing is enqueued or saved.
+- **Not found:** it enqueues the `CreateOrderCommand`, then `ISagaRepository.TryStartAsync`
+  inserts the saga unless one of the rules below already holds. A refused start clears the change
+  tracker, so the enqueued command is never written; it is logged at Information and acknowledged.
 
 | Rule | Covers | Enforced by |
 |------|--------|-------------|
@@ -188,32 +210,34 @@ created before REL-SAGA-001 (no `source_event_id`), so old duplicates never stop
 
 Each handler compares the saga's status with its step:
 
-| Event | Expected status | New status | Publishes |
-|-------|-----------------|------------|-----------|
+| Event | Expected status | New status | Enqueues |
+|-------|-----------------|------------|----------|
 | `OrderCreatedEvent` | `Started` | `OrderCreated` | `ReserveProductStockCommand` |
 | `StockReservedEvent` | `OrderCreated` | `StockReserved` | `CreatePaymentCommand` |
 | `StockReservationFailedEvent` | `OrderCreated` | `StockReservedFailed` | `CancelOrderCommand` |
 | `PaymentSucceededEvent` | `StockReserved` | `Completed` | `CompleteOrderCommand` |
 | `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
 
-- **Expected status:** saves the new status, then publishes.
-- **Already in the new status:** a replay. It publishes the same commands again with the same ids
-  and saves nothing, so a command lost to a failed publish, compensation included, is sent when the
-  event is redelivered or replayed from the dead-letter queue.
+- **Expected status:** enqueues the step's commands, then saves the new status; both commit in one
+  `SaveChangesAsync`. If that fails, neither is written, and the redelivered event runs the step.
+- **Already in the new status:** a replay. The step's commands were committed with that status and
+  the outbox relay retries them until the broker confirms, so nothing is enqueued or saved.
 - **Any other status:** the event is stale or out of order. It logs at Information, acknowledges
   the message and does nothing.
 
 The saga row carries an optimistic concurrency token (PostgreSQL `xmin`). When two deliveries race,
-the losing save throws `DbUpdateConcurrencyException`; the orchestrator reloads the saga and checks
-again, up to 3 attempts. The loser then finds the new status and re-publishes like a replay.
+the losing save fails and rolls back, its outbox rows included. `SagaRepository.SaveAsync` clears
+the change tracker, and the orchestrator reloads the saga and checks again, up to 3 attempts; a
+retried transition enqueues its commands again. The loser usually finds the new status and stops
+like a replay.
 
 ### Command ids
 
-Every command the saga publishes has a deterministic `Id`: a name-based (RFC 4122 version 5) GUID
+Every command the saga enqueues has a deterministic `Id`: a name-based (RFC 4122 version 5) GUID
 of the saga's `CorrelationId` and a fixed step name (`SagaCommandId`).
 
 ```csharp
-await eventBus.PublishAsync(new ReleaseProductStockCommand
+await outbox.EnqueueAsync(new ReleaseProductStockCommand
 {
     Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
     CorrelationId = saga.Id,
@@ -221,8 +245,9 @@ await eventBus.PublishAsync(new ReleaseProductStockCommand
 });
 ```
 
-A re-published command keeps its id. Orders.API and Products.API run each command through the
-processed-message check (`IdentifiedBehavior`), keyed as follows. Step names must never change.
+The outbox row is keyed by that id, so a relay retry republishes it unchanged. Orders.API and
+Products.API run each command through the processed-message check (`IdentifiedBehavior`), keyed as
+follows. Step names must never change.
 
 | Command | Consumer | De-duplicated on |
 |---------|----------|------------------|
@@ -231,50 +256,52 @@ processed-message check (`IdentifiedBehavior`), keyed as follows. Step names mus
 | `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
 | `CreatePaymentCommand` | Payments.API | Nothing (see Payments) |
 
-Duplicate commands are safe only while each consumer handles one message at a time: one replica
-per service and the RabbitMQ client's default consumer dispatch concurrency of 1.
-`IdentifiedBehavior` runs outside the handler's transaction. It checks for the processed row
-before the handler and writes that row in a separate `SaveChangesAsync` after the handler commits.
-Two copies of a command handled in parallel can both pass the check. A crash between the commit
-and the write lets a redelivery run the handler again.
+`IdentifiedBehavior` records the processed message inside the command's transaction
+(`INSERT … ON CONFLICT (id) DO NOTHING`), so two copies of a command handled in parallel, or a
+redelivery after a crash, run the handler once.
 
 ### Payments
 
 Payments.API has no database and does not de-duplicate `CreatePaymentCommand`. The simulated
-charge only logs the `CorrelationId` as the idempotency key a real provider call would pass. A
-re-published payment command (a replayed `StockReservedEvent`, or the loser of a concurrent
-delivery) is therefore charged again in the simulation. A processed-message store in Payments.API
-is a follow-up.
+charge only logs the `CorrelationId` as the idempotency key a real provider call would pass. The
+saga enqueues one payment command per saga (a replayed `StockReservedEvent`, or the loser of a
+race, enqueues nothing), but delivery is at least once: a relay retry after a lost publisher
+confirm, or a replay from Payments' dead-letter queue, charges again in the simulation. A
+processed-message store in Payments.API is a follow-up.
 
 ### Known limits
 
-- Saving the new status and publishing are not atomic. A command lost to a failed publish is sent
-  only when the event comes back. The consumer dead-letters a failed message instead of retrying
-  it, so that means a broker redelivery or a replay from the dead-letter queue. A transactional
-  outbox closes this gap.
-- Replay recovery only covers a publish that throws. Without publisher confirms, a message the
-  broker loses after `PublishAsync` returns is never detected, so its event is never replayed.
-  That needs publisher confirms plus the outbox. Both arrive with REL-OUTBOX-001, which also stops
-  `RabbitMQEventBus` from passing an async publish to Polly's synchronous `Execute` overload. Until
-  then, a publish that fails after its first `await` is not retried.
-- Re-publishing is only as safe as the consumer's de-duplication, which Payments.API lacks.
+- A replay re-sends nothing. An outbox row that ends `Failed` (`OutboxOptions.MaxAttempts`, about
+  an hour of failed publishes) stays unsent until an operator acts on it
+  ([EVENT_BUS.md](EVENT_BUS.md#operating-it)); replaying the event does not help.
+- Sagas saved by code from before the outbox (which saved, then published) may have lost a
+  command. A replayed event finds the step's status and does nothing, so such a step is finished by
+  hand (see Before deploying).
+- Payments.API does not de-duplicate (see Payments).
 
 ### Before deploying
+
+Master already runs the outbox (REL-OUTBOX-001). This version adds the deterministic command ids and
+the status guards, and closes the window in which a redelivered `OrderCreatedEvent` or
+`StockReservedEvent` reserved stock or charged a second time.
 
 Drain or inspect the orchestrator's dead-letter queue, `orders-domain.queue.dlx` (bound to the
 fanout exchange `orders-domain.events.dlx`), before this version goes live. Do not replay old
 messages from it blindly:
 
-- **`PaymentFailedEvent`:** the previous code published `ReleaseProductStockCommand` and
-  `CancelOrderCommand` with random ids, then saved `PaymentFailed`. A dead-lettered event may
-  already have released stock once. Replaying it now releases stock again under a new,
-  deterministic id that Products.API has never seen, so stock is released twice. Check the saga
-  and the product stock first.
+- **`PaymentFailedEvent` on a saga still `StockReserved`:** code from before the outbox published
+  `ReleaseProductStockCommand` and `CancelOrderCommand` with random ids, then saved `PaymentFailed`.
+  If its message was dead-lettered part way, stock may already be released once. Replaying it now
+  releases stock again under a new, deterministic id that Products.API has never seen. Check the
+  product stock first. (With the outbox, a failed step commits nothing, so replaying it is safe.)
+- **An event whose saga already shows the step's result status** (for example a
+  `StockReservationFailedEvent` on a `StockReservedFailed` saga): a replay does nothing. If code from
+  before the outbox saved that status and then lost the publish, finish the step by hand, e.g.
+  cancel an order left `Processing`.
 - **`StockReservationFailedEvent` on a legacy `Failed` saga:** code from before the
   `StockReservedFailed` status saved `Failed` before publishing `CancelOrderCommand`. `Failed`
   matches neither the step's expected status nor its result, so a replay is dropped. If the cancel
-  was lost, the order stays `Processing`; cancel it by hand. Sagas saved as `StockReservedFailed`
-  are fine: a replay re-publishes the cancel.
+  was lost, the order stays `Processing`; cancel it by hand.
 - **`CartCheckedOutEvent`:** sagas saved by the previous code have no `source_event_id`, so a
   replay cannot find its own saga. If that saga is running or completed, the cart rule refuses the
   replay; if it failed, or none was saved, the replay starts a new saga.

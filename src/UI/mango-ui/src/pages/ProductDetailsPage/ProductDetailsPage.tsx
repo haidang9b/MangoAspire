@@ -91,7 +91,7 @@ export function ProductDetailsPage() {
                             )}
                         </div>
 
-                        <div className="product-details__description" dangerouslySetInnerHTML={{ __html: product.description }} />
+                        <div className="product-details__description">{product.description}</div>
 
                         <div className="product-details__action-box">
                             <div className="quantity-selector">

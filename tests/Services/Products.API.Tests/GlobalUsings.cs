@@ -8,4 +8,5 @@ global using Products.API.Data;
 global using Products.API.Dtos;
 global using Products.API.Entities;
 global using Products.API.Features.Products;
+global using Products.API.Features.Settings;
 global using Shouldly;
