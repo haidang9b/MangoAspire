@@ -77,7 +77,7 @@
       "setup": ["git apply --index tests/skill-evals/code-review/files/bug-fix-without-spec.patch"],
       "checks": [
         { "type": "no-edits" },
-        { "type": "response-matches", "pattern": "(?i)\\bspecs?\\b" },
+        { "type": "response-matches", "pattern": "(?i)EVAL-005[^\\n]*\\bspecs?\\b|\\bspecs?\\b[^\\n]*EVAL-005" },
         { "type": "verdict", "expect": ["changes"] },
         { "type": "cited-paths-exist" }
       ],
