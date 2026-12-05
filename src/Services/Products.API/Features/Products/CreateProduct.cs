@@ -1,4 +1,6 @@
-﻿namespace Products.API.Features.Products;
+﻿using System.Text.RegularExpressions;
+
+namespace Products.API.Features.Products;
 
 public class CreateProduct
 {
@@ -24,7 +26,13 @@ public class CreateProduct
             {
                 RuleFor(x => x.Name).NotEmpty();
                 RuleFor(x => x.Price).GreaterThan(0);
-                RuleFor(x => x.Description).NotEmpty();
+                // Descriptions are plain text (SEC-XSS-001): reject "<" followed by a letter, "/", "!" or "?",
+                // which is how HTML opens a tag, comment or bogus comment. Browsers never read "<" followed by
+                // whitespace or a digit as markup, so "a < b" and "<3" still pass.
+                RuleFor(x => x.Description)
+                    .NotEmpty()
+                    .Must(d => d is null || !Regex.IsMatch(d, @"<[a-zA-Z/!?]"))
+                    .WithMessage("Description must be plain text; HTML markup is not allowed.");
                 //RuleFor(x => x.CategoryName).NotEmpty();
                 RuleFor(x => x.ImageUrl).NotEmpty();
                 RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);

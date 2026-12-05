@@ -5,4 +5,6 @@ export const CACHE_KEYS = {
     ORDER_DETAILS: 'order-detail',
     ADMIN_COUPONS: 'admin-coupons',
     CHECKOUT_HEALTH: 'checkout-health',
+    STOCK_LEVELS: 'stock-levels',
+    SETTINGS: 'settings',
 } as const;

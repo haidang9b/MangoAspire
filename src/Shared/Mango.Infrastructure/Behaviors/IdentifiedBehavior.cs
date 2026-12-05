@@ -6,6 +6,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Mango.Infrastructure.Behaviors;
 
+/// <summary>
+/// Skips a command whose Id has already been processed. Register it <b>after</b> the transaction
+/// behaviour (Logging → Validation → Tx → Identified → handler), so the processed-message row
+/// commits in the same transaction as the command's changes and outbox rows, or not at all.
+/// </summary>
 public class IdentifiedBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse> where TRequest : IRequest<TResponse>
 {
     private readonly ILogger<IdentifiedBehavior<TRequest, TResponse>> _logger;
@@ -29,17 +34,19 @@ public class IdentifiedBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
         {
             var typeName = typeof(TRequest).FullName!;
 
-            var isProcessed = await _processedMessageRepository.ExistsAsync(identifiedCommand.Id, typeName);
-
             _logger.LogInformation("Checking if command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
-            if (isProcessed)
-            {
-                _logger.LogInformation("Command {CommandType} {CommandId} has already been processed", typeName, identifiedCommand.Id);
-                return (TResponse)(object)identifiedCommand.CreateDefaultResult();
-            }
-            var val = await next();
 
-            await _processedMessageRepository.CreateAsync(identifiedCommand.Id, typeName);
+            // Record first: the insert doubles as a lock. A concurrent copy of the same command waits
+            // for this transaction and then finds the row, so only one copy ever runs the handler.
+            if (await _processedMessageRepository.ExistsAsync(identifiedCommand.Id)
+                || !await _processedMessageRepository.TryCreateAsync(identifiedCommand.Id, typeName, cancellationToken))
+            {
+                // Expected on redelivery: acknowledge quietly with the command's own default result.
+                _logger.LogInformation("Command {CommandType} {CommandId} has already been processed", typeName, identifiedCommand.Id);
+                return (TResponse)identifiedCommand.CreateDefaultResult();
+            }
+
+            var val = await next();
             _logger.LogInformation("Command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
             return val;
         }

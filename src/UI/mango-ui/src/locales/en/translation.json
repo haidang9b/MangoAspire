@@ -25,7 +25,9 @@
     "coupons": "Coupons",
     "checkoutHealth": "Checkout health",
     "login": "Login",
-    "logout": "Logout"
+    "logout": "Logout",
+    "inventory": "Inventory",
+    "settings": "Settings"
   },
   "products": {
     "title": "Products",
@@ -150,6 +152,35 @@
       "detail": "{{percent}} of failed checkouts",
       "unknownHint": "failed before the step was recorded",
       "none": "No failed checkouts."
+    }
+  },
+  "inventory": {
+    "title": "Inventory",
+    "summary_one": "{{count}} of {{total}} products is below the reorder threshold of {{threshold}}.",
+    "summary_other": "{{count}} of {{total}} products are below the reorder threshold of {{threshold}}.",
+    "reorderAt": "Reorder at {{threshold}}",
+    "lowStock": "Low stock",
+    "changeThreshold": "Change threshold",
+    "empty": "No products yet.",
+    "chartLabel": "Stock by product"
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "Store-wide settings.",
+    "saved": "Saved",
+    "empty": "No settings yet.",
+    "items": {
+      "inventory_reorder_threshold": {
+        "label": "Reorder threshold",
+        "error": "Must be a whole number, 0 or more."
+      }
+    },
+    "errors": {
+      "Integer": "Must be a whole number.",
+      "Decimal": "Must be a number.",
+      "Char": "Must be exactly one character.",
+      "Text": "Must be 500 characters or fewer.",
+      "Boolean": "Must be true or false."
     }
   }
 }

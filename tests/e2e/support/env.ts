@@ -58,5 +58,11 @@ export type Role = keyof typeof accounts;
 
 export const roles = Object.keys(accounts) as Role[];
 
-/** Browser storage (the SPA keeps its OIDC session in localStorage) saved by `auth.setup.ts`. */
+/** Browser storage (cookies, including the identity provider's session) saved by `auth.setup.ts`. */
 export const storageStatePath = (role: Role) => path.resolve(repoRoot, 'tests', 'e2e', '.auth', `${role}.json`);
+
+/**
+ * The SPA's sessionStorage, where it keeps its OIDC user (SEC-SPA-001), saved by `auth.setup.ts`.
+ * Playwright's storage state leaves sessionStorage out, so the `test` fixture restores it.
+ */
+export const sessionStoragePath = (role: Role) => path.resolve(repoRoot, 'tests', 'e2e', '.auth', `${role}.session.json`);

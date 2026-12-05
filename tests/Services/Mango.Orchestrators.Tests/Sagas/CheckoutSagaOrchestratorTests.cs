@@ -1,4 +1,6 @@
-﻿using System.Text.Json;
+﻿using EventBus.Events;
+using Mango.Infrastructure.Outbox;
+using System.Text.Json;
 
 namespace Mango.Orchestrators.Tests.Sagas;
 
@@ -6,9 +8,10 @@ public class CheckoutSagaOrchestratorTests
 {
     private const string PaymentToken = "tok_test_0001";
 
-    private readonly Mock<IEventBus> _eventBusMock = new();
+    private readonly Mock<IOutbox> _outboxMock = new();
     private readonly Mock<ISagaRepository> _sagaRepositoryMock = new();
     private readonly List<OrderStatus> _savedStatuses = [];
+    private readonly List<string> _calls = [];
     private readonly CheckoutSagaOrchestrator _orchestrator;
 
     public CheckoutSagaOrchestratorTests()
@@ -16,13 +19,51 @@ public class CheckoutSagaOrchestratorTests
         // The orchestrator mutates the saga instance it loaded, so record the status at save time.
         _sagaRepositoryMock
             .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
-            .Callback<CheckoutSagaState>(saga => _savedStatuses.Add(saga.StatusId))
+            .Callback<CheckoutSagaState>(saga =>
+            {
+                _savedStatuses.Add(saga.StatusId);
+                _calls.Add("save");
+            })
+            .Returns(Task.CompletedTask);
+
+        _outboxMock
+            .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<IntegrationEvent, CancellationToken>((command, _) => _calls.Add($"enqueue {command.GetType().Name}"))
             .Returns(Task.CompletedTask);
 
         _orchestrator = new CheckoutSagaOrchestrator(
-            _eventBusMock.Object,
+            _outboxMock.Object,
             _sagaRepositoryMock.Object,
             NullLogger<CheckoutSagaOrchestrator>.Instance);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_CartCheckedOut_Then_EnqueuesCreateOrderBeforeSavingSaga()
+    {
+        // Arrange - the outbox and the repository share one SagaDbContext, so a command enqueued
+        // before SaveAsync commits in the same SaveChangesAsync as the saga state.
+        var checkedOut = JsonSerializer.Deserialize<CartCheckedOutEvent>(CreateSaga(OrderStatus.Started).ContextData)!;
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        _calls.ShouldBe(["enqueue CreateOrderCommand", "save"]);
+        _savedStatuses.ShouldBe([OrderStatus.Started]);
+    }
+
+    [Fact]
+    public async Task OnOrderCreatedAsync_When_OrderCreated_Then_EnqueuesReserveStockBeforeSavingSaga()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.Started);
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        _calls.ShouldBe(["enqueue ReserveProductStockCommand", "save"]);
+        _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
     }
 
     [Fact]
@@ -36,8 +77,9 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
-            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
+        _calls.ShouldBe(["enqueue CancelOrderCommand", "save"]);
     }
 
     [Fact]
@@ -51,10 +93,11 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
-            c.CorrelationId == saga.Id)), Times.Once);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
-            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id), It.IsAny<CancellationToken>()), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
+        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
     }
 
     [Fact]
@@ -101,13 +144,13 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.StockReserved]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CreatePaymentCommand>(c =>
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CreatePaymentCommand>(c =>
             c.CorrelationId == saga.Id &&
             c.OrderId == saga.OrderId &&
             c.OrderTotal == 42.50m &&
             c.PaymentToken == PaymentToken &&
             c.CardLast4 == "1111" &&
-            c.Email == "user@example.com")), Times.Once);
+            c.Email == "user@example.com"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -135,7 +178,7 @@ public class CheckoutSagaOrchestratorTests
         saved.ShouldNotBeNull();
         saved.ContextData.ShouldNotContain("4111111111111111");
         saved.ContextData.ShouldNotContain("CVV", Case.Insensitive);
-        _eventBusMock.Verify(b => b.PublishAsync(It.IsAny<CreateOrderCommand>()), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.IsAny<CreateOrderCommand>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -149,8 +192,8 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReserveProductStockCommand>(c =>
-            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReserveProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -163,13 +206,13 @@ public class CheckoutSagaOrchestratorTests
         await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
 
         // Assert
-        _savedStatuses.ShouldBe([OrderStatus.StockReserved, OrderStatus.PaymentFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.IsAny<CreatePaymentCommand>()), Times.Never);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
-            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId && c.Items.Single().Quantity == 2)), Times.Once);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
+        _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.IsAny<CreatePaymentCommand>(), It.IsAny<CancellationToken>()), Times.Never);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId && c.Items.Single().Quantity == 2), It.IsAny<CancellationToken>()), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId &&
-            c.Reason == CheckoutSagaOrchestrator.MissingPaymentTokenReason)), Times.Once);
+            c.Reason == CheckoutSagaOrchestrator.MissingPaymentTokenReason), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -183,10 +226,10 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<ReleaseProductStockCommand>(c =>
-            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId)), Times.Once);
-        _eventBusMock.Verify(b => b.PublishAsync(It.Is<CancelOrderCommand>(c =>
-            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId)), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
+            c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId), It.IsAny<CancellationToken>()), Times.Once);
+        _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
+            c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>

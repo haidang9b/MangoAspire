@@ -157,6 +157,28 @@ The saga implements compensating transactions for failures:
 Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
 so where they stopped is unknown.
 
+## Reliable Publishing
+
+Every hop of the saga goes through a transactional outbox (see
+[EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)), so a step's state change and the message it
+sends commit together:
+
+- **ShoppingCart.API** writes `CartCheckedOutEvent` in the same `SaveChangesAsync` that removes the cart.
+- **Orders.API** and **Products.API** write their events in the handler's transaction, together
+  with the processed-message record that makes a redelivered command a quiet no-op.
+- **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`;
+  the outbox and the repository share the scoped `SagaDbContext`, so one `SaveChangesAsync` writes
+  the saga state and the command. A replayed step that re-sends a command with the same `Id` is
+  skipped while the first row is still in the outbox — which needs deterministic command Ids and
+  status guards (REL-SAGA-001); without them a redelivered event re-runs the step (see the known
+  limits in [EVENT_BUS.md](EVENT_BUS.md#known-limits)).
+- **Payments.API** has no database and still publishes directly (no outbox yet), and does not
+  de-duplicate commands.
+
+If RabbitMQ is down, or a consumer has not bound its queue yet, steps keep committing and their
+messages wait in each service's `outbox_messages` table; the relays deliver them when the broker or
+the consumer is back. Delivery is at least once, with the event's original `Id`.
+
 ## Payment Data
 
 Card details never travel past `ShoppingCart.API`. `POST /api/carts/checkout` still accepts
@@ -169,8 +191,9 @@ returns `400 Bad Request`. `CheckoutHandler` then replaces the card with two fie
 | `CardLast4` | The card's last four digits, ignoring spaces and dashes; `null` if it has fewer than four. |
 
 `CartCheckedOutEvent` and `CreatePaymentCommand` carry only these two fields, so the saga's
-`ContextData` and the Orders table (`order_headers.card_last4`, validated as four digits) hold no
-card number, CVV or expiry. Payments.API is simulated: it succeeds or fails according to
+`ContextData`, the `outbox_messages` rows that carry them (`content` is the serialised message) and
+the Orders table (`order_headers.card_last4`, validated as four digits) hold no card number, CVV or
+expiry. Payments.API is simulated: it succeeds or fails according to
 `PaymentOptions.PaymentSucceeded`.
 
 In production the browser would send the card to the payment provider's tokenisation endpoint,
@@ -193,8 +216,9 @@ have no `PaymentToken`, so they cannot pay, but they never strand stock:
 ### Operator clean-up
 
 Run these once, **after the new services are deployed and the old backlog has drained** (the
-queues below are empty of pre-change traffic). A message still queued at deploy can be
-dead-lettered after it, card data included, so purging earlier is not enough.
+queues below are empty of pre-change traffic, and no `outbox_messages` row written before the
+deploy is still pending). A message still queued at deploy can be dead-lettered after it, card data
+included, so purging earlier is not enough.
 
 1. Purge the dead-letter queues of the three services that consumed card data: `orders-domain.queue.dlx`
    (Mango.Orchestrators), `orders.queue.dlx` (Orders.API) and `payments.queue.dlx` (Payments.API).
@@ -206,7 +230,19 @@ dead-lettered after it, card data included, so purging earlier is not enough.
    rabbitmqctl purge_queue payments.queue.dlx
    ```
 
-2. Optional: rewrite the two tables so old row versions are gone now rather than after autovacuum.
+2. Outbox rows written by a build that had the outbox but not the payment token
+   (`shoppingcartdb` and `sagaorchestratorsdb`) can hold card data in `content`. The relay removes
+   it on its own: Published rows are deleted after `Outbox:PublishedRetention` (1 day) and Failed
+   rows have `content` cleared after `Outbox:FailedContentRetention` (7 days). Wait for both
+   before step 3, or check that no such row is left:
+
+   ```sql
+   -- shoppingcartdb, sagaorchestratorsdb: expect 0
+   SELECT count(*) FROM outbox_messages
+   WHERE content LIKE '%"CardNumber"%' OR content LIKE '%"CVV"%' OR content LIKE '%"ExpiryMonthYear"%';
+   ```
+
+3. Optional: rewrite the tables so old row versions are gone now rather than after autovacuum.
    `VACUUM FULL` locks the table while it runs.
 
    ```sql
@@ -214,6 +250,9 @@ dead-lettered after it, card data included, so purging earlier is not enough.
    VACUUM FULL order_headers;
    -- sagaorchestratorsdb
    VACUUM FULL checkout_saga_states;
+   VACUUM FULL outbox_messages;
+   -- shoppingcartdb
+   VACUUM FULL outbox_messages;
    ```
 
 WAL archives and database backups taken before the change still contain card data; expire them

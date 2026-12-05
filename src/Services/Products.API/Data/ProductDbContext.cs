@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,11 @@ public class ProductDbContext : AppDbContextBase
     public DbSet<CatalogType> CatalogTypes { get; set; }
 
     /// <summary>
+    /// Store-wide typed settings, such as the reorder threshold.
+    /// </summary>
+    public DbSet<Setting> Settings { get; set; }
+
+    /// <summary>
     /// Debezium's signal table. Written to in order to request an incremental snapshot, which
     /// re-emits a table's rows into the CDC stream so consumers can backfill.
     /// </summary>
@@ -28,5 +34,6 @@ public class ProductDbContext : AppDbContextBase
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ProductDbContext).Assembly);
         modelBuilder.ApplyProcessedMessageConfiguration();
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }

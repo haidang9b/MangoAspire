@@ -2,13 +2,13 @@
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
+using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Orders.API.Behaviours;
-using Orders.API.Services;
 
 namespace Orders.API.Extensions;
 
@@ -25,20 +25,23 @@ public static class IServiceCollectionExtensions
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(
-                    sp.GetRequiredService<PerformanceInterceptor>());
+                    sp.GetRequiredService<PerformanceInterceptor>(),
+                    sp.GetRequiredService<OutboxInterceptor>());
             });
 
         services.AddScoped<PerformanceInterceptor>();
 
         services.AddMediator(typeof(Program).Assembly);
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
+        // Inside the transaction, so the processed-message row commits with the command's changes.
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
 
         services.AddProcessedMessages<OrdersDbContext>();
 
-        services.AddScoped<IIntegrationEventService, IntegrationEventService>();
+        // Order events are written to the outbox in the order's transaction and published after commit.
+        services.AddOutbox<OrdersDbContext>();
 
         services.AddValidatorsFromAssembly(typeof(Program).Assembly);
 

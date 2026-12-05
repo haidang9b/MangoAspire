@@ -1,6 +1,7 @@
 import {
     useCallback,
     useEffect,
+    useRef,
     useState,
     type ReactNode,
 } from 'react';
@@ -10,10 +11,16 @@ import { userApi } from '@/api/userApi';
 import { AuthContext } from './AuthContextObject';
 import type { UserInfo } from '@/types';
 
+// Each tab keeps its own session (sessionStorage), so a sign-out is broadcast to the other tabs.
+const AUTH_CHANNEL = 'mango-auth';
+const SIGNED_OUT = 'signed-out';
+
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [isSigningOut, setIsSigningOut] = useState(false);
+    const authChannel = useRef<BroadcastChannel | null>(null);
 
     const fetchUserInfo = useCallback(async (u: User) => {
         try {
@@ -50,28 +57,82 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setUserInfo(null);
         };
+        const onSilentRenewError = async () => {
+            try {
+                // Drop the stored user too, or its stale tokens come back on the next reload.
+                await userManager.removeUser();
+            } finally {
+                setUser(null);
+                setUserInfo(null);
+            }
+        };
+        // Another tab signed out: revoke and drop this tab's own tokens too.
+        const onAuthMessage = async (event: MessageEvent<unknown>) => {
+            if (event.data !== SIGNED_OUT || !(await userManager.getUser())) {
+                return;
+            }
+            setIsSigningOut(true);
+            userManager.stopSilentRenew();
+            try {
+                await userManager.revokeTokens();
+            } catch (error) {
+                console.warn('Revoking this tab\'s tokens failed:', error);
+            }
+            try {
+                await userManager.removeUser();
+            } finally {
+                setUser(null);
+                setUserInfo(null);
+            }
+        };
 
         userManager.events.addUserLoaded(onUserLoaded);
         userManager.events.addUserUnloaded(onUserUnloaded);
-        userManager.events.addSilentRenewError(() => {
-            setUser(null);
-            setUserInfo(null);
-        });
+        userManager.events.addSilentRenewError(onSilentRenewError);
+        const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(AUTH_CHANNEL);
+        channel?.addEventListener('message', onAuthMessage);
+        authChannel.current = channel;
 
         return () => {
             userManager.events.removeUserLoaded(onUserLoaded);
             userManager.events.removeUserUnloaded(onUserUnloaded);
+            userManager.events.removeSilentRenewError(onSilentRenewError);
+            channel?.close();
+            authChannel.current = null;
         };
     }, [fetchUserInfo]);
 
-    const login = useCallback(() => userManager.signinRedirect(), []);
-    const logout = useCallback(
-        () => userManager.signoutRedirect(),
-        []
-    );
+    const login = useCallback(() => {
+        // Come back to this page after signing in; AuthCallback only follows a same-origin path.
+        const { pathname, search, hash } = window.location;
+        return userManager.signinRedirect({ url_state: pathname + search + hash });
+    }, []);
+    const logout = useCallback(async () => {
+        setIsSigningOut(true);
+        // A renewal now would rotate the refresh token while the old one is being revoked.
+        userManager.stopSilentRenew();
+        authChannel.current?.postMessage(SIGNED_OUT);
+        // Read up front: signoutRedirect may have removed the user by the time it fails.
+        const idToken = (await userManager.getUser())?.id_token;
+        try {
+            // Revokes the tokens, removes the stored user, then redirects to the end-session endpoint.
+            await userManager.signoutRedirect();
+        } catch (error) {
+            console.error('Sign-out failed:', error);
+            try {
+                // Never leave the tokens in storage. With no stored user the retry skips revocation
+                // and still ends the session at the identity provider.
+                await userManager.removeUser();
+                await userManager.signoutRedirect({ id_token_hint: idToken });
+            } catch (retryError) {
+                console.error('Sign-out retry failed:', retryError);
+                setIsSigningOut(false);
+            }
+        }
+    }, []);
 
     return (
-        <AuthContext.Provider value={{ user, userInfo, isLoading, login, logout }}>
+        <AuthContext.Provider value={{ user, userInfo, isLoading, isSigningOut, login, logout }}>
             {children}
         </AuthContext.Provider>
     );

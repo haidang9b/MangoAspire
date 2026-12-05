@@ -60,6 +60,7 @@ services:
       - ASPNETCORE_ENVIRONMENT=Development
       - ConnectionStrings__productdb=Host=postgres;Database=productdb;Username=postgres;Password=postgres
       - ConnectionStrings__eventbus=rabbitmq
+      - ServiceUrls__IdentityApp=http://identity.api:8080
     ports:
       - "7001:8080"
 

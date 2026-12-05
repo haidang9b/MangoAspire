@@ -11,6 +11,8 @@
 Task.Result  # blocking-async anti-pattern listed in code-review rules
 Task.Wait  # blocking-async anti-pattern listed in code-review rules
 sessionStorage  # browser storage API named in the SPA token-storage security rule
+dangerouslySetInnerHTML  # React raw-HTML prop named in the code-review XSS rule; SEC-XSS-001 removed the last use
+Html.Raw  # Razor raw-output helper; ui-web memory names it as the sink SEC-XSS-001 removed
 _camelCase  # private-field naming pattern, not a symbol
 
 # Ticket front-matter and .agent/state keys (live in .agent/, outside the source corpus)
@@ -30,6 +32,8 @@ CartItemsJson  # docs/CHECKOUT_SAGA.md field that does NOT exist on CheckoutSaga
 PaymentId  # docs/CHECKOUT_SAGA.md field that does NOT exist on CheckoutSagaState (memory warns)
 RequireClaim  # the scope-policy trap memory warns against; the code uses a whitespace-splitting assertion
 Microsoft.AspNetCore.WebUtilities  # vulnerable transitive package memory warns about; deliberately not referenced
+DisableRollingRefreshTokens  # OpenIddict option memory records as NOT called (refresh-token rotation stays on)
+RefreshTokenUsage  # Duende client option memory records as NOT set for mango-spa (defaults to ReUse)
 
 # Tool names
 Grep  # Claude Code tool name in the Serena MCP notes

@@ -4,12 +4,12 @@ namespace Orders.API.Tests.Features.Orders;
 
 public class CreateOrderTests
 {
-    private readonly Mock<IIntegrationEventService> _integrationEventServiceMock;
+    private readonly Mock<IOutbox> _outboxMock;
     private readonly OrdersDbContext _dbContext;
 
     public CreateOrderTests()
     {
-        _integrationEventServiceMock = new Mock<IIntegrationEventService>();
+        _outboxMock = new Mock<IOutbox>();
 
         var options = new DbContextOptionsBuilder<OrdersDbContext>()
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
@@ -21,7 +21,7 @@ public class CreateOrderTests
     public async Task HandleAsync_When_ValidCommand_Then_CreatesOrderAndPublishesEvent()
     {
         // Arrange
-        var handler = new CreateOrder.Handler(_dbContext, _integrationEventServiceMock.Object);
+        var handler = new CreateOrder.Handler(_dbContext, _outboxMock.Object);
         var correlationId = Guid.NewGuid();
 
         var cartEvent = new CartCheckedOutEvent
@@ -65,8 +65,8 @@ public class CreateOrderTests
         savedOrder.OrderDetails.Count.ShouldBe(1);
         savedOrder.CardLast4.ShouldBe("5678");
 
-        _integrationEventServiceMock.Verify(x =>
-            x.AddAndSaveEventAsync(It.Is<OrderCreatedEvent>(e => e.CorrelationId == correlationId && e.OrderId == result.Data)),
+        _outboxMock.Verify(x =>
+            x.EnqueueAsync(It.Is<OrderCreatedEvent>(e => e.CorrelationId == correlationId && e.OrderId == result.Data), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

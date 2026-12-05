@@ -55,16 +55,21 @@ public class ProcessPayment
             // Simulate payment processing delay
             await Task.Delay(100, cancellationToken);
 
+            // No outbox here (no database), so bound the direct publish: the bus's own retries could
+            // otherwise hold this consumer for minutes.
+            using var publishTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            publishTimeout.CancelAfter(TimeSpan.FromSeconds(60));
+
             if (options.CurrentValue.PaymentSucceeded)
             {
                 logger.LogInformation("Payment succeeded for order {OrderId}", request.OrderId);
-                await eventBus.PublishAsync(new PaymentSucceededEvent(request.CorrelationId));
+                await eventBus.PublishAsync(new PaymentSucceededEvent(request.CorrelationId), publishTimeout.Token);
                 return ResultModel<bool>.Create(true);
             }
             else
             {
                 logger.LogWarning("Payment failed for order {OrderId}", request.OrderId);
-                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, "Payment declined"));
+                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, "Payment declined"), publishTimeout.Token);
                 return ResultModel<bool>.Create(false, true, "Payment declined");
             }
         }

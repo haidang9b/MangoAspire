@@ -1,6 +1,7 @@
 ﻿using Mango.Core.Auth;
 using Mango.Core.Exceptions;
 using Mango.Events.Orders;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using ShoppingCart.API.Services;
 
@@ -9,7 +10,7 @@ namespace ShoppingCart.API.Features.Carts.Checkout;
 public class CheckoutHandler(
         ShoppingCartDbContext dbContext,
         ICouponsApi couponsApi,
-        IEventBus eventBus,
+        IOutbox outbox,
         ICurrentUserContext currentUser,
         ILogger<CheckoutHandler> logger
     ) : IRequestHandler<CheckoutDto, ResultModel<bool>>
@@ -78,7 +79,8 @@ public class CheckoutHandler(
         var paymentToken = $"tok_{Guid.NewGuid():N}";
         var cardLast4 = GetCardLast4(checkOutHeader.CardNumber);
 
-        // 4. Send message to checkout queue
+        // 4. Build the event that starts the checkout saga. It carries the token and the last four
+        // digits only, so the outbox row written below holds no card data either.
         var checkedOutEvent = new CartCheckedOutEvent
         {
             UserId = cartHeader.UserId,
@@ -106,10 +108,10 @@ public class CheckoutHandler(
             }).ToList()
         };
 
-        await eventBus.PublishAsync(checkedOutEvent);
-
-        // 5. Clear cart
+        // 5. Clear the cart and record the event in one SaveChangesAsync: both commit or neither
+        // does. The outbox relay publishes the event once the transaction has committed.
         dbContext.CartHeaders.Remove(cartHeader);
+        outbox.Enqueue(checkedOutEvent);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 

@@ -29,20 +29,53 @@ Correlation is carried by the saga `Id`, propagated as `CorrelationId` on every 
 
 Note the order: the order is created **before** stock is reserved.
 
+## Publishing (transactional outbox, REL-OUTBOX-001)
+
+- Every saga hop except Payments writes its message to `outbox_messages` through `IOutbox`
+  (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
+  `docs/EVENT_BUS.md`, section "Transactional outbox".
+- **Orchestrator ordering matters:** `await outbox.EnqueueAsync(cmd)` must come *before*
+  `sagaRepository.SaveAsync(saga)`. Enqueueing only adds to the change tracker; the repository's
+  `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command atomically. Enqueue after
+  the save and the command is silently never written.
+- Outbox PK = the event's own `Id`. `EnqueueAsync` skips an Id that is already tracked or stored,
+  so a replayed step that re-sends a deterministic command Id neither fails nor republishes — until
+  the row is pruned (1 day), after which a replay publishes it again.
+- **That only helps with deterministic command Ids + status guards (REL-SAGA-001).** With random
+  `Guid.NewGuid()` command Ids and no guards, a redelivered `OrderCreatedEvent`/`StockReservedEvent`
+  re-runs the step (stock reserved or payment charged twice). REL-OUTBOX-001 must merge after or
+  with REL-SAGA-001.
+- Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
+  follow-up.
+- Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
+  `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review), the
+  orchestrator does not.
+- Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
+  never marked Failed (a warning per attempt), except routing keys listed in
+  `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
+
 ## Payment data (SEC-PCI-001)
 
 - The card stops at ShoppingCart's `CheckoutHandler`, which publishes a random `PaymentToken`
   (`tok_…`, never derived from the card) and `CardLast4` instead. The HTTP checkout contract still
   takes the card, so no client changed.
-- Events, `ContextData`, Orders (`CardLast4` only) and Payments (token only) hold no card data.
-  The saga persists the whole event, so any field added to it is stored too.
+- Events, `ContextData`, outbox rows, Orders (`CardLast4` only) and Payments (token only) hold no
+  card data. The saga persists the whole event, and every outbox row stores its message serialised
+  by runtime type (`CreateOrderCommand` nests the event), so any field added to it is stored too.
 - `PaymentToken` is deliberately optional (not `required`) so pre-change rows and messages still
   deserialise. Scrubbed rows are not like new ones: they have no token and can never pay. At the
   payment step `OnStockReservedAsync` sends them down the payment-failure compensation
   (`PaymentFailed`, reason "Saga started before SEC-PCI-001: no payment token"), and Payments
   declines a token-less `CreatePaymentCommand` with `PaymentFailedEvent` rather than a validation
   error, because a validation error dead-letters the message and strands the reserved stock.
+  With the outbox, that compensation commits as one save: release + cancel enqueued, then
+  `PaymentFailed` saved (no intermediate `StockReserved` row).
 - Pre-change dead-letter queues need a manual purge after deploy; steps in `docs/CHECKOUT_SAGA.md`.
+  Outbox rows written before the token (master between REL-OUTBOX-001 and SEC-PCI-001) can hold
+  card data until the relay prunes them (Published 1 day, Failed `content` 7 days); same doc.
+- Migration order: `ReplaceCardDataWithLast4` / `ScrubCardDataFromContext` (`20261204172…`) sort
+  before REL-OUTBOX-001's (`20261204181…`) and were kept that way. They touch other tables, and EF
+  applies every unapplied migration in Id order, so a database already at master runs them after.
 
 ## Compensation
 

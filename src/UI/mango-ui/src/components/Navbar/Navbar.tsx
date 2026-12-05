@@ -51,6 +51,12 @@ export function Navbar() {
                                     <Link to={ROUTES.ADMIN_CHECKOUT_HEALTH} className="navbar__link" style={{ marginRight: '15px' }}>
                                         {t('nav.checkoutHealth')}
                                     </Link>
+                                    <Link to={ROUTES.ADMIN_INVENTORY} className="navbar__link" style={{ marginRight: '15px' }}>
+                                        {t('nav.inventory')}
+                                    </Link>
+                                    <Link to={ROUTES.ADMIN_SETTINGS} className="navbar__link" style={{ marginRight: '15px' }}>
+                                        {t('nav.settings')}
+                                    </Link>
                                 </>
                             )}
                             <span className="navbar__user-name">

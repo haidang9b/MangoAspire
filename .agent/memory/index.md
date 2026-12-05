@@ -15,7 +15,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 
 ## Read when touching…
 
-- Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring →
+- Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
+  revocation and refresh-token rotation per provider →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId` →
   `.agent/memory/domains/checkout-saga.md`
@@ -23,8 +24,9 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   `.agent/memory/domains/ui-web.md`
 - `Mango.Web` cart/checkout controller, coupons, `PickupDateTime` →
   `.agent/memory/domains/cart-checkout.md`
-- The React SPA `src/UI/mango-ui` — pnpm, i18n, contexts, the `@/` alias, deliberate dependency
-  version holds and the accepted audit residual →
+- The React SPA `src/UI/mango-ui` — pnpm, i18n, contexts, the `@/` alias, where auth tokens are
+  stored and how sign-out revokes them, deliberate dependency version holds and the accepted audit
+  residual →
   `.agent/memory/domains/frontend-spa.md`
 
 ## Doing, not knowing

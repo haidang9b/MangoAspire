@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿using Mango.Infrastructure.Outbox;
+using System.Text.Json;
 
 namespace Mango.Orchestrators.Sagas;
 
@@ -6,8 +7,14 @@ namespace Mango.Orchestrators.Sagas;
 /// Orchestrates the Checkout Saga workflow.
 /// Coordinates order creation, stock reservation, and payment processing.
 /// </summary>
+/// <remarks>
+/// Every step enqueues its commands <b>before</b> <see cref="ISagaRepository.SaveAsync"/>: the
+/// outbox and the repository share the scoped <c>SagaDbContext</c>, so the saga state and the
+/// commands are written by one <c>SaveChangesAsync</c> and commit together. The outbox relay
+/// publishes the commands after commit.
+/// </remarks>
 public class CheckoutSagaOrchestrator(
-    IEventBus eventBus,
+    IOutbox outbox,
     ISagaRepository sagaRepository,
     ILogger<CheckoutSagaOrchestrator> logger
 ) : ICheckoutSagaOrchestrator
@@ -36,10 +43,10 @@ public class CheckoutSagaOrchestrator(
             ContextData = SerializeContext(@event),
         };
 
-        await sagaRepository.SaveAsync(saga);
-
         logger.LogInformation("Saga {SagaId} created. Publishing CreateOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event));
+        await outbox.EnqueueAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event));
+
+        await sagaRepository.SaveAsync(saga);
     }
 
     #endregion
@@ -54,7 +61,6 @@ public class CheckoutSagaOrchestrator(
         var saga = await GetSagaAsync(@event.CorrelationId);
         saga.StatusId = OrderStatus.OrderCreated;
         saga.OrderId = @event.OrderId;
-        await sagaRepository.SaveAsync(saga);
 
         var context = DeserializeContext(saga.ContextData);
         var stockItems = context?.CartDetails.Select(cd => new ReserveProductStockCommand.StockItem
@@ -64,11 +70,13 @@ public class CheckoutSagaOrchestrator(
         }) ?? [];
 
         logger.LogInformation("Saga {SagaId}: Publishing ReserveProductStockCommand", saga.Id);
-        await eventBus.PublishAsync(new ReserveProductStockCommand
+        await outbox.EnqueueAsync(new ReserveProductStockCommand
         {
             CorrelationId = saga.Id,
             Items = stockItems
         });
+
+        await sagaRepository.SaveAsync(saga);
     }
 
     public async Task OnStockReservedAsync(StockReservedEvent @event)
@@ -77,7 +85,6 @@ public class CheckoutSagaOrchestrator(
 
         var saga = await GetSagaAsync(@event.CorrelationId);
         saga.StatusId = OrderStatus.StockReserved;
-        await sagaRepository.SaveAsync(saga);
 
         var context = DeserializeContext(saga.ContextData)
             ?? throw new InvalidOperationException($"Saga {saga.Id}: Context data is null or invalid");
@@ -93,7 +100,7 @@ public class CheckoutSagaOrchestrator(
         logger.LogInformation("Saga {SagaId}: Publishing CreatePaymentCommand for Order: {OrderId}",
             saga.Id, saga.OrderId);
 
-        await eventBus.PublishAsync(new CreatePaymentCommand(
+        await outbox.EnqueueAsync(new CreatePaymentCommand(
             saga.Id,
             saga.OrderId.GetValueOrDefault(),
             context.OrderTotal,
@@ -101,6 +108,8 @@ public class CheckoutSagaOrchestrator(
             context.CardLast4,
             context.Email
         ));
+
+        await sagaRepository.SaveAsync(saga);
     }
 
     public async Task OnPaymentSucceededAsync(PaymentSucceededEvent @event)
@@ -109,10 +118,10 @@ public class CheckoutSagaOrchestrator(
 
         var saga = await GetSagaAsync(@event.CorrelationId);
         saga.StatusId = OrderStatus.Completed;
-        await sagaRepository.SaveAsync(saga);
 
         // Publish command to complete the order
-        await eventBus.PublishAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault()));
+        await outbox.EnqueueAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault()));
+        await sagaRepository.SaveAsync(saga);
 
         logger.LogInformation("Saga {SagaId}: Completed successfully", saga.Id);
     }
@@ -128,10 +137,11 @@ public class CheckoutSagaOrchestrator(
 
         var saga = await GetSagaAsync(@event.CorrelationId);
         saga.StatusId = OrderStatus.StockReservedFailed;
-        await sagaRepository.SaveAsync(saga);
 
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
+        await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
+
+        await sagaRepository.SaveAsync(saga);
     }
 
     public async Task OnPaymentFailedAsync(PaymentFailedEvent @event)
@@ -150,7 +160,7 @@ public class CheckoutSagaOrchestrator(
         }) ?? [];
 
         logger.LogInformation("Saga {SagaId}: Publishing ReleaseProductStockCommand", saga.Id);
-        await eventBus.PublishAsync(new ReleaseProductStockCommand
+        await outbox.EnqueueAsync(new ReleaseProductStockCommand
         {
             CorrelationId = saga.Id,
             Items = stockItems
@@ -158,7 +168,7 @@ public class CheckoutSagaOrchestrator(
 
         // Compensate: Cancel order
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
-        await eventBus.PublishAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
+        await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), @event.Reason));
 
         saga.StatusId = OrderStatus.PaymentFailed;
         await sagaRepository.SaveAsync(saga);

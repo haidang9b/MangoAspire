@@ -1,6 +1,5 @@
 ﻿using Mango.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Orders.API.Services;
 using System.Data;
 
 namespace Orders.API.Behaviours;
@@ -13,17 +12,13 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
 
     private readonly ILogger<TransactionBehavior<TRequest, TResponse>> _logger;
 
-    private readonly IIntegrationEventService _integrationEventService;
-
     public TransactionBehavior(
         IDbFacadeResolver dbFacadeResolver,
-        ILogger<TransactionBehavior<TRequest, TResponse>> logger,
-        IIntegrationEventService integrationEventService
+        ILogger<TransactionBehavior<TRequest, TResponse>> logger
     )
     {
         _dbFacadeResolver = dbFacadeResolver ?? throw new ArgumentNullException(nameof(dbFacadeResolver));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _integrationEventService = integrationEventService ?? throw new ArgumentNullException(nameof(integrationEventService));
     }
 
     public async Task<TResponse> HandleAsync(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
@@ -45,8 +40,11 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
         var strategy = _dbFacadeResolver.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // A retried attempt must start clean: entities tracked by a failed attempt (an order,
+            // an Added outbox row) would otherwise be saved a second time.
+            _dbFacadeResolver.ChangeTracker.Clear();
+
             var response = default(TResponse);
-            Guid transactionId;
             var typeName = typeof(TRequest).Name;
 
             // Achieving atomicity
@@ -59,12 +57,9 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
 
                 _logger.LogInformation("Commit transaction {TransactionId} for {CommandName}", transaction.TransactionId, typeName);
 
+                // Events the handler enqueued commit with it; the outbox relay publishes them.
                 await transaction.CommitAsync(cancellationToken);
-
-                transactionId = transaction.TransactionId;
             }
-
-            await _integrationEventService.PublishEventsThroughEventBusAsync(transactionId);
 
             return response;
         });

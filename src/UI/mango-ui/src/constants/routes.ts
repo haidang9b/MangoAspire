@@ -9,6 +9,8 @@ export const ROUTES = {
     ADMIN_PRODUCTS: '/admin/products',
     ADMIN_COUPONS: '/admin/coupons',
     ADMIN_CHECKOUT_HEALTH: '/admin/checkout-health',
+    ADMIN_INVENTORY: '/admin/inventory',
+    ADMIN_SETTINGS: '/admin/settings',
     CALLBACK: '/callback',
     SILENT_CALLBACK: '/silent-callback',
 } as const;
