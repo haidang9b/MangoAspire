@@ -14,6 +14,7 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 - **`orderdb`**: Master transaction log managing order states.
 - **`coupondb`**: Coupons (code, fixed discount amount, active flag), managed by admins through Coupons.API. Codes are unique.
 - **`sagaorchestratorsdb`**: Saga state for `Mango.Orchestrators`.
+- **`paymentdb`**: One payment per checkout for `Payments.API`, plus its outbox (see [Payments](#payments)).
 - **`chatagentdb`**: Conversation history for `ChatAgent.App`.
 
 Only one of `identitydb` / `openidentitydb` is in use per run, determined by the `IdentityType` switch — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). Both databases are declared in `Mango.AppHost`, but only the selected provider's project is started and referenced.
@@ -37,6 +38,25 @@ The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`)
 | `GET /api/products/stock-levels` | Public | — | `200`, `ResultModel<StockLevelsDto>`: the reorder threshold, and every product's stock with `isLowStock` (stock strictly below the threshold), lowest first. Falls back to a threshold of 10 when the setting is missing or unparsable. |
 
 `SettingDto` is `{ key, value, valueType }`. The gateway routes `/api/settings` to `products-api`.
+
+### Payments
+
+`paymentdb.payments` is Payments.API's idempotency record: one row per checkout, so a redelivered or
+re-published `CreatePaymentCommand` returns the recorded result instead of charging again (see
+[Checkout Saga → Payments](../CHECKOUT_SAGA.md#payments)). It has no HTTP endpoint and stores no card
+data or payment token.
+
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | `uuid` | Primary key; also the `Id` of the payment's result event in `outbox_messages`. |
+| `correlation_id` | `uuid` | The saga's id. Unique (`ix_payments_correlation_id`): one payment per checkout. |
+| `order_id` | `uuid` | Unique (`ix_payments_order_id`): one payment per order. |
+| `amount` | `numeric` | The order total charged, without a fixed scale so a repeat compares exactly. |
+| `status` | `integer` | `1` Succeeded, `2` Failed. `0` Pending exists only inside the transaction that claims the payment. |
+| `failure_reason` | `varchar(500)` | The decline reason; `NULL` when the payment succeeded. |
+| `created_at` | `timestamptz` | When the payment was claimed. |
+
+The `Init` migration creates `payments` and `outbox_messages`; Payments.API applies it on start.
 
 **Admin** means a bearer token from the active identity provider with the `mango` scope and the
 admin role: the shared `Admin` policy in `Mango.Infrastructure`, which also guards checkout health

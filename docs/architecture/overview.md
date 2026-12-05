@@ -19,7 +19,7 @@ The backend features the following primary services:
 - **ShoppingCart.API**: Manages user carts and items.
 - **Orders.API**: Handles the order lifecycle.
 - **Coupons.API**: Manages discount codes.
-- **Payments.API**: Simulates payment processing.
+- **Payments.API**: Simulates payment processing and records one payment per checkout, so a repeated payment command never charges twice.
 - **ChatAgent.App**: An AI assistant powered by Semantic Kernel.
 
 ## Identity Provider Switch
