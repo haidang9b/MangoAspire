@@ -166,18 +166,149 @@ sends commit together:
 - **ShoppingCart.API** writes `CartCheckedOutEvent` in the same `SaveChangesAsync` that removes the cart.
 - **Orders.API** and **Products.API** write their events in the handler's transaction, together
   with the processed-message record that makes a redelivered command a quiet no-op.
-- **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`;
-  the outbox and the repository share the scoped `SagaDbContext`, so one `SaveChangesAsync` writes
-  the saga state and the command. A replayed step that re-sends a command with the same `Id` is
-  skipped while the first row is still in the outbox — which needs deterministic command Ids and
-  status guards (REL-SAGA-001); without them a redelivered event re-runs the step (see the known
-  limits in [EVENT_BUS.md](EVENT_BUS.md#known-limits)).
+- **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`
+  (`TryStartAsync` for a new saga); the outbox and the repository share the scoped
+  `SagaDbContext`, so one `SaveChangesAsync` writes the saga state and the command. Commands carry
+  deterministic Ids and every step is guarded by the saga's status (see Idempotency), so a
+  redelivered event writes no second command.
 - **Payments.API** has no database and still publishes directly (no outbox yet), and does not
   de-duplicate commands.
 
 If RabbitMQ is down, or a consumer has not bound its queue yet, steps keep committing and their
 messages wait in each service's `outbox_messages` table; the relays deliver them when the broker or
 the consumer is back. Delivery is at least once, with the event's original `Id`.
+
+## Idempotency
+
+RabbitMQ can deliver a message more than once, and a user can submit checkout twice. The saga
+treats every message as possibly duplicated, late or out of order. A step's new status and its
+commands commit together, so each step runs at most once per saga, and the outbox relay delivers
+its commands at least once. A replayed event finds its step done and changes nothing.
+
+### Starting a saga
+
+`StartAsync` first looks for a saga started by the same `CartCheckedOutEvent` id:
+
+- **Found:** a replay. That saga's `CreateOrderCommand` was committed with it, so the event is
+  logged at Information and acknowledged; nothing is enqueued or saved.
+- **Not found:** it enqueues the `CreateOrderCommand`, then `ISagaRepository.TryStartAsync`
+  inserts the saga unless one of the rules below already holds. A refused start clears the change
+  tracker, so the enqueued command is never written; it is logged at Information and acknowledged.
+
+| Rule | Covers | Enforced by |
+|------|--------|-------------|
+| One saga per `CartCheckedOutEvent` id (`source_event_id`) | Redelivery, even after the first saga finished | Unique index `ix_checkout_saga_states_source_event_id` |
+| One running or completed saga per `cart_id` | Double-submitted checkout, including a late replay of the refused second event | Partial unique index `ix_checkout_saga_states_cart_id`, `WHERE status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL` |
+
+Only a failed saga (`StockReservedFailed` (4), `Failed` (6) or `PaymentFailed` (8), listed once in
+`CheckoutSagaState.FailedStatuses`) lets the same cart check out again. A completed checkout
+deletes its cart, so a later checkout always has a new `CartId`. Both rules are checked before the
+insert; the indexes settle a race between two orchestrator instances. The cart index leaves out rows
+created before REL-SAGA-001 (no `source_event_id`), so old duplicates never stop it from building.
+
+### State guards
+
+Each handler compares the saga's status with its step:
+
+| Event | Expected status | New status | Enqueues |
+|-------|-----------------|------------|----------|
+| `OrderCreatedEvent` | `Started` | `OrderCreated` | `ReserveProductStockCommand` |
+| `StockReservedEvent` | `OrderCreated` | `StockReserved` | `CreatePaymentCommand` |
+| `StockReservedEvent`, saga without a payment token (see Payment Data) | `OrderCreated` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
+| `StockReservationFailedEvent` | `OrderCreated` | `StockReservedFailed` | `CancelOrderCommand` |
+| `PaymentSucceededEvent` | `StockReserved` | `Completed` | `CompleteOrderCommand` |
+| `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
+
+- **Expected status:** enqueues the step's commands, then saves the new status; both commit in one
+  `SaveChangesAsync`. If that fails, neither is written, and the redelivered event runs the step.
+- **Already in the new status:** a replay. The step's commands were committed with that status and
+  the outbox relay retries them until the broker confirms, so nothing is enqueued or saved.
+- **Any other status:** the event is stale or out of order. It logs at Information, acknowledges
+  the message and does nothing.
+
+The saga row carries an optimistic concurrency token (PostgreSQL `xmin`). When two deliveries race,
+the losing save fails and rolls back, its outbox rows included. `SagaRepository.SaveAsync` clears
+the change tracker, and the orchestrator reloads the saga and checks again, up to 3 attempts; a
+retried transition enqueues its commands again. The loser usually finds the new status and stops
+like a replay. Two errors mean a lost race: a stale `xmin` (`DbUpdateConcurrencyException`), and,
+for two deliveries of the same step, the winner's outbox row with the same command id (a unique
+violation on `pk_outbox_messages`). `SaveAsync` rethrows the second as a
+`DbUpdateConcurrencyException`, so both take the retry path instead of dead-lettering the loser.
+
+### Command ids
+
+Every command the saga enqueues has a deterministic `Id`: a name-based (RFC 4122 version 5) GUID
+of the saga's `CorrelationId` and a fixed step name (`SagaCommandId`).
+
+```csharp
+await outbox.EnqueueAsync(new ReleaseProductStockCommand
+{
+    Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
+    CorrelationId = saga.Id,
+    Items = stockItems
+});
+```
+
+The outbox row is keyed by that id, so a relay retry republishes it unchanged. Orders.API and
+Products.API run each command through the processed-message check (`IdentifiedBehavior`), keyed as
+follows. Step names must never change.
+
+| Command | Consumer | De-duplicated on |
+|---------|----------|------------------|
+| `CreateOrderCommand`, `CancelOrderCommand` | Orders.API | The command id |
+| `CompleteOrderCommand` | Orders.API | The `OrderId` (one completion per order) |
+| `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
+| `CreatePaymentCommand` | Payments.API | Nothing (see Payments) |
+
+`IdentifiedBehavior` records the processed message inside the command's transaction
+(`INSERT … ON CONFLICT (id) DO NOTHING`), so two copies of a command handled in parallel, or a
+redelivery after a crash, run the handler once.
+
+### Payments
+
+Payments.API has no database and does not de-duplicate `CreatePaymentCommand`. The simulated
+charge only logs the `CorrelationId` as the idempotency key a real provider call would pass. The
+saga enqueues one payment command per saga (a replayed `StockReservedEvent`, or the loser of a
+race, enqueues nothing), but delivery is at least once: a relay retry after a lost publisher
+confirm, or a replay from Payments' dead-letter queue, charges again in the simulation. A
+processed-message store in Payments.API is a follow-up.
+
+### Known limits
+
+- A replay re-sends nothing. An outbox row that ends `Failed` (`OutboxOptions.MaxAttempts`, about
+  an hour of failed publishes) stays unsent until an operator acts on it
+  ([EVENT_BUS.md](EVENT_BUS.md#operating-it)); replaying the event does not help.
+- Sagas saved by code from before the outbox (which saved, then published) may have lost a
+  command. A replayed event finds the step's status and does nothing, so such a step is finished by
+  hand (see Before deploying).
+- Payments.API does not de-duplicate (see Payments).
+
+### Before deploying
+
+Master already runs the outbox (REL-OUTBOX-001). This version adds the deterministic command ids and
+the status guards, and closes the window in which a redelivered `OrderCreatedEvent` or
+`StockReservedEvent` reserved stock or charged a second time.
+
+Drain or inspect the orchestrator's dead-letter queue, `orders-domain.queue.dlx` (bound to the
+fanout exchange `orders-domain.events.dlx`), before this version goes live. Do not replay old
+messages from it blindly:
+
+- **`PaymentFailedEvent` on a saga still `StockReserved`:** code from before the outbox published
+  `ReleaseProductStockCommand` and `CancelOrderCommand` with random ids, then saved `PaymentFailed`.
+  If its message was dead-lettered part way, stock may already be released once. Replaying it now
+  releases stock again under a new, deterministic id that Products.API has never seen. Check the
+  product stock first. (With the outbox, a failed step commits nothing, so replaying it is safe.)
+- **An event whose saga already shows the step's result status** (for example a
+  `StockReservationFailedEvent` on a `StockReservedFailed` saga): a replay does nothing. If code from
+  before the outbox saved that status and then lost the publish, finish the step by hand, e.g.
+  cancel an order left `Processing`.
+- **`StockReservationFailedEvent` on a legacy `Failed` saga:** code from before the
+  `StockReservedFailed` status saved `Failed` before publishing `CancelOrderCommand`. `Failed`
+  matches neither the step's expected status nor its result, so a replay is dropped. If the cancel
+  was lost, the order stays `Processing`; cancel it by hand.
+- **`CartCheckedOutEvent`:** sagas saved by the previous code have no `source_event_id`, so a
+  replay cannot find its own saga. If that saga is running or completed, the cart rule refuses the
+  replay; if it failed, or none was saved, the replay starts a new saga.
 
 ## Payment Data
 
@@ -221,7 +352,9 @@ stock:
 - Old messages still deserialise; their card fields are ignored and never stored.
 - At the payment step the orchestrator finds no token and runs the payment-failure compensation
   (release stock, cancel order, status `PaymentFailed`) with the reason
-  `Saga started before SEC-PCI-001: no payment token`.
+  `Saga started before SEC-PCI-001: no payment token`. It is one guarded transition from
+  `OrderCreated`, like the other steps (see State guards): one save, deterministic command ids, and
+  a replayed `StockReservedEvent` changes nothing.
 - Payments.API declines a `CreatePaymentCommand` without a token by publishing
   `PaymentFailedEvent` (`Payment declined: no payment token`) instead of rejecting it, so the saga
   compensates the same way.
@@ -277,15 +410,18 @@ The SPA shows it to admins at `/admin/checkout-health`.
 
 ## Saga State Persistence
 
-Saga state is persisted to PostgreSQL via `SagaDbContext`:
+Saga state is persisted to PostgreSQL (`checkout_saga_states`) via `SagaDbContext`:
 
 ```csharp
-public class SagaState
+public class CheckoutSagaState : EntityBase<Guid>   // Id = CorrelationId
 {
-    public Guid Id { get; set; }           // Correlation ID
+    public Guid CartId { get; set; }
+    public Guid? SourceEventId { get; set; }        // CartCheckedOutEvent.Id; null on older rows
     public Guid? OrderId { get; set; }
-    public Guid? PaymentId { get; set; }
-    public OrderStatus StatusId { get; set; }
-    public string CartItemsJson { get; set; }
+    public string UserId { get; set; }
+    public DateTime UpdatedDate { get; set; }
+    public string ContextData { get; set; }         // the CartCheckedOutEvent as JSON
+    public OrderStatus StatusId { get; set; }       // stored as int
+    public uint Version { get; set; }               // xmin concurrency token
 }
 ```

@@ -376,11 +376,6 @@ public sealed class RabbitMQEventBus(
         // that change may still hold card numbers and CVVs and must be purged by an operator.
         try
         {
-            if (message.Contains("throw-fake-exception", StringComparison.InvariantCultureIgnoreCase))
-            {
-                throw new InvalidOperationException($"Fake exception requested for event \"{eventName}\"");
-            }
-
             await ProcessEventAsync(eventName, message);
 
             if (_consumerChannel != null)

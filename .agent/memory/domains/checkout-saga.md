@@ -9,13 +9,16 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
 - `Sagas/CheckoutSagaOrchestrator.cs` (+ `ICheckoutSagaOrchestrator`) — the coordinator; publishes
   commands and reacts to events.
 - `Entities/CheckoutSagaState.cs` — persisted state (`EntityBase<Guid>`): `Id` (= the
-  `CorrelationId`), `CartId`, `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`,
+  `CorrelationId`), `CartId`, `SourceEventId?` (the `Id` of the `CartCheckedOutEvent`; null on rows from
+  before REL-SAGA-001), `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`,
   PascalCase keys),
   `StatusId` (`OrderStatus` enum, declared in `Enums/CheckoutStatus.cs`; stored as int, so new values
-  are appended only), `UpdatedDate`. `CartCreated` and `PaymentInitiated` are never set.
-- `Repositories/SagaRepository.cs` — upsert persistence to `SagaDbContext` (Postgres
-  `sagaorchestratorsdb`). This service intentionally uses a repository, unlike the rest of the
-  codebase.
+  are appended only), `UpdatedDate`, `Version` (`xmin` concurrency token). `CartCreated` and
+  `PaymentInitiated` are never set.
+- `Repositories/SagaRepository.cs` — persistence to `SagaDbContext` (Postgres
+  `sagaorchestratorsdb`): `GetAsync`, upsert `SaveAsync`, `FindBySourceEventIdAsync`, and
+  `TryStartAsync` for the guarded insert. This service intentionally uses a repository, unlike the rest of the codebase.
+- `Sagas/SagaCommandId.cs` — deterministic ids for published commands (see Idempotency).
 - `IntegrationHandlers/*` — thin adapters mapping each subscribed event to one orchestrator method.
   Subscriptions are wired in `Program.cs`.
 
@@ -35,21 +38,20 @@ Note the order: the order is created **before** stock is reserved.
   (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
   `docs/EVENT_BUS.md`, section "Transactional outbox".
 - **Orchestrator ordering matters:** `await outbox.EnqueueAsync(cmd)` must come *before*
-  `sagaRepository.SaveAsync(saga)`. Enqueueing only adds to the change tracker; the repository's
-  `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command atomically. Enqueue after
-  the save and the command is silently never written.
+  `sagaRepository.SaveAsync(saga)` / `TryStartAsync(saga)`. Enqueueing only adds to the change
+  tracker; the repository's `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command
+  atomically. Enqueue after the save and the command is silently never written.
 - Outbox PK = the event's own `Id`. `EnqueueAsync` skips an Id that is already tracked or stored,
-  so a replayed step that re-sends a deterministic command Id neither fails nor republishes — until
-  the row is pruned (1 day), after which a replay publishes it again.
-- **That only helps with deterministic command Ids + status guards (REL-SAGA-001).** With random
-  `Guid.NewGuid()` command Ids and no guards, a redelivered `OrderCreatedEvent`/`StockReservedEvent`
-  re-runs the step (stock reserved or payment charged twice). REL-OUTBOX-001 must merge after or
-  with REL-SAGA-001.
+  until the row is pruned (1 day). The orchestrator no longer relies on that: a replayed step
+  enqueues nothing (see Idempotency).
+- REL-OUTBOX-001 reached master before REL-SAGA-001; a build between the two has random command Ids
+  and no guards, so a redelivered `OrderCreatedEvent`/`StockReservedEvent` re-runs the step (stock
+  reserved or payment charged twice). REL-SAGA-001 closes that window.
 - Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
   follow-up.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
-  `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review), the
-  orchestrator does not.
+  `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review); the
+  orchestrator de-duplicates by saga status (REL-SAGA-001).
 - Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
   never marked Failed (a warning per attempt), except routing keys listed in
   `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
@@ -68,8 +70,10 @@ Note the order: the order is created **before** stock is reserved.
   (`PaymentFailed`, reason "Saga started before SEC-PCI-001: no payment token"), and Payments
   declines a token-less `CreatePaymentCommand` with `PaymentFailedEvent` rather than a validation
   error, because a validation error dead-letters the message and strands the reserved stock.
-  With the outbox, that compensation commits as one save: release + cancel enqueued, then
-  `PaymentFailed` saved (no intermediate `StockReserved` row).
+  It is one guarded transition `OrderCreated` → `PaymentFailed` (no intermediate `StockReserved`
+  row): `TransitionAsync`'s `chooseStep` overload picks the target status and commands from the
+  loaded saga on each attempt, so the release/cancel use the usual step ids, retry on `xmin`, and a
+  replay is a no-op.
 - Pre-change dead-letter queues need a manual purge after deploy; steps in `docs/CHECKOUT_SAGA.md`.
   Outbox rows written before the token (master between REL-OUTBOX-001 and SEC-PCI-001) are
   scrubbed by `ScrubCardDataFromOutbox` (ShoppingCart, saga; the saga one also strips
@@ -77,8 +81,9 @@ Note the order: the order is created **before** stock is reserved.
   days and unroutable Pending rows are never pruned. Keys are PascalCase (outbox uses default
   `System.Text.Json` options); a scrubbed Pending row is published as a token-less message.
 - Migration order: `ReplaceCardDataWithLast4` / `ScrubCardDataFromContext` (`20261204172…`) sort
-  before REL-OUTBOX-001's (`20261204181…`) and were kept that way. They touch other tables, and EF
-  applies every unapplied migration in Id order, so a database already at master runs them after.
+  before REL-SAGA-001's `…172753` and REL-OUTBOX-001's `…181…` and were kept that way. They touch
+  other tables, and EF applies every unapplied migration in Id order, so a database already at
+  master runs them after (checked on scratch Postgres). `ScrubCardDataFromOutbox` sorts last.
 
 ## Compensation
 
@@ -86,6 +91,42 @@ Note the order: the order is created **before** stock is reserved.
 - Payment fails → `ReleaseProductStockCommand` + `CancelOrderCommand` → status `PaymentFailed`.
 - `Failed` is legacy: rows saved before CHECKOUT-HEALTH-001, when both failures wrote it. Their
   failure step is unrecoverable (both paths ran after `OrderCreated`).
+
+## Idempotency (REL-SAGA-001)
+
+Every message may be redelivered, late or out of order. Each step's status and commands commit
+together (outbox), so a step runs at most once per saga and its commands go out at least once via
+the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
+
+- **Start:** a saga already started by the same event (`FindBySourceEventIdAsync`) → replay,
+  ignored (its `CreateOrderCommand` was committed with it). Otherwise enqueue `CreateOrderCommand`,
+  then `TryStartAsync`, which refuses a second saga for the same `SourceEventId` (unique index) or a
+  second running-or-completed saga for the same `CartId` (partial unique index: status not in
+  `FailedStatuses`, `source_event_id IS NOT NULL` so legacy rows are left out) and then clears the
+  change tracker, dropping the enqueued command. Only a failed saga lets a cart retry; a completed
+  checkout deletes its cart. Completed counts as blocking so a late replay of a refused
+  double-submit cannot start a second order.
+- **Guards:** expected status → enqueue the step's commands, then save the new status (one
+  commit). Already in the new status → replay: nothing enqueued or saved (decided at the
+  REL-OUTBOX-001 merge: re-enqueueing is a no-op while the outbox row exists and would re-send an
+  already-confirmed command once it is pruned). Any other status → log at Information and return.
+- **Concurrency:** `xmin` token. On a lost race `SagaRepository.SaveAsync` clears the change
+  tracker (the stale entity and that attempt's outbox rows) and throws
+  `DbUpdateConcurrencyException`; the orchestrator reloads, re-checks and re-enqueues, at most
+  `MaxTransitionAttempts` (3). A race on the *same* step surfaces in Postgres as 23505 on
+  `pk_outbox_messages` (same deterministic command Id), not as a concurrency exception; `SaveAsync`
+  translates it (verified on a scratch Postgres 16).
+- **Command ids:** UUID v5 of `CorrelationId` + step name. `IntegrationEvent.Id` has a public
+  setter, so commands are built with `{ Id = SagaCommandId.For(...) }`. Never rename a step.
+  Orders.API keys `CompleteOrderCommand` on the `OrderId`, not the command id.
+- **Payments.API** has no de-duplication: the `CorrelationId` is only logged as the idempotency key
+  a real provider would get, so a redelivered `CreatePaymentCommand` (relay retry after a lost
+  confirm, dead-letter replay) charges again. A processed-message store there is an open follow-up.
+- **Gotchas:** `CheckoutSagaState.FailedStatuses` builds the partial index filter, so changing it
+  (e.g. a new failure status) changes the model and needs a migration. A replay never re-sends, so
+  a command lost by pre-outbox code, or an outbox row that ended `Failed`, is finished by hand.
+  Migration `20261204172753_AddSagaIdempotency` sorts before `20261204181504_AddOutbox` though it
+  merged after; EF applies it out of order on a database already at master (verified).
 
 ## Read side
 
@@ -95,9 +136,3 @@ Note the order: the order is created **before** stock is reserved.
   `role` = admin, case-insensitive. Its tests are in `Mango.Orchestrators.Tests/Extensions/AdminPolicyTests.cs`.
   Feeds the SPA page `/admin/checkout-health`.
 - A new `OrderStatus` value must also be mapped in that handler, or it only counts as checked out.
-
-## Known doc drift
-
-The "Saga State Persistence" section of `docs/CHECKOUT_SAGA.md` shows a `SagaState` class with
-`PaymentId` / `CartItemsJson` that do **not** match the real `CheckoutSagaState` (which has
-`ContextData` and no `PaymentId`). Trust the code, not that section.

@@ -26,6 +26,15 @@ public class CheckoutSagaOrchestratorTests
             })
             .Returns(Task.CompletedTask);
 
+        _sagaRepositoryMock
+            .Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()))
+            .Callback<CheckoutSagaState>(saga =>
+            {
+                _savedStatuses.Add(saga.StatusId);
+                _calls.Add("start");
+            })
+            .ReturnsAsync(true);
+
         _outboxMock
             .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
             .Callback<IntegrationEvent, CancellationToken>((command, _) => _calls.Add($"enqueue {command.GetType().Name}"))
@@ -41,14 +50,14 @@ public class CheckoutSagaOrchestratorTests
     public async Task StartAsync_When_CartCheckedOut_Then_EnqueuesCreateOrderBeforeSavingSaga()
     {
         // Arrange - the outbox and the repository share one SagaDbContext, so a command enqueued
-        // before SaveAsync commits in the same SaveChangesAsync as the saga state.
-        var checkedOut = JsonSerializer.Deserialize<CartCheckedOutEvent>(CreateSaga(OrderStatus.Started).ContextData)!;
+        // before TryStartAsync commits in the same SaveChangesAsync as the new saga.
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
 
         // Act
         await _orchestrator.StartAsync(checkedOut);
 
         // Assert
-        _calls.ShouldBe(["enqueue CreateOrderCommand", "save"]);
+        _calls.ShouldBe(["enqueue CreateOrderCommand", "start"]);
         _savedStatuses.ShouldBe([OrderStatus.Started]);
     }
 
@@ -106,9 +115,9 @@ public class CheckoutSagaOrchestratorTests
         // Arrange
         CheckoutSagaState? saved = null;
         _sagaRepositoryMock
-            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
+            .Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()))
             .Callback<CheckoutSagaState>(saga => saved = saga)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
 
         var checkedOut = new CartCheckedOutEvent
         {
@@ -152,6 +161,7 @@ public class CheckoutSagaOrchestratorTests
             c.CardLast4 == "1111" &&
             c.Email == "user@example.com"), It.IsAny<CancellationToken>()), Times.Once);
         _calls.ShouldBe(["enqueue CreatePaymentCommand", "save"]);
+        AssertEnqueuedOnceWithStepId<CreatePaymentCommand>(c => c.Id, saga.Id, SagaCommandId.CreatePayment);
     }
 
     [Fact]
@@ -160,9 +170,9 @@ public class CheckoutSagaOrchestratorTests
         // Arrange - a CartCheckedOutEvent queued before SEC-PCI-001, read as the event bus reads it.
         CheckoutSagaState? saved = null;
         _sagaRepositoryMock
-            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
+            .Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()))
             .Callback<CheckoutSagaState>(saga => saved = saga)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
         var enqueued = new List<IntegrationEvent>();
         _outboxMock
             .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
@@ -230,6 +240,8 @@ public class CheckoutSagaOrchestratorTests
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId &&
             c.Reason == CheckoutSagaOrchestrator.MissingPaymentTokenReason), It.IsAny<CancellationToken>()), Times.Once);
+        AssertEnqueuedOnceWithStepId<ReleaseProductStockCommand>(c => c.Id, saga.Id, SagaCommandId.ReleaseStock);
+        AssertEnqueuedOnceWithStepId<CancelOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CancelOrder);
     }
 
     [Fact]
@@ -248,6 +260,617 @@ public class CheckoutSagaOrchestratorTests
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_PreTokenSagaAlreadyCompensated_Then_EnqueuesNothing()
+    {
+        // Arrange - a replayed StockReservedEvent: the compensation was committed with PaymentFailed.
+        var (saga, _) = CreatePreTokenSaga(OrderStatus.PaymentFailed);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        AssertNoSideEffects(saga, OrderStatus.PaymentFailed);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_PreTokenSagaSaveConflictsOnce_Then_EnqueuesCompensationAgainBeforeTheRetriedSave()
+    {
+        // Arrange - the failed save cleared the change tracker, so the retry must enqueue again.
+        var (stale, _) = CreatePreTokenSaga(OrderStatus.OrderCreated);
+        var current = CopyOf(stale, OrderStatus.OrderCreated);
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+            .ReturnsAsync(stale)
+            .ReturnsAsync(current);
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(stale.Id, stale.OrderId!.Value));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
+        _calls.ShouldBe([
+            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand",
+            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
+        var cancelId = SagaCommandId.For(stale.Id, SagaCommandId.CancelOrder);
+        Enqueued<CancelOrderCommand>().Select(c => c.Id).ShouldBe([cancelId, cancelId]);
+        Enqueued<CreatePaymentCommand>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_PreTokenSagaDeliveredTwice_Then_CommitsCompensationOnceWithStepIds()
+    {
+        // Arrange - real repository and outbox over EF InMemory, one scope per delivery.
+        var databaseName = Guid.NewGuid().ToString();
+        var sagaId = await SeedSagaAsync(databaseName, OrderStatus.OrderCreated, preToken: true);
+        var stockReserved = new StockReservedEvent(sagaId, Guid.NewGuid());
+
+        // Act
+        await using (var first = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(first).OnStockReservedAsync(stockReserved);
+        }
+
+        await using (var second = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(second).OnStockReservedAsync(stockReserved);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.PaymentFailed);
+        (await OutboxCommandsAsync<CreatePaymentCommand>(dbContext)).ShouldBeEmpty();
+        (await OutboxCommandsAsync<ReleaseProductStockCommand>(dbContext)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.ReleaseStock));
+        var cancel = (await OutboxCommandsAsync<CancelOrderCommand>(dbContext)).ShouldHaveSingleItem();
+        cancel.Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.CancelOrder));
+        cancel.Reason.ShouldBe(CheckoutSagaOrchestrator.MissingPaymentTokenReason);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_CheckoutIsNew_Then_RecordsSourceEventAndCreatesOrderWithStepId()
+    {
+        // Arrange
+        CheckoutSagaState? started = null;
+        _sagaRepositoryMock.Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()))
+            .Callback<CheckoutSagaState>(saga => started = saga)
+            .ReturnsAsync(true);
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        var saga = started.ShouldNotBeNull();
+        saga.CartId.ShouldBe(checkedOut.CartId);
+        saga.SourceEventId.ShouldBe(checkedOut.Id);
+        saga.StatusId.ShouldBe(OrderStatus.Started);
+        var command = Enqueued<CreateOrderCommand>().ShouldHaveSingleItem();
+        command.CorrelationId.ShouldBe(saga.Id);
+        command.Id.ShouldBe(SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder));
+    }
+
+    [Fact]
+    public async Task StartAsync_When_RepositoryRefusesDuplicate_Then_StopsWithoutSaving()
+    {
+        // Arrange - the refusal itself discards the enqueued command (SagaRepositoryTests).
+        _sagaRepositoryMock.Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>())).ReturnsAsync(false);
+
+        // Act
+        await _orchestrator.StartAsync(CreateCheckedOutEvent(Guid.NewGuid()));
+
+        // Assert
+        _calls.ShouldBe(["enqueue CreateOrderCommand"]);
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_EventReplayedWhileSagaStillStarted_Then_EnqueuesNothing()
+    {
+        // Arrange - the first delivery committed the saga and its CreateOrderCommand together.
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+        var existing = CreateSaga(OrderStatus.Started);
+        _sagaRepositoryMock.Setup(r => r.FindBySourceEventIdAsync(checkedOut.Id)).ReturnsAsync(existing);
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        _outboxMock.Invocations.ShouldBeEmpty();
+        _sagaRepositoryMock.Verify(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_EventReplayedAfterSagaMovedOn_Then_EnqueuesNothing()
+    {
+        // Arrange
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+        var existing = CreateSaga(OrderStatus.OrderCreated);
+        _sagaRepositoryMock.Setup(r => r.FindBySourceEventIdAsync(checkedOut.Id)).ReturnsAsync(existing);
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        _outboxMock.Invocations.ShouldBeEmpty();
+        _sagaRepositoryMock.Verify(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_EnqueueFailsThenEventRedelivered_Then_StartsOneSagaWithOneCreateOrder()
+    {
+        // Arrange - each delivery runs in its own scope, so each gets a fresh SagaDbContext.
+        var databaseName = Guid.NewGuid().ToString();
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+
+        // Act
+        await using (var first = CreateInMemoryDbContext(databaseName))
+        {
+            await Should.ThrowAsync<InvalidOperationException>(() =>
+                CreateOrchestrator(first, FailingOutbox<CreateOrderCommand>(first)).StartAsync(checkedOut));
+        }
+
+        await using (var second = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(second).StartAsync(checkedOut);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        var saga = (await dbContext.CheckoutSagaStates.ToListAsync()).ShouldHaveSingleItem();
+        (await OutboxCommandsAsync<CreateOrderCommand>(dbContext)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder));
+    }
+
+    [Fact]
+    public async Task StartAsync_When_SameEventDeliveredTwice_Then_KeepsOneSagaAndOneCreateOrder()
+    {
+        // Arrange
+        using var dbContext = CreateInMemoryDbContext();
+        var orchestrator = CreateOrchestrator(dbContext);
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+
+        // Act
+        await orchestrator.StartAsync(checkedOut);
+        await orchestrator.StartAsync(checkedOut);
+
+        // Assert
+        var saga = (await dbContext.CheckoutSagaStates.ToListAsync()).ShouldHaveSingleItem();
+        saga.SourceEventId.ShouldBe(checkedOut.Id);
+        var command = (await OutboxCommandsAsync<CreateOrderCommand>(dbContext)).ShouldHaveSingleItem();
+        command.CorrelationId.ShouldBe(saga.Id);
+        command.Id.ShouldBe(SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder));
+    }
+
+    [Fact]
+    public async Task StartAsync_When_CartCheckedOutTwiceWithNewEventId_Then_StartsOneSagaAndCreatesOneOrder()
+    {
+        // Arrange: a double-submitted checkout publishes two events for the same cart.
+        using var dbContext = CreateInMemoryDbContext();
+        var orchestrator = CreateOrchestrator(dbContext);
+        var cartId = Guid.NewGuid();
+
+        // Act
+        await orchestrator.StartAsync(CreateCheckedOutEvent(cartId));
+        await orchestrator.StartAsync(CreateCheckedOutEvent(cartId));
+
+        // Assert
+        var saga = (await dbContext.CheckoutSagaStates.ToListAsync()).ShouldHaveSingleItem();
+        (await OutboxCommandsAsync<CreateOrderCommand>(dbContext)).ShouldHaveSingleItem().CorrelationId.ShouldBe(saga.Id);
+        dbContext.ChangeTracker.Entries<OutboxMessage>().ShouldAllBe(entry => entry.State != EntityState.Added);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_RefusedEventReplayedAfterCartsSagaCompleted_Then_StartsNoSecondSaga()
+    {
+        // Arrange: the second submit is refused while the first saga runs; nothing records its id.
+        // The later save on the same context would also write any command the refusal left tracked.
+        using var dbContext = CreateInMemoryDbContext();
+        var orchestrator = CreateOrchestrator(dbContext);
+        var cartId = Guid.NewGuid();
+        var first = CreateCheckedOutEvent(cartId);
+        var second = CreateCheckedOutEvent(cartId);
+        await orchestrator.StartAsync(first);
+        await orchestrator.StartAsync(second);
+        var saga = await dbContext.CheckoutSagaStates.SingleAsync();
+        saga.StatusId = OrderStatus.Completed;
+        await dbContext.SaveChangesAsync();
+
+        // Act
+        await orchestrator.StartAsync(second);
+
+        // Assert
+        (await dbContext.CheckoutSagaStates.CountAsync()).ShouldBe(1);
+        (await OutboxCommandsAsync<CreateOrderCommand>(dbContext)).ShouldHaveSingleItem().CorrelationId.ShouldBe(saga.Id);
+    }
+
+    [Fact]
+    public async Task OnOrderCreatedAsync_When_DeliveredTwice_Then_TransitionsOnceAndEnqueuesReserveStockOnce()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.Started);
+        var orderId = Guid.NewGuid();
+        var orderCreated = new OrderCreatedEvent(saga.Id, orderId);
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(orderCreated);
+        await _orchestrator.OnOrderCreatedAsync(orderCreated);
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
+        saga.OrderId.ShouldBe(orderId);
+        AssertEnqueuedOnceWithStepId<ReserveProductStockCommand>(c => c.Id, saga.Id, SagaCommandId.ReserveStock);
+        _outboxMock.Invocations.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_DeliveredTwice_Then_TransitionsOnceAndEnqueuesPaymentOnce()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.OrderCreated);
+        var stockReserved = new StockReservedEvent(saga.Id, saga.OrderId!.Value);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(stockReserved);
+        await _orchestrator.OnStockReservedAsync(stockReserved);
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.StockReserved]);
+        AssertEnqueuedOnceWithStepId<CreatePaymentCommand>(c => c.Id, saga.Id, SagaCommandId.CreatePayment);
+        _outboxMock.Invocations.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnPaymentSucceededAsync_When_DeliveredTwice_Then_TransitionsOnceAndEnqueuesCompleteOrderOnce()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.StockReserved);
+        var paymentSucceeded = new PaymentSucceededEvent(saga.Id);
+
+        // Act
+        await _orchestrator.OnPaymentSucceededAsync(paymentSucceeded);
+        await _orchestrator.OnPaymentSucceededAsync(paymentSucceeded);
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.Completed]);
+        AssertEnqueuedOnceWithStepId<CompleteOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CompleteOrder);
+        _outboxMock.Invocations.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnStockFailedAsync_When_DeliveredTwice_Then_TransitionsOnceAndEnqueuesCancelOrderOnce()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.OrderCreated);
+        var stockFailed = new StockReservationFailedEvent(saga.Id, saga.OrderId!.Value, "Out of stock");
+
+        // Act
+        await _orchestrator.OnStockFailedAsync(stockFailed);
+        await _orchestrator.OnStockFailedAsync(stockFailed);
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
+        AssertEnqueuedOnceWithStepId<CancelOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CancelOrder);
+        _outboxMock.Invocations.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnPaymentFailedAsync_When_DeliveredTwice_Then_TransitionsOnceAndEnqueuesCompensationOnce()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.StockReserved);
+        var paymentFailed = new PaymentFailedEvent(saga.Id, "Card declined");
+
+        // Act
+        await _orchestrator.OnPaymentFailedAsync(paymentFailed);
+        await _orchestrator.OnPaymentFailedAsync(paymentFailed);
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
+        AssertEnqueuedOnceWithStepId<ReleaseProductStockCommand>(c => c.Id, saga.Id, SagaCommandId.ReleaseStock);
+        AssertEnqueuedOnceWithStepId<CancelOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CancelOrder);
+        _outboxMock.Invocations.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task OnPaymentSucceededAsync_When_SagaAlreadyCompleted_Then_EnqueuesNothingAndSavesNothing()
+    {
+        // Arrange - its CompleteOrderCommand was committed with the Completed status.
+        var saga = CreateSaga(OrderStatus.Completed);
+
+        // Act
+        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id));
+
+        // Assert
+        AssertNoSideEffects(saga, OrderStatus.Completed);
+    }
+
+    [Fact]
+    public async Task OnPaymentFailedAsync_When_EnqueueFailsThenEventRedelivered_Then_CommitsCompensationOnceWithStepIds()
+    {
+        // Arrange: the first delivery fails after enqueueing the release but before its save, so the
+        // message is dead-lettered and later replayed in a new scope.
+        var databaseName = Guid.NewGuid().ToString();
+        var sagaId = await SeedSagaAsync(databaseName, OrderStatus.StockReserved);
+        var paymentFailed = new PaymentFailedEvent(sagaId, "Card declined");
+
+        // Act
+        await using (var first = CreateInMemoryDbContext(databaseName))
+        {
+            await Should.ThrowAsync<InvalidOperationException>(() =>
+                CreateOrchestrator(first, FailingOutbox<CancelOrderCommand>(first)).OnPaymentFailedAsync(paymentFailed));
+        }
+
+        await using (var second = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(second).OnPaymentFailedAsync(paymentFailed);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.PaymentFailed);
+        (await OutboxCommandsAsync<ReleaseProductStockCommand>(dbContext)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.ReleaseStock));
+        (await OutboxCommandsAsync<CancelOrderCommand>(dbContext)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.CancelOrder));
+    }
+
+    [Fact]
+    public async Task OnStockFailedAsync_When_EnqueueFailsThenEventRedelivered_Then_CommitsCancelOrderOnceWithStepId()
+    {
+        // Arrange
+        var databaseName = Guid.NewGuid().ToString();
+        var sagaId = await SeedSagaAsync(databaseName, OrderStatus.OrderCreated);
+        var stockFailed = new StockReservationFailedEvent(sagaId, Guid.NewGuid(), "Out of stock");
+
+        // Act
+        await using (var first = CreateInMemoryDbContext(databaseName))
+        {
+            await Should.ThrowAsync<InvalidOperationException>(() =>
+                CreateOrchestrator(first, FailingOutbox<CancelOrderCommand>(first)).OnStockFailedAsync(stockFailed));
+        }
+
+        await using (var second = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(second).OnStockFailedAsync(stockFailed);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.StockReservedFailed);
+        (await OutboxCommandsAsync<CancelOrderCommand>(dbContext)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.CancelOrder));
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.StockReserved)]
+    [InlineData(OrderStatus.Completed)]
+    [InlineData(OrderStatus.PaymentFailed)]
+    public async Task OnOrderCreatedAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange
+        var saga = CreateSaga(status);
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, Guid.NewGuid()));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Started)]
+    [InlineData(OrderStatus.StockReservedFailed)]
+    [InlineData(OrderStatus.Completed)]
+    public async Task OnStockReservedAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange
+        var saga = CreateSaga(status);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Started)]
+    [InlineData(OrderStatus.StockReserved)]
+    [InlineData(OrderStatus.Completed)]
+    public async Task OnStockFailedAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange
+        var saga = CreateSaga(status);
+
+        // Act
+        await _orchestrator.OnStockFailedAsync(new StockReservationFailedEvent(saga.Id, saga.OrderId!.Value, "Out of stock"));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.OrderCreated)]
+    [InlineData(OrderStatus.StockReservedFailed)]
+    [InlineData(OrderStatus.PaymentFailed)]
+    public async Task OnPaymentSucceededAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange
+        var saga = CreateSaga(status);
+
+        // Act
+        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.OrderCreated)]
+    [InlineData(OrderStatus.StockReservedFailed)]
+    [InlineData(OrderStatus.Completed)]
+    public async Task OnPaymentFailedAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange
+        var saga = CreateSaga(status);
+
+        // Act
+        await _orchestrator.OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id, "Card declined"));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Fact]
+    public async Task OnPaymentSucceededAsync_When_ConcurrentDeliveryWinsTheSave_Then_RechecksWithoutSecondTransition()
+    {
+        // Arrange: the first read is stale; after the conflict the reload shows the other delivery's
+        // transition, whose CompleteOrderCommand is already committed.
+        var stale = CreateSaga(OrderStatus.StockReserved);
+        var current = CopyOf(stale, OrderStatus.Completed);
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+            .ReturnsAsync(stale)
+            .ReturnsAsync(current);
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(stale.Id));
+
+        // Assert: only the losing attempt enqueued, and its failed save discarded that command.
+        _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id), Times.Exactly(2));
+        _savedStatuses.ShouldBeEmpty();
+        _calls.ShouldBe(["enqueue CompleteOrderCommand"]);
+        Enqueued<CompleteOrderCommand>().ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(stale.Id, SagaCommandId.CompleteOrder));
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_ConcurrentStockFailureWinsTheSave_Then_RechecksAndSavesNothing()
+    {
+        // Arrange
+        var stale = CreateSaga(OrderStatus.OrderCreated);
+        var current = CopyOf(stale, OrderStatus.StockReservedFailed);
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+            .ReturnsAsync(stale)
+            .ReturnsAsync(current);
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(stale.Id, stale.OrderId!.Value));
+
+        // Assert: the payment enqueued by the losing attempt went with its failed save.
+        _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id), Times.Exactly(2));
+        _savedStatuses.ShouldBeEmpty();
+        _calls.ShouldBe(["enqueue CreatePaymentCommand"]);
+    }
+
+    [Fact]
+    public async Task OnOrderCreatedAsync_When_SaveConflictsOnce_Then_EnqueuesReserveStockAgainBeforeTheRetriedSave()
+    {
+        // Arrange: an unrelated update moved xmin on; the reload still shows Started. The failed
+        // save cleared the change tracker, so the retry must enqueue the command again.
+        var stale = CreateSaga(OrderStatus.Started);
+        var current = CopyOf(stale, OrderStatus.Started);
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+            .ReturnsAsync(stale)
+            .ReturnsAsync(current);
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(stale.Id, Guid.NewGuid()));
+
+        // Assert
+        _savedStatuses.ShouldBe([OrderStatus.OrderCreated]);
+        _calls.ShouldBe(["enqueue ReserveProductStockCommand", "enqueue ReserveProductStockCommand", "save"]);
+        var expectedId = SagaCommandId.For(stale.Id, SagaCommandId.ReserveStock);
+        Enqueued<ReserveProductStockCommand>().Select(c => c.Id).ShouldBe([expectedId, expectedId]);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_EverySaveConflicts_Then_ThrowsAfterMaxAttemptsAndSavesNothing()
+    {
+        // Arrange
+        var saga = CreateSaga(OrderStatus.OrderCreated);
+        _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id)).ReturnsAsync(() => CopyOf(saga, OrderStatus.OrderCreated));
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>())).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        var act = () => _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert: each attempt's command went with its failed save.
+        await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
+        _sagaRepositoryMock.Verify(r => r.GetAsync(saga.Id), Times.Exactly(CheckoutSagaOrchestrator.MaxTransitionAttempts));
+        _savedStatuses.ShouldBeEmpty();
+        Enqueued<CreatePaymentCommand>().Count.ShouldBe(CheckoutSagaOrchestrator.MaxTransitionAttempts);
+    }
+
+    private List<T> Enqueued<T>() =>
+        _outboxMock.Invocations.Select(invocation => invocation.Arguments[0]).OfType<T>().ToList();
+
+    private void AssertEnqueuedOnceWithStepId<T>(Func<T, Guid> idOf, Guid correlationId, string step)
+        => Enqueued<T>().Select(idOf).ShouldBe([SagaCommandId.For(correlationId, step)]);
+
+    private void AssertNoSideEffects(CheckoutSagaState saga, OrderStatus status)
+    {
+        saga.StatusId.ShouldBe(status);
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+        _outboxMock.Invocations.ShouldBeEmpty();
+    }
+
+    private static CheckoutSagaOrchestrator CreateOrchestrator(SagaDbContext dbContext, IOutbox? outbox = null) =>
+        new(outbox ?? new DbContextOutbox(dbContext), new SagaRepository(dbContext), NullLogger<CheckoutSagaOrchestrator>.Instance);
+
+    /// <summary>The real outbox over <paramref name="dbContext"/>, except that enqueueing a <typeparamref name="TCommand"/> fails.</summary>
+    private static IOutbox FailingOutbox<TCommand>(SagaDbContext dbContext)
+    {
+        var outbox = new DbContextOutbox(dbContext);
+        var failing = new Mock<IOutbox>();
+        failing
+            .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Returns((IntegrationEvent command, CancellationToken cancellationToken) => command is TCommand
+                ? Task.FromException(new InvalidOperationException("Database unavailable"))
+                : outbox.EnqueueAsync(command, cancellationToken));
+        return failing.Object;
+    }
+
+    private static SagaDbContext CreateInMemoryDbContext(string? databaseName = null) =>
+        new(new DbContextOptionsBuilder<SagaDbContext>()
+            .UseInMemoryDatabase(databaseName: databaseName ?? Guid.NewGuid().ToString())
+            .Options);
+
+    private static async Task<Guid> SeedSagaAsync(string databaseName, OrderStatus status, bool preToken = false)
+    {
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+        if (preToken)
+        {
+            checkedOut.PaymentToken = null;
+            checkedOut.CardLast4 = null;
+        }
+
+        var saga = new CheckoutSagaState
+        {
+            Id = Guid.NewGuid(),
+            CartId = checkedOut.CartId,
+            SourceEventId = checkedOut.Id,
+            OrderId = Guid.NewGuid(),
+            UserId = checkedOut.UserId,
+            StatusId = status,
+            ContextData = JsonSerializer.Serialize(checkedOut),
+        };
+        dbContext.CheckoutSagaStates.Add(saga);
+        await dbContext.SaveChangesAsync();
+        return saga.Id;
+    }
+
+    private static async Task<List<T>> OutboxCommandsAsync<T>(SagaDbContext dbContext) =>
+        (await dbContext.Set<OutboxMessage>().AsNoTracking().ToListAsync())
+            .Select(message => message.Deserialize())
+            .OfType<T>()
+            .ToList();
 
     /// <summary>
     /// A saga whose ContextData was written before SEC-PCI-001 and then scrubbed by the
@@ -278,6 +901,30 @@ public class CheckoutSagaOrchestratorTests
         _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id)).ReturnsAsync(saga);
         return (saga, productId);
     }
+
+    private static CheckoutSagaState CopyOf(CheckoutSagaState saga, OrderStatus status) => new()
+    {
+        Id = saga.Id,
+        CartId = saga.CartId,
+        OrderId = saga.OrderId,
+        UserId = saga.UserId,
+        StatusId = status,
+        ContextData = saga.ContextData,
+    };
+
+    private static CartCheckedOutEvent CreateCheckedOutEvent(Guid cartId) => new()
+    {
+        CartId = cartId,
+        UserId = "user-1",
+        CouponCode = "",
+        FirstName = "First",
+        LastName = "Last",
+        Email = "user@example.com",
+        PaymentToken = PaymentToken,
+        CardLast4 = "1111",
+        OrderTotal = 10m,
+        CartDetails = [new CartCheckedOutEvent.CartDetailsDto { ProductId = Guid.NewGuid(), Count = 2 }],
+    };
 
     private CheckoutSagaState CreateSaga(OrderStatus status)
     {
