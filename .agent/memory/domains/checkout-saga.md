@@ -114,7 +114,10 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   conflict. With several products one `UPDATE` can match while another misses; without the rollback
   the retry re-reads its own uncommitted decrement and takes the stock twice (seen on Postgres with
   EF's `AutoSavepointsEnabled` off). The same applies to any multi-row optimistic retry inside
-  `TxBehavior`'s transaction.
+  `TxBehavior`'s transaction, and to any handler that continues after a database error there: a
+  Postgres error aborts the transaction (25P02 on the next command) until a savepoint rollback.
+  `UpsertCart` takes its own savepoint (`upsert_cart_first_cart`) before a user's first-cart insert
+  for that reason. Don't rely on EF's automatic savepoint for either.
 - `ReleaseProductStock` is an atomic `ExecuteUpdateAsync` increment per product (id order), not a
   read-modify-write: it never conflicts. EF InMemory cannot run `ExecuteUpdate`, so it has no unit
   test; it was proven against Postgres.
@@ -129,8 +132,8 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   tracker; `ReserveProductStock`'s `Product` detach is extra defence.
 - Gotcha: `ChangeTracker.Clear()` also drops enqueued outbox messages. Use it only where that is
   the point (`TxBehavior` per attempt, `SagaRepository` on a lost race); a handler recovering from
-  one failed save detaches only the entities in question (`UpsertCart` detaches its
-  `CartHeader`/`CartDetails` after the unique-index violation).
+  one failed save detaches only the entities in question (`UpsertCart` detaches exactly its
+  rejected header and line after the unique-index violation).
 - Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
   stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
 
