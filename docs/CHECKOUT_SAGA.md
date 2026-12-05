@@ -201,9 +201,22 @@ and only the token would reach `ShoppingCart.API`.
 
 ### Checkouts started before the token
 
-The migrations `ReplaceCardDataWithLast4` (Orders.API) and `ScrubCardDataFromContext`
-(Mango.Orchestrators) purge card data stored before the change. Sagas and messages from that time
-have no `PaymentToken`, so they cannot pay, but they never strand stock:
+These data migrations purge card data stored before the change:
+
+| Migration | Service | Rows |
+|-----------|---------|------|
+| `ReplaceCardDataWithLast4` | Orders.API | `order_headers`: backfills `card_last4`, then overwrites and drops the card columns |
+| `ScrubCardDataFromContext` | Mango.Orchestrators | `checkout_saga_states.context_data` |
+| `ScrubCardDataFromOutbox` | ShoppingCart.API | `outbox_messages.content` (`CartCheckedOutEvent`) |
+| `ScrubCardDataFromOutbox` | Mango.Orchestrators | `outbox_messages.content` (`CreatePaymentCommand`, and `CreateOrderCommand`'s nested `Event`) |
+
+The two outbox migrations matter because the relay does not clear such rows on its own: a Failed
+row keeps its payload for `Outbox:FailedContentRetention` (7 days), and a Pending row for an
+unroutable message is never pruned. A scrubbed Pending row is still published, as a message without
+a token.
+
+Sagas and messages from that time have no `PaymentToken`, so they cannot pay, but they never strand
+stock:
 
 - Old messages still deserialise; their card fields are ignored and never stored.
 - At the payment step the orchestrator finds no token and runs the payment-failure compensation
@@ -216,9 +229,8 @@ have no `PaymentToken`, so they cannot pay, but they never strand stock:
 ### Operator clean-up
 
 Run these once, **after the new services are deployed and the old backlog has drained** (the
-queues below are empty of pre-change traffic, and no `outbox_messages` row written before the
-deploy is still pending). A message still queued at deploy can be dead-lettered after it, card data
-included, so purging earlier is not enough.
+queues below are empty of pre-change traffic). A message still queued at deploy can be
+dead-lettered after it, card data included, so purging earlier is not enough.
 
 1. Purge the dead-letter queues of the three services that consumed card data: `orders-domain.queue.dlx`
    (Mango.Orchestrators), `orders.queue.dlx` (Orders.API) and `payments.queue.dlx` (Payments.API).
@@ -230,14 +242,11 @@ included, so purging earlier is not enough.
    rabbitmqctl purge_queue payments.queue.dlx
    ```
 
-2. Outbox rows written by a build that had the outbox but not the payment token
-   (`shoppingcartdb` and `sagaorchestratorsdb`) can hold card data in `content`. The relay removes
-   it on its own: Published rows are deleted after `Outbox:PublishedRetention` (1 day) and Failed
-   rows have `content` cleared after `Outbox:FailedContentRetention` (7 days). Wait for both
-   before step 3, or check that no such row is left:
+2. Check the outbox. The `ScrubCardDataFromOutbox` migrations strip the card from rows written by
+   a build that had the outbox but not the payment token; a row enqueued by an old instance after
+   they ran would still hold it. Expect 0 in `shoppingcartdb` and `sagaorchestratorsdb`:
 
    ```sql
-   -- shoppingcartdb, sagaorchestratorsdb: expect 0
    SELECT count(*) FROM outbox_messages
    WHERE content LIKE '%"CardNumber"%' OR content LIKE '%"CVV"%' OR content LIKE '%"ExpiryMonthYear"%';
    ```

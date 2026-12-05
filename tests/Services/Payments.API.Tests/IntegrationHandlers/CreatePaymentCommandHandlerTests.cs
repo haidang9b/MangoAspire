@@ -31,14 +31,14 @@ public class CreatePaymentCommandHandlerTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    [Fact]
-    public async Task HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard()
+    [Theory]
+    // Queued in RabbitMQ before SEC-PCI-001, card fields included.
+    [InlineData("""{"CorrelationId":"44444444-0000-0000-0000-000000000001","OrderId":"55555555-0000-0000-0000-000000000001","OrderTotal":42.50,"CardNumber":"4111111111111111","CVV":"737","ExpiryMonthYear":"12/30","Email":"test@test.com"}""")]
+    // A pending outbox row after the ScrubCardDataFromOutbox migration, as PostgreSQL wrote it.
+    [InlineData("""{"Id": "00000000-0000-0000-0000-0000000000b2", "Email": "test@test.com", "OrderId": "55555555-0000-0000-0000-000000000001", "OrderTotal": 42.50, "CreationDate": "2026-12-04T09:05:00Z", "CorrelationId": "44444444-0000-0000-0000-000000000001"}""")]
+    public async Task HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard(string json)
     {
-        // Arrange - a CreatePaymentCommand queued before SEC-PCI-001, read as the event bus reads it.
-        var json = $$"""
-            {"CorrelationId":"{{Guid.NewGuid()}}","OrderId":"{{Guid.NewGuid()}}","OrderTotal":42.50,
-             "CardNumber":"4111111111111111","CVV":"737","ExpiryMonthYear":"12/30","Email":"test@test.com"}
-            """;
+        // Arrange - a CreatePaymentCommand from before SEC-PCI-001, read as the event bus reads it.
         var @event = JsonSerializer.Deserialize<CreatePaymentCommand>(json, new EventBusSubscriptionInfo().JsonSerializerOptions);
         var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
 

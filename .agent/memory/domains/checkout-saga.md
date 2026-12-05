@@ -71,8 +71,11 @@ Note the order: the order is created **before** stock is reserved.
   With the outbox, that compensation commits as one save: release + cancel enqueued, then
   `PaymentFailed` saved (no intermediate `StockReserved` row).
 - Pre-change dead-letter queues need a manual purge after deploy; steps in `docs/CHECKOUT_SAGA.md`.
-  Outbox rows written before the token (master between REL-OUTBOX-001 and SEC-PCI-001) can hold
-  card data until the relay prunes them (Published 1 day, Failed `content` 7 days); same doc.
+  Outbox rows written before the token (master between REL-OUTBOX-001 and SEC-PCI-001) are
+  scrubbed by `ScrubCardDataFromOutbox` (ShoppingCart, saga; the saga one also strips
+  `CreateOrderCommand`'s nested `Event`). The relay alone would not: Failed rows keep `content` 7
+  days and unroutable Pending rows are never pruned. Keys are PascalCase (outbox uses default
+  `System.Text.Json` options); a scrubbed Pending row is published as a token-less message.
 - Migration order: `ReplaceCardDataWithLast4` / `ScrubCardDataFromContext` (`20261204172…`) sort
   before REL-OUTBOX-001's (`20261204181…`) and were kept that way. They touch other tables, and EF
   applies every unapplied migration in Id order, so a database already at master runs them after.
