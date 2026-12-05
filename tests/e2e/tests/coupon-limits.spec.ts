@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures';
-import { storageStatePath } from '../support/env';
+import { storageStatePath, type Role } from '../support/env';
 import {
     addToCart,
     checkOut,
@@ -101,6 +101,38 @@ test.describe('coupon limits are enforced at checkout', () => {
         } finally {
             await setCouponStatus(admin, id, false);
             await emptyCart(customer, 'customer');
+        }
+    });
+
+    test('two shoppers racing for the last use: exactly one checkout counts it (AC-5)', async ({ gateway }) => {
+        // The coupon row lock serialises redemptions; EF InMemory cannot run it, so this is its test.
+        const admin = await gateway('admin');
+        const customer = await gateway('customer');
+        const product = await findProductInStock(customer, 3);
+        const code = uniqueCouponCode('LAST');
+        const id = await createCoupon(admin, code, 0.01, { maxUses: 1 });
+        const shoppers: { api: APIRequestContext; role: Role }[] = [
+            { api: customer, role: 'customer' },
+            { api: admin, role: 'admin' },
+        ];
+
+        try {
+            for (const shopper of shoppers) {
+                await emptyCart(shopper.api, shopper.role);
+                await addToCart(shopper.api, product, 1);
+                const applied = await shopper.api.post('/api/carts/coupon', { data: { couponCode: code } });
+                expect(applied.status(), await applied.text()).toBe(200);
+            }
+
+            const results = await Promise.all(shoppers.map(shopper => checkOut(shopper.api, shopper.role, product, 1)));
+
+            expect(results.map(r => r.status()).sort()).toEqual([200, 400]);
+            const refused = results.find(r => r.status() === 400);
+            expect(refused && await errorOf(refused)).toContain('fully redeemed');
+            expect((await getAdminCoupon(admin, id)).usedCount).toBe(1);
+        } finally {
+            await setCouponStatus(admin, id, false);
+            for (const shopper of shoppers) await emptyCart(shopper.api, shopper.role);
         }
     });
 

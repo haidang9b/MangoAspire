@@ -3,6 +3,7 @@ using Mango.Core.Exceptions;
 using Mango.Events.Orders;
 using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Polly;
 using Refit;
 using ShoppingCart.API.Dtos;
 using ShoppingCart.API.Services;
@@ -29,6 +30,8 @@ public class CheckoutHandler(
     internal const string OrderTotalNotPositiveMessage = "The order total must be greater than zero.";
 
     internal const string CouponNotAvailableMessage = "That coupon is no longer available, please review your order.";
+
+    internal const string CouponUnverifiedMessage = "Could not verify that coupon right now.";
 
     public async Task<ResultModel<bool>> HandleAsync(CheckoutDto request, CancellationToken cancellationToken)
     {
@@ -66,7 +69,7 @@ public class CheckoutHandler(
             // Coupons.API checks every rule (active, expiry, minimum order, a discount below the
             // subtotal, uses left) and counts this cart's use before anything is published. A
             // checkout whose saga fails gets the use back when its order is cancelled.
-            var redemption = await RedeemCouponAsync(couponCode, cartHeader.Id, subtotal);
+            var redemption = await RedeemCouponAsync(couponCode, cartHeader.Id, subtotal, cancellationToken);
             discountTotal = redemption.DiscountAmount;
         }
 
@@ -138,7 +141,7 @@ public class CheckoutHandler(
     /// Counts the cart's coupon use in Coupons.API. A refusal (400) becomes a 400 here with
     /// Coupons.API's reason; anything else fails closed, as <c>ApplyCoupon</c> does.
     /// </summary>
-    private async Task<CouponRedemptionDto> RedeemCouponAsync(string couponCode, Guid cartId, decimal subtotal)
+    private async Task<CouponRedemptionDto> RedeemCouponAsync(string couponCode, Guid cartId, decimal subtotal, CancellationToken cancellationToken)
     {
         ResultModel<CouponRedemptionDto> result;
         try
@@ -148,16 +151,20 @@ public class CheckoutHandler(
                 Code = couponCode,
                 CartId = cartId,
                 Subtotal = subtotal
-            });
+            }, cancellationToken);
         }
         catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
         {
             var refusal = await ReadRefusalAsync(ex);
             throw new DataVerificationException(refusal ?? CouponNotAvailableMessage, ex);
         }
-        catch (ApiException ex)
+        catch (Exception ex) when (ex is ApiException or HttpRequestException or TimeoutException or ExecutionRejectedException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            throw new DataVerificationException("Could not verify that coupon right now.", ex);
+            // Coupons.API answered with an error, could not be reached, timed out or is behind an
+            // open circuit. A use it may have counted stays with this cart, so checking the same
+            // cart out again reuses it.
+            throw new DataVerificationException(CouponUnverifiedMessage, ex);
         }
 
         return result?.Data ?? throw new DataVerificationException(CouponNotAvailableMessage);

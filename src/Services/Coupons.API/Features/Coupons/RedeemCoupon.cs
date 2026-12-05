@@ -59,19 +59,39 @@ public class RedeemCoupon
                 await LockCouponAsync(request.Code, cancellationToken);
 
                 var coupon = await dbContext.Coupons
-                    .FirstOrDefaultAsync(x => x.Code == request.Code, cancellationToken);
+                    .FirstOrDefaultAsync(x => x.Code == request.Code, cancellationToken)
+                    ?? throw new DataVerificationException(NotAvailableMessage);
 
-                // Unknown and inactive answer alike, as the public lookup does.
-                if (coupon is not { IsActive: true })
+                var redemption = await dbContext.CouponRedemptions
+                    .FirstOrDefaultAsync(r => r.CouponId == coupon.Id && r.CartId == request.CartId, cancellationToken);
+
+                if (redemption is not null && redemption.UserId != request.UserId)
                 {
-                    throw new DataVerificationException(NotAvailableMessage);
+                    throw new DataVerificationException(OtherShoppersCartMessage);
                 }
 
-                if (coupon.ExpiresAt <= now)
+                // Already counted for this cart: an HTTP retry, a double submit, or a retry after the
+                // cart's own save failed. Such a use was valid when counted, so it is honoured even if
+                // the coupon was deactivated or expired since (refusing would leave it counted with
+                // nothing to give it back), and the limits it already fills are not checked again.
+                var alreadyCounted = redemption is { ReleasedAt: null };
+
+                if (!alreadyCounted)
                 {
-                    throw new DataVerificationException(ExpiredMessage);
+                    // Unknown and inactive answer alike, as the public lookup does.
+                    if (!coupon.IsActive)
+                    {
+                        throw new DataVerificationException(NotAvailableMessage);
+                    }
+
+                    if (coupon.ExpiresAt <= now)
+                    {
+                        throw new DataVerificationException(ExpiredMessage);
+                    }
                 }
 
+                // The cart may have changed since a use was counted for it, so the subtotal rules
+                // always apply.
                 if (coupon.MinOrderAmount is { } minimum && request.Subtotal < minimum)
                 {
                     throw new DataVerificationException(string.Create(CultureInfo.InvariantCulture,
@@ -85,17 +105,7 @@ public class RedeemCoupon
                     throw new DataVerificationException(CoversWholeOrderMessage);
                 }
 
-                var redemption = await dbContext.CouponRedemptions
-                    .FirstOrDefaultAsync(r => r.CouponId == coupon.Id && r.CartId == request.CartId, cancellationToken);
-
-                if (redemption is not null && redemption.UserId != request.UserId)
-                {
-                    throw new DataVerificationException(OtherShoppersCartMessage);
-                }
-
-                // Already counted for this cart: an HTTP retry, a double submit, or a retry after the
-                // cart's own save failed. Checked before the limits, which this use already fills.
-                if (redemption is { ReleasedAt: null })
+                if (alreadyCounted)
                 {
                     return Redeemed(coupon);
                 }

@@ -226,6 +226,52 @@ public class RedeemCouponTests
         (await _dbContext.CouponRedemptions.CountAsync()).ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_When_CountedCartRetriedAfterDeactivationOrExpiry_Then_HonoursTheCountedUse(bool deactivated)
+    {
+        // Arrange - the use was counted, ShoppingCart's save failed, and the coupon was switched off
+        // or expired before the retry. Refusing now would leave the use counted with nothing to give
+        // it back.
+        var coupon = await SeedCouponAsync();
+        var cartId = Guid.NewGuid();
+        await SeedUseAsync(coupon.Id, Shopper, cartId: cartId);
+        if (deactivated)
+        {
+            coupon.IsActive = false;
+        }
+        else
+        {
+            coupon.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        }
+        await _dbContext.SaveChangesAsync();
+
+        // Act
+        var result = await _handler.HandleAsync(Redeem(cartId: cartId), CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeFalse();
+        result.Data!.DiscountAmount.ShouldBe(10m);
+        (await _dbContext.CouponRedemptions.CountAsync()).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CountedCartNowBelowMinimum_Then_StillRefuses()
+    {
+        // Arrange - the subtotal rules depend on the cart as it is now, so they apply on a retry too.
+        var coupon = await SeedCouponAsync(c => c.MinOrderAmount = 50m);
+        var cartId = Guid.NewGuid();
+        await SeedUseAsync(coupon.Id, Shopper, cartId: cartId);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => _handler.HandleAsync(Redeem(cartId: cartId, subtotal: 40m), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldContain("at least 50.00");
+    }
+
     [Fact]
     public async Task HandleAsync_When_CartUseWasGivenBack_Then_CountsItAgain()
     {

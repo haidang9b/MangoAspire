@@ -13,5 +13,5 @@ public interface ICouponsApi
     /// 400 and a <c>ResultModel</c> whose <c>errorMessage</c> says why.
     /// </summary>
     [Post("/api/coupon-redemptions")]
-    Task<ResultModel<CouponRedemptionDto>> RedeemCouponAsync([Body] RedeemCouponRequestDto request);
+    Task<ResultModel<CouponRedemptionDto>> RedeemCouponAsync([Body] RedeemCouponRequestDto request, CancellationToken cancellationToken = default);
 }
