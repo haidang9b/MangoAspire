@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-05T00:25:20Z
+updatedUtc: 2026-12-05T00:59:49Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -54,7 +54,10 @@ continued without an approval pause (see Session Log).*
    - `ReserveProductStock`: detach tracked products at the start of every attempt. On
      `DbUpdateConcurrencyException`, wait a short jittered delay, then re-read, re-check and
      re-apply, up to 5 attempts. Still conflicting → publish the existing
-     `StockReservationFailedEvent`, and the saga compensates.
+     `StockReservationFailedEvent`, and the saga compensates. *Since the master merge
+     (REL-OUTBOX-001):* the stock change is saved on its own, then `StockReservedEvent` is built,
+     enqueued to the outbox and saved, in the same `TxBehavior` transaction; failure paths enqueue
+     and save `StockReservationFailedEvent` (see Decisions → Merge with master).
    - `ReleaseProductStock`: one atomic `ExecuteUpdateAsync` (`available_stock = available_stock + n`)
      per product, in product-id order. It cannot conflict, so it has no retry and no dead-letter
      path.
@@ -139,9 +142,9 @@ results are under Session Log.
   (20 releases + 20 reservations of one product) 2–3 of 20 reservations exhausted their 5 attempts
   with stock available. Those orders are cancelled through `StockReservationFailedEvent`; nothing is
   oversold or lost. If that matters, see the follow-up on an atomic conditional decrement.
-- **SPA shows a generic error on a stale-form refusal.** The API answers 400 with the
-  `ResultModel` message, but `ProductFormModal`'s `catch` (axios rejects on 400) shows
-  `common.error`. The `catch` was left alone because SEC-XSS-001 edits it.
+- ~~**SPA shows a generic error on a stale-form refusal.**~~ Resolved by the master merge:
+  SEC-XSS-001's `catch` shows the 400's `errorMessage`, so the stale-form message reaches the admin
+  (spec AC-17, manual check still pending).
 - **Merge overlap with SEC-XSS-001:** `UpdateProduct.cs` (this branch adds the `Version` property
   above the validator and changes the handler; the validator rules are untouched) and
   `ProductFormModal.tsx` (one line in the update payload, not the `catch`). `ProductFormHelpers.ts`
@@ -151,19 +154,21 @@ results are under Session Log.
 - `UpsertCart.AddOrIncrementLineAsync`: no unique `(cart_header_id, product_id)` and a
   read-modify-write count, so concurrent adds of the same product to an existing cart can create
   duplicate lines or lose an increment.
-- `IdentifiedBehavior` records processed messages after `TxBehavior` commits, outside the
-  transaction. A crash between the two replays the command.
-- `IdentifiedBehavior` on a redelivered command casts `ResultModel<object>` to the command's
-  `ResultModel<T>` and throws `InvalidCastException`. Pre-existing on master; found by the harness.
-  The duplicate is still not re-applied, but the redelivery is dead-lettered as an error.
-- `StockReservedEvent` is published before the transaction commits — REL-OUTBOX-001.
+- ~~`IdentifiedBehavior` records processed messages after `TxBehavior` commits~~ — fixed on master
+  by REL-OUTBOX-001 (inside the transaction, before the handler).
+- ~~`IdentifiedBehavior` on a redelivered command throws `InvalidCastException`~~ — fixed on master
+  by REL-OUTBOX-001 (typed default result).
+- ~~`StockReservedEvent` is published before the transaction commits~~ — fixed on master by
+  REL-OUTBOX-001 (outbox); adopted here at the merge.
+- Re-run the race harness on the merged code (outbox and in-transaction `IdentifiedBehavior` in
+  the loop): spec AC-2, AC-7, AC-9, AC-10 and the first Performance item are unticked until then.
 - TEST-INT-001: commit the Postgres race harness (scratch, see Session Log) as integration tests:
   reserve race, release contention and replay, version round-trip, cart migration merge, and
   concurrent first add-to-cart.
 - Optional: if contention under-selling matters, move reservation to an atomic conditional
   decrement (`UPDATE … SET available_stock = available_stock - n WHERE id = … AND available_stock >= n`)
   once TEST-INT-001 can test it.
-- SPA: surface the 400 `errorMessage` from the product form (after SEC-XSS-001's `catch` change).
+- ~~SPA: surface the 400 `errorMessage` from the product form~~ — done by SEC-XSS-001's `catch`.
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -178,7 +183,7 @@ results are under Session Log.
 - [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — after the review fixes:
         `dotnet test MangoAspire.sln` 357 passed, 0 failed; `pnpm --dir src/UI/mango-ui lint` and
-        `build` exit 0 (Session Log)
+        `build` exit 0 (Session Log); after the master merge: 438 passed, 0 failed
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 108 total, per-project counts
         identical to the baseline
 - [x] **Step 4 — Documentation, memory and completion**
@@ -195,7 +200,9 @@ results are under Session Log.
   docs(memory) ticket + memory · `7fa10a3` fix(products) regenerate migration after rebase ·
   `2233063` docs(ticket) evidence · `7fdac5c` fix(products) address review findings · the ticket
   commit after it
-- PRs:
+- PRs: PR #54
+- Merge with master (`3f28b2b`): merge commit `2f1e5ee`; follow-ups `2a968d2` docs(memory),
+  `67b1afe` docs(specs), and the ticket commit after it
 - Files:
   - Products.API: `Entities/Product.cs`, `Dtos/ProductDto.cs`,
     `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
@@ -293,8 +300,72 @@ results are under Session Log.
    `ConstraintName == "ix_cart_headers_user_id"`. Real name verified on Postgres:
    `SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
 
+### Merge with master (2026-12-05; master `3f28b2b`: REL-OUTBOX-001, SEC-XSS-001, SEC-SPA-001)
+Merged, not rebased (open PR). Conflicts: `ReserveProductStock.cs`, `UpdateProduct.cs` and their
+tests. The lead asked for both designs to hold; choices below were mine.
+- **Reservation: save the stock first, enqueue the event after.** Each attempt saves only the
+  decremented products. Only once that save succeeds is `StockReservedEvent` built, enqueued
+  (`IOutbox.EnqueueAsync`) and saved. Both saves are in `TxBehavior`'s transaction, so the event
+  still commits with the stock change or not at all. A conflicting attempt has no outbox row to
+  undo, and each run writes exactly one event.
+  - Rejected: master's single save (enqueue, then one `SaveChangesAsync`) inside the loop. After a
+    failed save EF keeps the `Added` outbox entry tracked; on Postgres the savepoint rollback
+    removes only the row. The retry would then add a second `StockReservedEvent` (new Id), and the
+    give-up path would write `StockReserved` next to `StockReservationFailed`. Red check: that
+    order fails 4 of the 8 `ReserveProductStockTests` (`should have single item but had`).
+  - Rejected: keep the single save and detach `OutboxMessage` entries on a conflict. The handler
+    would reach into the outbox's tracked entities.
+  - Cost: one more round trip per successful reservation, inside the same transaction.
+- **Event Ids.** An event is built once per handler run, after the outcome is known, never in a
+  failed attempt. An execution-strategy re-run of `TxBehavior` builds new ones on purpose: the
+  failed attempt's transaction rolled back, so nothing was stored. If its commit did succeed,
+  `IdentifiedBehavior` finds the processed message and never runs the handler.
+- **Retries vs `TxBehavior` and `IdentifiedBehavior`.** The in-handler loop runs inside one
+  execution-strategy attempt. `TxBehavior`'s `ChangeTracker.Clear()` runs before that attempt's
+  transaction, before `IdentifiedBehavior` and the handler. `IdentifiedBehavior`'s processed-message
+  insert is raw SQL issued before the handler. It therefore precedes the savepoint EF opens for each
+  `SaveChanges`, and a conflicting save's rollback to that savepoint keeps it. The give-up path
+  commits the processed message plus one `StockReservationFailedEvent`. The attempt-start detach of
+  `Product`s stays as defence for re-runs on the same context. The detach after a conflict is still
+  required: the failure path saves the same context.
+- **Release:** unchanged. Master did not touch `ReleaseProductStock`. It publishes no event, and the
+  processed message now commits in the same transaction as the increment.
+- **`UpdateProduct`:** master's plain-text validator and this PR's `Version` check, with both `using`s.
+  `ProductFormModal.tsx` auto-merged: master's `catch` shows the API's `errorMessage`, and this PR
+  sends `version`. So a stale save shows "This product changed since you opened it…" (code path
+  traced; spec AC-17 stays a manual check, as SEC-XSS-001's AC-7 does for the same `catch`).
+- **Tests adapted, none deleted.** The four reservation concurrency tests now run the real
+  `DbContextOutbox` and assert the stored outbox rows (exactly one event of the right type), not
+  `IEventBus` calls. `ConflictingWriteInterceptor` now fails only saves that update or delete a
+  `Product`, because an outbox-only INSERT carries no `xmin` check. Master's reservation and
+  validator tests are kept as they are.
+- **Model snapshots:** for Products, ShoppingCart and Orders I took master's snapshot, added a
+  throwaway migration (`ThrowawaySnapshotSync`) and deleted its two files. Its `Up` held exactly
+  this PR's three changes: `AddColumn xmin`, unique `ix_cart_headers_user_id`, and
+  `ix_order_headers_user_id`. The regenerated snapshots are identical to git's auto-merge.
+- **Migration order: keep this PR's migration ids**, which sort before master's
+  `20261204181457/181500/181508` outbox migrations. EF applies every migration missing from
+  `__EFMigrationsHistory`, in id order. This was checked through the real `NpgsqlMigrator`. They
+  apply on an empty database, on one at master, and on a dev database that already ran this branch.
+  The tables do not overlap with master's. The cart-merge SQL is untouched (same blob `16c59f3`).
+  - Rejected: re-timestamping after master to keep the designers' chain linear. The AppHost
+    Postgres is persistent (`ContainerLifetime.Persistent` plus a named volume), and the lead's e2e
+    run applied these migrations under their current ids. Renamed copies would re-run `CREATE
+    INDEX ix_order_headers_user_id` / `CREATE UNIQUE INDEX ix_cart_headers_user_id`, and service
+    start-up would fail with 42P07.
+  - Cost: master's `AddOutbox` designers do not contain this PR's model changes. EF diffs against
+    the snapshot, which has both. A plain `dotnet ef migrations script <master's last id>` would
+    skip these migrations; services migrate with `MigrateAsync()` at start-up, and
+    `--idempotent` scripts guard each id.
+- **Spec ACs:** harness-only ACs on a path the merge changed are unticked until the harness is
+  re-run: AC-2, AC-7, AC-9, AC-10 and the first Performance item. AC-6 waits for e2e on the merged
+  branch. AC-8 now cites master's `IdentifiedBehavior` tests. AC-17 is reworded to the API message
+  and is still open. A new data-integrity item covers migration order.
+
 ## Gotchas
-- `IdentifiedBehavior` runs outside `TxBehavior` and calls `SaveChangesAsync` on the same scoped
+- *(Before the master merge; REL-OUTBOX-001 moved `IdentifiedBehavior` inside the transaction, before
+  the handler, with a raw-SQL insert. The detach is still needed: the failure paths now save the
+  same context to write the outbox event.)* `IdentifiedBehavior` runs outside `TxBehavior` and calls `SaveChangesAsync` on the same scoped
   `ProductDbContext` after the handler returns, to record the processed message. The first real-
   Postgres run of the retry exposed this: on the exhausted path the stale, decremented products were
   still tracked, so `IdentifiedBehavior` replayed the stale write outside the transaction and threw
@@ -443,3 +514,50 @@ results are under Session Log.
   `pnpm --dir tests/e2e test` -> `47 passed` for the uncontended checkout (AC-6). 20 of 21 ACs are
   ticked. AC-17 (the SPA form sends `version`; a stale save shows the generic error) still needs a
   manual check. So does the Performance item "by-user queries use the new indexes" (`EXPLAIN`).
+- **Merge with master** (`origin/master` `3f28b2b`, after REL-OUTBOX-001 #52, SEC-XSS-001 #57,
+  SEC-SPA-001 #56 and docs #58). The lead asked to merge, not rebase, and not to start the AppHost,
+  Docker or Playwright. `git merge origin/master`: conflicts in `ReserveProductStock.cs`,
+  `UpdateProduct.cs`, `ReserveProductStockTests.cs` and `UpdateProductTests.cs`. Resolved as recorded
+  under Decisions → Merge with master. Merge commit `2f1e5ee`.
+  - Snapshots: `dotnet ef migrations add ThrowawaySnapshotSync` on master's snapshot for each of the
+    three services, then deleted the two files each time. The regenerated snapshots are identical to
+    git's auto-merge.
+  - `dotnet ef migrations has-pending-model-changes --project X --startup-project X` → Products.API,
+    ShoppingCart.API and Orders.API each `No changes have been made to the model since the last migration.`
+  - Migration order: `dotnet ef migrations list --no-connect` → `20261204174616_AddProductRowVersion`
+    then `20261204181500_AddOutbox`; `20261204172822_AddUniqueCartUserIndex` then
+    `20261204181457_AddOutbox`; `20261204172944_AddOrderHeaderUserIdIndex` then
+    `20261204181508_MoveIntegrationEventLogToOutbox`. A scratch probe (not committed) called the real
+    `NpgsqlMigrator.PopulateMigrations`. Output:
+    `[Products] database at master (20261204181500_AddOutbox applied, ours not): to apply = 20261204174616_AddProductRowVersion`,
+    `[ShoppingCart] … to apply = 20261204172822_AddUniqueCartUserIndex`, `[Orders] … to apply =
+    20261204172944_AddOrderHeaderUserIdIndex`. An empty database applies all of them in id order. A
+    database that already ran this branch applies only master's migration.
+    `dotnet ef migrations script` per service generated without errors. Products has only the history
+    row for `AddProductRowVersion`. ShoppingCart has `LOCK TABLE cart_headers, cart_details IN SHARE ROW
+    EXCLUSIVE MODE;` … `CREATE UNIQUE INDEX ix_cart_headers_user_id ON cart_headers (user_id);`
+    before `CREATE TABLE outbox_messages`. Orders has `CREATE INDEX ix_order_headers_user_id ON
+    order_headers (user_id);`.
+  - `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`. Unique warnings
+    per project: Identity.API 82, Mango.Web 16, Products.API.Tests 5, Products.API 2,
+    ShoppingCart.API 1, ShoppingCart.API.Tests 1, Orders.API.Tests 1. That matches master's baseline
+    in REL-OUTBOX-001 and this branch's earlier counts, and no warning is in a file the merge
+    resolution touched.
+  - `dotnet test MangoAspire.sln` → all `Passed!`: Products.API.Tests `Passed: 83`,
+    ShoppingCart.API.Tests `Passed: 23`, Orders.API.Tests `Passed: 11`, Mango.Infrastructure.Tests
+    `Passed: 35`, EventBus.RabbitMQ.Tests `Passed: 11`, Mango.Orchestrators.Tests `Passed: 13`,
+    Coupons.API.Tests `Passed: 43`, ChatAgent.App.Tests `Passed: 217`, Payments.API.Tests
+    `Passed: 2`. Total 438 passed, 0 failed.
+  - Red check (reverted): enqueueing `StockReservedEvent` before the stock save made
+    `dotnet test … --filter ReserveProductStockTests` fail with `Failed!  - Failed:     4, Passed:     4`
+    (`should have single item but had`); restored → `Passed!  - Failed:     0, Passed:    83`.
+  - `dotnet format MangoAspire.sln --verify-no-changes --include <the 29 .cs files changed vs origin/master>`
+    → exit 0.
+  - `pnpm install --dir src/UI/mango-ui --frozen-lockfile`; `pnpm --dir src/UI/mango-ui lint` →
+    `eslint .`, exit 0; `pnpm --dir src/UI/mango-ui build` → `✓ built in 356ms`, exit 0.
+  - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`, exit 0 (before and after the
+    spec edits).
+  - `git diff --name-only origin/master...HEAD -- 'src/Services/*/Routes' src/Gateway src/Mango.AppHost | wc -l` → `0`.
+  - Not run (per the lead): the race harness (needs Docker), the AppHost and e2e. The lead runs e2e
+    on this branch afterwards (spec AC-6). The harness ACs are listed under Decisions → Merge with
+    master → Spec ACs.
