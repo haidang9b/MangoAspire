@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
@@ -140,10 +141,11 @@ public class RateLimitingExtensionsTests
             "chat-test");
 
     /// <summary>
-    /// The real <c>POST /api/chat</c> endpoint, built by <see cref="ChatRoute.MapChatRoutes"/>
-    /// rather than restated here.
+    /// A real chat endpoint (<c>ChatPrompt</c> is <c>POST /api/chat</c>, <c>GetChatHistory</c> is
+    /// <c>GET /api/chat-histories</c>), built by <see cref="ChatRoute.MapChatRoutes"/> rather than
+    /// restated here.
     /// </summary>
-    private static Endpoint GetRealChatEndpoint()
+    private static Endpoint GetRealEndpoint(string endpointName)
     {
         var builder = WebApplication.CreateSlimBuilder();
 
@@ -152,13 +154,16 @@ public class RateLimitingExtensionsTests
         builder.Services.AddSingleton(Mock.Of<IChatHistoryRepository>());
         builder.Services.AddSingleton(Mock.Of<ICurrentUserContext>());
 
-        var app = builder.Build();
+        using var app = builder.Build();
         app.MapGroup("/api").MapChatRoutes();
 
+        // Materialised before the app is disposed; only the metadata is used afterwards.
         return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
-            .Single(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == "ChatPrompt");
+            .Single(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == endpointName);
     }
+
+    private static Endpoint GetRealChatEndpoint() => GetRealEndpoint("ChatPrompt");
 
     [Fact]
     public async Task JwtBearerDefaults_When_TokenCarriesSub_Then_SubjectArrivesAsNameIdentifier()
@@ -263,6 +268,69 @@ public class RateLimitingExtensionsTests
         first.ShouldBe(StatusCodes.Status200OK);
         overlapping.ShouldBe(StatusCodes.Status429TooManyRequests);
         afterwards.ShouldBe(StatusCodes.Status200OK);
+    }
+
+    [Fact]
+    public async Task ChatPolicy_When_TheWindowRejects_Then_TheInFlightPermitIsReleased()
+    {
+        // Arrange
+        using var services = BuildServices(permitLimit: 1, concurrentTurns: 1);
+        var pipeline = BuildPipeline(services, Ok);
+        var endpoint = ChatPolicyEndpoint();
+        var user = await CreateJwtBearerPrincipalAsync("user-a");
+
+        // Act
+        var first = await SendAsync(pipeline, services, endpoint, user);
+        var overWindow = await SendAsync(pipeline, services, endpoint, user);
+
+        // Assert
+        // The in-flight lease is taken before the window is asked; when the window refuses, the
+        // lease must go back, or the customer would be locked out after the window reopens.
+        first.ShouldBe(StatusCodes.Status200OK);
+        overWindow.ShouldBe(StatusCodes.Status429TooManyRequests);
+
+        var probe = new DefaultHttpContext { User = user };
+        probe.Connection.RemoteIpAddress = GatewayIp;
+        probe.SetEndpoint(endpoint);
+
+        var globalLimiter = services.GetRequiredService<IOptions<RateLimiterOptions>>().Value.GlobalLimiter;
+        globalLimiter.ShouldNotBeNull();
+        globalLimiter.GetStatistics(probe)!.CurrentAvailablePermits.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GlobalLimiter_When_NonChatRequestsOverlap_Then_NoneIsRejected()
+    {
+        // Arrange
+        // The in-flight bound is global so that it can sit beside the window; it must still apply
+        // to chat turns only, not to the history read or anything else on the service.
+        using var services = BuildServices(permitLimit: 1, concurrentTurns: 1);
+        var release = new TaskCompletionSource();
+        var holdNext = true;
+        var pipeline = BuildPipeline(services, async context =>
+        {
+            if (holdNext)
+            {
+                holdNext = false;
+                await release.Task;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status200OK;
+        });
+        var historyRead = GetRealEndpoint("GetChatHistory");
+        var user = await CreateJwtBearerPrincipalAsync("user-a");
+
+        // Act
+        var inFlight = SendAsync(pipeline, services, historyRead, user);
+        var overlapping = await SendAsync(pipeline, services, historyRead, user);
+        var another = await SendAsync(pipeline, services, historyRead, user);
+        release.SetResult();
+        var first = await inFlight;
+
+        // Assert
+        overlapping.ShouldBe(StatusCodes.Status200OK);
+        another.ShouldBe(StatusCodes.Status200OK);
+        first.ShouldBe(StatusCodes.Status200OK);
     }
 
     [Fact]
