@@ -268,6 +268,49 @@ Describe 'Specs lint' {
     It 'flags an AC missing from the test plan' { Set-Spec 'test-plan.md' "| AC-1 | x |`n"; (Specs).Message -join ' ' | Should -Match 'AC-2' }
     It 'flags an undefined AC in the test plan' { Set-Spec 'test-plan.md' "| AC-1 | x |`n| AC-2 | x |`n| AC-3 | x |`n"; (Specs).Message -join ' ' | Should -Match 'AC-3' }
     It 'flags a missing spec file' { Remove-Item (Join-Path $repo 'specs/a/test-plan.md'); @(Specs).Count | Should -BeGreaterThan 0 }
+    It 'flags an OQ when open-questions.md is missing' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [ ] OQ-1: q - owner: x`n"
+        (Specs).Message -join ' ' | Should -Match 'OQ-1'
+    }
+    It 'flags an OQ without an analysis block' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [ ] OQ-1: q - owner: x`n- [ ] OQ-2: r - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n"
+        (Specs).Message -join ' ' | Should -Match 'OQ-2'
+    }
+    It 'flags an analysis block with no OQ line in spec.md' {
+        Set-Spec 'open-questions.md' "## OQ-1 - <the question>`n"
+        (Specs).Message -join ' ' | Should -Match 'OQ-1'
+    }
+    It 'flags a ticked OQ whose block is not decided' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [x] OQ-1: q - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n`n**Owner:** x - **Status:** open`n"
+        (Specs).Message -join ' ' | Should -Match 'OQ-1.*ticked'
+    }
+    It 'flags a decided OQ that is not ticked in spec.md' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [ ] OQ-1: q - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n`n**Owner:** x - **Status:** decided - PO, 2026-12-05, review: A`n**Traced to:** AC-1`n"
+        (Specs).Message -join ' ' | Should -Match 'OQ-1.*decided'
+    }
+    It 'flags a decided OQ without a trace' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [x] OQ-1: q - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n`n**Owner:** x - **Status:** decided - PO, 2026-12-05, review: A`n"
+        (Specs).Message -join ' ' | Should -Match 'Traced to'
+    }
+    It 'flags a trace to an undefined AC' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [x] OQ-1: q - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n`n**Owner:** x - **Status:** decided - PO, 2026-12-05, review: A`n**Traced to:** AC-1, AC-9`n"
+        (Specs).Message -join ' ' | Should -Match 'AC-9'
+    }
+    It 'accepts a decided OQ traced to existing ACs or to no AC' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [x] OQ-1: q - owner: x`n- [x] OQ-2: r - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n**Status:** decided - PO, 2026-12-05, review: A`n**Traced to:** AC-1, AC-2`n`n## OQ-2 - r`n**Status:** decided - PO, 2026-12-05, chat: withdrawn`n**Traced to:** no AC: withdrawn`n"
+        @(Specs).Count | Should -Be 0
+    }
+    It 'accepts OQs that each have an analysis block' {
+        Set-Spec 'spec.md' "**Status:** approved`n- [ ] OQ-1: q - owner: x`n- [ ] OQ-2: r - owner: x`n"
+        Set-Spec 'open-questions.md' "## OQ-1 - q`n`n## OQ-2 - r`n"
+        @(Specs).Count | Should -Be 0
+    }
 }
 
 Describe 'Evals lint' {

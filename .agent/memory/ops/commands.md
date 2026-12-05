@@ -14,6 +14,8 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 - `pwsh ./scripts/eval-skills.ps1 -Skill <name> -DryRun`: skill output evals (costs tokens; never in
   CI).
 - Windows PowerShell 5.1 has no `pwsh`, so use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/<x>.ps1`.
+- 5.1 reads a BOM-less `.ps1` as ANSI, so keep scripts and Pester tests ASCII: an em dash in a
+  string literal turns into a stray quote and breaks parsing.
 
 ## Backend (.NET)
 

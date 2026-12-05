@@ -45,7 +45,8 @@ PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scrip
 ## Specs and tickets
 
 - **Spec first.** A `feature`, `bug` or `security` ticket writes `specs/<slug>/` in Step 1
-  (`spec.md`, `acceptance-criteria.md`, `test-plan.md` from `specs/_template/`, per
+  (`spec.md`, `acceptance-criteria.md`, `test-plan.md` from `specs/_template/`, plus
+  `open-questions.md` while it has open questions, per
   `.claude/skills/analyze-requirement/SKILL.md`) and links it under `## Links` → Docs. Implementation
   starts only once that spec exists and is approved, even if users can't see the change, and also
   when a subagent does the work: a brief that delegates the ticket names this step. `chore`,

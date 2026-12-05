@@ -699,6 +699,50 @@ function Test-Specs([string]$RepoRoot) {
         if ((Test-Path -LiteralPath $specPath) -and -not [regex]::IsMatch([System.IO.File]::ReadAllText($specPath), '(?m)^\*\*Status:\*\*\s*(draft|in-review|approved|shipped)\s*$')) {
             New-Finding 'Specs' "$rel/spec.md" 'needs one line **Status:** draft | in-review | approved | shipped'
         }
+        # Every OQ-n line in spec.md has an analysis block in open-questions.md, and vice versa.
+        $oqs = @()
+        if (Test-Path -LiteralPath $specPath) {
+            $oqs = @([regex]::Matches([System.IO.File]::ReadAllText($specPath), '(?m)^- \[[ xX]\] (OQ-\d+):') | ForEach-Object { $_.Groups[1].Value })
+        }
+        $oqPath = Join-Path $d.FullName 'open-questions.md'
+        $blocks = @()
+        if (Test-Path -LiteralPath $oqPath) {
+            $blocks = @([regex]::Matches([System.IO.File]::ReadAllText($oqPath), '(?m)^## (OQ-\d+)\b') | ForEach-Object { $_.Groups[1].Value })
+        }
+        elseif ($oqs.Count -gt 0) {
+            New-Finding 'Specs' "$rel/open-questions.md" ("spec.md lists {0} but open-questions.md is missing; analyze them with the analyze-open-questions skill" -f ($oqs -join ', '))
+        }
+        if ($blocks.Count -gt 0 -or $oqs.Count -gt 0) {
+            foreach ($id in @($oqs | Where-Object { $blocks -notcontains $_ })) {
+                if (Test-Path -LiteralPath $oqPath) { New-Finding 'Specs' "$rel/open-questions.md" "$id has no '## $id' analysis block" }
+            }
+            foreach ($id in @($blocks | Where-Object { $oqs -notcontains $_ })) {
+                New-Finding 'Specs' "$rel/open-questions.md" "## $id has no '- [ ] ${id}:' line in spec.md (delete the file if the spec has no open questions)"
+            }
+        }
+        # A ticked OQ has a decided block, and a decided block names a decider and its trace.
+        if ($blocks.Count -gt 0) {
+            $ticked = @([regex]::Matches([System.IO.File]::ReadAllText($specPath), '(?m)^- \[[xX]\] (OQ-\d+):') | ForEach-Object { $_.Groups[1].Value })
+            $acFile = Join-Path $d.FullName 'acceptance-criteria.md'
+            $acIds = @()
+            if (Test-Path -LiteralPath $acFile) { $acIds = @([regex]::Matches([System.IO.File]::ReadAllText($acFile), '(?m)^- \[[ xX]\] (AC-\d+):') | ForEach-Object { $_.Groups[1].Value }) }
+            $oqText = [System.IO.File]::ReadAllText($oqPath)
+            $heads = @([regex]::Matches($oqText, '(?m)^## (OQ-\d+)\b'))
+            for ($i = 0; $i -lt $heads.Count; $i++) {
+                $id = $heads[$i].Groups[1].Value
+                $end = if ($i + 1 -lt $heads.Count) { $heads[$i + 1].Index } else { $oqText.Length }
+                $block = $oqText.Substring($heads[$i].Index, $end - $heads[$i].Index)
+                $decided = [regex]::IsMatch($block, '\*\*Status:\*\*\s*decided\b')
+                if (($ticked -contains $id) -and -not $decided) { New-Finding 'Specs' "$rel/open-questions.md" "$id is ticked in spec.md but its block's Status is not 'decided - <who>, <date>, <where>: <decision>'" }
+                if ($decided -and ($ticked -notcontains $id)) { New-Finding 'Specs' "$rel/spec.md" "$id is decided in open-questions.md but not ticked in spec.md" }
+                if (-not $decided) { continue }
+                $trace = [regex]::Match($block, '(?m)\*\*Traced to:\*\*\s*(.*)$')
+                if (-not $trace.Success) { New-Finding 'Specs' "$rel/open-questions.md" "$id is decided but has no '**Traced to:** AC-n, ...' (or 'no AC: <reason>') line"; continue }
+                foreach ($ac in @([regex]::Matches($trace.Groups[1].Value, 'AC-\d+') | ForEach-Object { $_.Value })) {
+                    if ($acIds -notcontains $ac) { New-Finding 'Specs' "$rel/open-questions.md" "$id is traced to $ac, which acceptance-criteria.md does not define" }
+                }
+            }
+        }
         $acPath = Join-Path $d.FullName 'acceptance-criteria.md'
         if (-not (Test-Path -LiteralPath $acPath)) { continue }
         $ids = @([regex]::Matches([System.IO.File]::ReadAllText($acPath), '(?m)^- \[[ xX]\] (AC-\d+):') | ForEach-Object { $_.Groups[1].Value })

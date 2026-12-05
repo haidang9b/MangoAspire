@@ -21,7 +21,7 @@
 - <regulatory, technical, timing, or business constraints>
 
 ## Open questions
-- [ ] <question> — owner: <who will answer>
+- [ ] OQ-1: <question> — owner: <who will answer>
 
 ## Related
 - Ticket: `.agent/tickets/<TICKET-ID>/ticket.md`
