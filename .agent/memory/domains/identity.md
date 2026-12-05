@@ -30,6 +30,30 @@ The assertion lives once, in `RequireMangoScope()` inside `Mango.Infrastructure`
 `AddMangoJwtAuthentication()`, which every API calls (SEC-AUTH-001). Products.API and Coupons.API
 had no authentication at all before that ticket.
 
+## Token audience — every user token names every API (SEC-AUTH-002)
+
+Each API validates `aud` against its own name (`ApiAudiences` in `Mango.Core/Auth/ApiAudiences.cs`,
+passed to `AddMangoJwtAuthentication(configuration, audience)`). Both providers must issue **all**
+of them for a token with the `mango` scope, because the SPA, Mango.Web and service-to-service calls
+(`AddAuthToken()` forwards the user's token) reach every API with one token.
+
+- **Duende:** one `ApiResource` per audience holding the `mango` scope, built in code from
+  `ApiAudiences` (not `sd.json`). `EmitStaticAudienceClaim` stays on; `{issuer}/resources` is accepted
+  by no API.
+- **OpenIddict:** `AuthorizationController` sets `ApiAudiences.All` as resources on authorize and on
+  every code/refresh exchange, unconditionally. Do not derive them from `request.GetScopes()` in the
+  exchange: a code exchange carries no `scope` parameter, and OpenIddict restores the granted scopes
+  (and any resources the action left unset) only after the action returns (its RestoreInternalClaims sign-in handler).
+  `DbInitializer` keeps the `mango` scope's `Resources` equal to the list, updating an existing row
+  (the shared dev volume), like `AddMissingPermissionAsync` does for permissions.
+- **Client credentials** get no resources, so no API accepts them (OQ-2: no service identity yet).
+- Adding an API: add its constant to `ApiAudiences` and to `All`; both providers pick it up.
+  `ApiAudiences.All` must hold every constant (`All_When_Listed_Then_HoldsEveryAudienceConstantOnce`).
+- Tokens issued before the change name no API audience and get 401 until the client signs in again.
+- Tests can't reach a provider: `tests/Mango.Infrastructure.Tests/Auth/JwtTestPipeline.cs` signs tokens
+  with a static key and runs them through the real auth middleware (a static
+  `OpenIdConnectConfiguration` set in `Configure`, and `AddRouting()` for the policy cache).
+
 ## Signing keys are runtime-generated, never committed
 
 Duende's `AddDeveloperSigningCredential()` writes `tempkey.jwk` and automatic key management writes
@@ -43,7 +67,7 @@ publishing the old key in JWKS, so every outstanding Duende token is rejected.
 ## Roles
 
 `Admin` comes only from `SeedUsers`; self-registration in both providers always assigns `Customer`
-(`Mango.Core.Auth.AuthRoles`). Both register forms used to offer a role picker that granted `Admin`.
+(`AuthRoles` in `Mango.Core/Auth/AuthRoles.cs`). Both register forms used to offer a role picker that granted `Admin`.
 Accounts created that way before SEC-AUTH-001 still hold the role. `RequireRole` compares
 ordinally, so the casing in `SeedUsers` must be exactly `Admin`. JwtBearer maps the inbound `role`
 claim to `ClaimTypes.Role`. Duende's register action also adds a stray `role: User` claim. It grants

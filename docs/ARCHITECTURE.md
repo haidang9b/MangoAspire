@@ -83,7 +83,7 @@ flowchart TD
 - **Duende IdentityServer & OpenIddict**: Centralized authentication and authorization. `Identity.API` uses Duende; `OpenIdentity.App` uses OpenIddict.
 - **Mutually exclusive providers**: `Mango.AppHost` starts exactly one, selected by the `IdentityType` setting (`Duende` — the default — or `OpenIddict`). An unrecognised value fails fast at startup. Every consumer resolves the authority from the selected provider's endpoint via `ServiceUrls__IdentityApp`, so no service hardcodes an identity URL.
 - **OpenID Connect (OIDC)**: Used for secure communication between the frontends and microservices.
-- **Token-Based Auth**: Bearer tokens handling access control. Authorization policies split the `scope` claim on whitespace so they hold under either provider's claim format.
+- **Token-Based Auth**: Bearer tokens handling access control. Authorization policies split the `scope` claim on whitespace so they hold under either provider's claim format. Each API also checks that the token's audience (`aud`) names it.
 - **Shared seed accounts**: `Mango.Core.Options.SeedUsersOptions` is bound by both providers with fixed IDs, keeping the OIDC `sub` claim stable across a provider switch.
 
 See [Architecture Overview](architecture/overview.md#identity-provider-switch) for the full switch behaviour.
