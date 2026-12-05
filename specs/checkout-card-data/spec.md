@@ -48,6 +48,8 @@ storage out of scope; this change closes it.
 - Orders: `OrderHeader` keeps only `CardLast4` (validated as four digits). A migration backfills
   it, overwrites the card columns and drops them.
 - Saga: a data migration strips the card keys from existing `context_data` rows.
+- Outbox: data migrations in ShoppingCart.API and Mango.Orchestrators strip the card keys from
+  `outbox_messages` rows written before the token (including `CreateOrderCommand`'s nested event).
 - Checkouts started before the change: the orchestrator compensates a saga with no token at the
   payment step, and Payments declines a `CreatePaymentCommand` with no token.
 - `LoggingBehavior`, `ValidationBehavior`, `TxBehavior` and Orders' `TransactionBehavior` log the
@@ -89,9 +91,9 @@ storage out of scope; this change closes it.
 
   | Service | Change |
   |---|---|
-  | ShoppingCart.API | `Features/Carts/Checkout`: `CheckoutHandler` makes the token and last four; `CheckoutRequestValidator` requires `CardNumber` and `CVV`. `GetCardResponse` loses its unused card fields. |
+  | ShoppingCart.API | `Features/Carts/Checkout`: `CheckoutHandler` makes the token and last four; `CheckoutRequestValidator` requires `CardNumber` and `CVV`. `GetCardResponse` loses its unused card fields. Migration `ScrubCardDataFromOutbox`. |
   | Mango.Events | `CartCheckedOutEvent`, `CreatePaymentCommand`: card fields replaced by `PaymentToken`, `CardLast4`. |
-  | Mango.Orchestrators | Forwards the token; no-token guard before the payment step; migration `ScrubCardDataFromContext`. |
+  | Mango.Orchestrators | Forwards the token; a saga without one goes `OrderCreated` → `PaymentFailed` with the compensation, as one guarded `TransitionAsync` step; migrations `ScrubCardDataFromContext`, `ScrubCardDataFromOutbox`. |
   | Orders.API | `OrderHeader.CardLast4` (max length 4, `OrderHeaderEntityConfiguration`); `CreateOrder` validator; migration `ReplaceCardDataWithLast4`; `TransactionBehavior` logs the type name only. |
   | Payments.API | `ProcessPayment.Command` takes the token; the handler declines a missing token with `PaymentFailedEvent`. |
   | Mango.Infrastructure | `LoggingBehavior`, `ValidationBehavior`, `TxBehavior` log the type name only. |
@@ -102,16 +104,15 @@ storage out of scope; this change closes it.
 ## Open questions
 - [ ] When does the operator run the clean-up in [docs/CHECKOUT_SAGA.md](../../docs/CHECKOUT_SAGA.md)
   → "Operator clean-up": purge `orders-domain.queue.dlx`, `orders.queue.dlx` and
-  `payments.queue.dlx` after the new services are deployed and the old backlog has drained, let
-  the outbox relay prune `outbox_messages` rows written before the token (up to 7 days), and
-  optionally `VACUUM FULL` `order_headers` (`orderdb`), `checkout_saga_states` and
-  `outbox_messages` (`sagaorchestratorsdb`, `shoppingcartdb`)? Code does not do it. — owner:
-  operator of each environment
+  `payments.queue.dlx` after the new services are deployed and the old backlog has drained, run
+  the outbox check query, and optionally `VACUUM FULL` `order_headers` (`orderdb`),
+  `checkout_saga_states` and `outbox_messages` (`sagaorchestratorsdb`, `shoppingcartdb`)? Code does
+  not do it. — owner: operator of each environment
 - [ ] Database backups and WAL archives taken before the deploy still hold card data. Under which
   retention policy are they expired? — owner: operator of each environment
-- [ ] The two data migrations were checked by reviewing their SQL (`dotnet ef migrations script`),
-  not run against rows holding card data; the e2e run started from an empty database. Who runs
-  them against a copy of pre-change data before a production deploy (AC-13, AC-14)? — owner: Dang Phan
+- [ ] The data migrations ran on a throwaway PostgreSQL with seeded pre-change rows (AC-13, AC-14,
+  AC-17), not on a copy of a real database. Does anyone run them on such a copy before a
+  production deploy? — owner: Dang Phan
 - [ ] The edge still accepts card fields: `CheckoutRequestDto`, the SPA and Mango.Web send the card
   number, CVV and expiry to ShoppingCart.API, which tokenises them. When does a real payment
   provider tokenise in the browser instead (backlog design step 1)? — owner: Dang Phan

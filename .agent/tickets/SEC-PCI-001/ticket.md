@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-05T00:59:19Z
+updatedUtc: 2026-12-05T01:35:05Z
 completedUtc: null
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
@@ -179,6 +179,47 @@ Out:
     - `scripts/sync-agent-harness.ps1 -Check` → "harness check: OK".
     - gitleaks emulation over `--no-merges --first-parent 641f08f^..HEAD` → "total FINDING: 0"
       (six entries reported as ignored by `.gitleaksignore`).
+- [x] **Step 6 — PR #55 review (approved with findings) and merge with REL-SAGA-001**
+  - [x] Outbox scrub migrations, ShoppingCart and saga (`a62a9d3`); Postgres before/after below
+  - [x] Minor findings: gitleaks wording, log-test token, `docs/EVENT_BUS.md` (`a62a9d3`, `c18fddc`)
+  - [x] Merged `origin/master` `bb6706f` (REL-SAGA-001) with a merge commit (`4104ba4`); pre-token
+        step moved into `TransitionAsync`; Payments decline before the charge (`a2d3996`)
+  - [x] Re-verified; spec: AC-13, AC-14 ticked, AC-17 added, AC-15 still open (e2e)
+  - Evidence (2026-12-05, merged branch at `a2d3996` plus this ticket/spec commit):
+    - `dotnet build MangoAspire.sln --no-incremental` → "107 Warning(s)", "0 Error(s)". Master
+      `bb6706f` the same way: "108 Warning(s)". Unique warnings identical except Mango.Web's CS0168.
+    - `dotnet test MangoAspire.sln` → exit 0, 530 passed: Payments 17, Mango.Infrastructure 35,
+      Coupons 43, Orchestrators 80, Orders 20, ShoppingCart 33, Products 74, ChatAgent 217,
+      EventBus.RabbitMQ 11.
+    - `dotnet format MangoAspire.sln --verify-no-changes --include <43 .cs files changed against
+      origin/master>` → `format-verify exit=0`.
+    - `dotnet ef migrations has-pending-model-changes` (ShoppingCart, Orders, saga) → "No changes
+      have been made to the model since the last migration." each.
+    - Card-field grep (Orders.API, Mango.Orchestrators, Payments.API, Mango.Events,
+      Mango.Infrastructure; migrations excluded) → no output, `grep exit=1`.
+    - `scripts/sync-agent-harness.ps1 -Check` → "harness check: OK".
+    - gitleaks emulation over `--no-merges --first-parent 641f08f^..HEAD` → "total FINDING: 0".
+    - PostgreSQL (`pgvector/pgvector:pg18`, container `pci-scrub-check-a067cf68` on a random
+      127.0.0.1 port, removed afterwards; no `mango-*` container or volume touched). Databases
+      brought to master's schema with `dotnet ef migrations script` (this branch's migrations left
+      out), seeded with pre-change rows, then `dotnet ef database update --connection …` (EF's
+      runtime migrator):
+      - `shoppingcartdb` → "Applying migration '20261205011543_ScrubCardDataFromOutbox'.";
+        Pending (a1) and Failed (a2) `CartCheckedOutEvent` rows: `card_keys_top` t → f; the clean
+        row (a3, `tok_test_0001`) and the NULL row (a4) keep their md5.
+      - `sagaorchestratorsdb` (master `3f28b2b` schema) and `sagadb_at_bb6706f` (master `bb6706f`:
+        `Init`, `AddSagaIdempotency`, `AddOutbox`) → "Applying migration
+        '20261204172536_ScrubCardDataFromContext'." then "'20261205011549_ScrubCardDataFromOutbox'."
+        — the out-of-order migration applies. Nested `CreateOrderCommand` (b1) `card_keys_event`
+        t → f; `CreatePaymentCommand` Pending (b2) and Failed (b3) `card_keys_top` t → f; clean
+        (b4), unrelated (b5) and NULL (b6) rows keep their md5. `checkout_saga_states` row 01
+        `card_keys` t → f, `CartId`, `OrderTotal` 42.50 and one cart line kept.
+      - `orderdb` (master schema) → "Applying migration '20261204172447_ReplaceCardDataWithLast4'.";
+        `card_number` `4111 1111 1111 1111` / `12-3` / `5555-5555-5555-4444` → `card_last4`
+        `1111` / NULL / `4444`; `information_schema.columns` lists only `card_last4`.
+      - "rows with a PAN, CVV or expiry value: 0" in every database. Second run of each outbox
+        scrub `UPDATE` (and of the context scrub) → "UPDATE 0", md5 unchanged.
+      - Empty databases: all migrations of the three contexts apply in Id order ("Done.").
 
 ## Links
 - Branch: `fix/SEC-PCI-001-stop-storing-card-data` (from `origin/master` at `194aba7`)
@@ -189,7 +230,10 @@ Out:
   `7fcbe75` test(checkout): quiet gitleaks on fake payment tokens; `fe2f4e8` merge of
   `origin/master`; `d91fd97` test(checkout): prove outbox rows hold no card data; `0b044b8`
   fix(payments): bound the no-token decline publish like the others; `94ecbb4` docs(outbox): drop
-  the "events carry card data" notes; then the ticket/spec commit
+  the "events carry card data" notes; `701ea3e` ticket/spec. Review round 2: `a62a9d3`
+  fix(checkout): scrub card data from pre-token outbox rows; `c18fddc` test(orders): low-entropy
+  log-test token; `4104ba4` merge of `origin/master` (REL-SAGA-001); `a2d3996` fix(payments):
+  decline a token-less payment before the simulated charge; then the ticket/spec commit
 - PRs: PR #55
 - Files:
   - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
@@ -197,11 +241,13 @@ Out:
     `Features/Carts/GetCarts/GetCardResponse.cs`
   - Saga: `Sagas/CheckoutSagaOrchestrator.cs`,
     `Data/Migrations/20261204172536_ScrubCardDataFromContext{,.Designer}.cs`,
+    `Data/Migrations/20261205011549_ScrubCardDataFromOutbox{,.Designer}.cs`,
     `SagaDbContextModelSnapshot.cs`
   - Orders: `Entities/OrderHeader.cs`, `Features/Orders/CreateOrder.cs`,
     `Data/EntityTypeConfigurations/OrderHeaderEntityConfiguration.cs`,
     `Data/Migrations/20261204172447_ReplaceCardDataWithLast4{,.Designer}.cs`,
     `OrdersDbContextModelSnapshot.cs`, `Behaviours/TransactionBehavior.cs`
+  - ShoppingCart outbox: `Data/Migrations/20261205011543_ScrubCardDataFromOutbox{,.Designer}.cs`
   - Payments: `Features/ProcessPayment.cs`, `IntegrationHandlers/CreatePaymentCommandHandler.cs`
   - Shared: `Mango.Infrastructure/Behaviors/TxBehavior.cs`, `EventBus.RabbitMQ/RabbitMQEventBus.cs`
   - Review fixes: `Mango.Infrastructure/Behaviors/LoggingBehavior.cs`, `ValidationBehavior.cs`;
@@ -211,7 +257,8 @@ Out:
     `CreateOrderTests.cs`, four fixtures, new
     `Behaviours/TransactionBehaviorTests.cs`; Payments `ProcessPaymentTests.cs`, new
     `IntegrationHandlers/CreatePaymentCommandHandlerTests.cs`; Orchestrators
-    `CheckoutSagaOrchestratorTests.cs`; e2e helper `tests/e2e/support/api.ts`
+    `CheckoutSagaOrchestratorTests.cs`, new `Data/ScrubCardDataFromOutboxTests.cs` (and one in
+    ShoppingCart.API.Tests); e2e helper `tests/e2e/support/api.ts`
 - Docs: `docs/CHECKOUT_SAGA.md`; spec `specs/checkout-card-data/` (spec, acceptance criteria,
   test plan; written after implementation)
 - Memory: `.agent/memory/domains/checkout-saga.md`
@@ -305,7 +352,8 @@ PR #55 gitleaks comments (decided without asking, per the lead):
   `CreateOrderTests` `:109`) match `tok_0123456789abcdef0123456789abcdef`, a made-up token in unit
   tests; Payments is simulated and nothing issues tokens. Nothing to rotate.
 - **Fix: low-entropy fixtures plus fingerprints.** Tests now use `tok_test_0001` (Shannon entropy
-  2.8 < the rule's 3.5, and it contains the rule's `test_` stopword), so later commits stay quiet;
+  2.8 < the rule's 3.5), so later commits stay quiet (corrected in review round 2: the `test_`
+  stopword cited here first belongs to another rule; entropy alone keeps it quiet);
   `.gitleaksignore` gets the six fingerprints the bot reported, which only cover the two commits
   already in history — the same pattern as the existing `curl-auth-user` entries. The PR scan is
   `--no-merges --first-parent <first PR commit>^..<head>`, so the merge commit is not scanned.
@@ -352,7 +400,8 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
   keys are dropped at deserialisation. Proven by `HandleAsync_When_CheckoutSucceeds_Then_OutboxRowHoldsNoCardData`
   (real `DbContextOutbox`) and the pre-token orchestrator test (payload as `OutboxMessage.Create`
   writes it); red with `CardLast4` set to the raw card and with a `[JsonExtensionData]` bag.
-- **Outbox rows from before the token: documented, not migrated.** A database that ran master
+- **Outbox rows from before the token: documented, not migrated.** *(Superseded in review round
+  2: migrations added, see below.)* A database that ran master
   between REL-OUTBOX-001 and this change has card data in `outbox_messages.content`
   (`shoppingcartdb`, `sagaorchestratorsdb`). The relay deletes Published rows after 1 day and nulls
   Failed rows' `content` after 7 days, so the operator clean-up in `docs/CHECKOUT_SAGA.md` now waits
@@ -363,6 +412,62 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
 - **Logs re-checked.** Merged `TxBehavior` and Orders `TransactionBehavior` log type names only and
   keep master's `ChangeTracker.Clear()` per retry; `LoggingBehavior` / `ValidationBehavior` diff
   against master is exactly this branch's `{@Command}` removal.
+
+Review round 2 (PR #55 approved with findings; the lead listed the fixes):
+- **Outbox scrub migrations** (Important). The relay does not always clear pre-token rows: Failed
+  rows keep `content` 7 days, Pending rows for unroutable messages are never pruned, and the saga's
+  `CreateOrderCommand` nests the card under `Event`. Added data-only migrations with an empty
+  `Down`: ShoppingCart `20261205011543_ScrubCardDataFromOutbox` (after `…181457_AddOutbox`) and saga
+  `20261205011549_ScrubCardDataFromOutbox` (after `…181504_AddOutbox`; also `#- '{Event,…}'`, WHERE
+  also on `content::jsonb -> 'Event'`). The SQL is the lead's. Idempotent because the WHERE only
+  matches rows that still hold a key; NULL `content` excluded. Key casing checked:
+  `OutboxMessage.Create` calls `JsonSerializer.Serialize(@event, eventType)` with no options, so
+  keys are the PascalCase property names (`CardNumber`, `CVV`, `ExpiryMonthYear`, `Event`); pinned
+  by `Create_When_CommandsSerialised_Then_KeysArePascalCaseAsTheScrubSqlExpects`. jsonb rewrites
+  the text (keys reordered, spaces added); the relay's `OutboxMessage.Deserialize` reads it, shown by
+  tests that use the exact text PostgreSQL wrote. A scrubbed Pending row is a token-less message:
+  the saga compensates it (`CartCheckedOutEvent`), Orders accepts it (`CreateOrderCommand`,
+  `CardLast4` null is valid) and Payments declines it (`CreatePaymentCommand`; the Payments
+  pre-token test now runs that payload too). Model unchanged; snapshots untouched.
+- **Docs**: `docs/CHECKOUT_SAGA.md` lists the four data migrations; the operator clean-up keeps the
+  query as a check and `VACUUM FULL` as optional; `docs/EVENT_BUS.md` says the migrations strip
+  card data from older rows.
+- **Minor**: `.gitleaksignore` and this ticket no longer claim a `test_` stopword;
+  `TransactionBehaviorTests` uses `tok_do-not-log-0001` (entropy 3.2; the old value, 4.4, was quiet
+  only through the `log`/`not` stopwords). Emulation over the PR range: 0 findings beyond the six
+  fingerprints.
+
+Merge with master (`bb6706f`, REL-SAGA-001):
+- **Pre-token step inside `TransitionAsync`.** Master's steps each call `TransitionAsync(expected,
+  next, enqueueCommands)`, whose loop loads the saga, applies the status guard and replay check,
+  enqueues, saves and retries on `xmin`. The pre-token decision depends on the loaded saga, so a new
+  overload takes `chooseStep` (target status + commands, picked from the saga on every attempt);
+  the old signature delegates to it, so master's other steps are unchanged. `OnStockReservedAsync`
+  picks `StockReserved` + `CreatePaymentCommand`, or for a saga without a token `PaymentFailed` +
+  the payment-failure compensation with the usual `ReleaseStock` / `CancelOrder` ids
+  (`EnqueuePaymentCompensationAsync`, shared with `OnPaymentFailedAsync`). A replayed
+  `StockReservedEvent` on a compensated pre-token saga finds `PaymentFailed` = its target: no-op.
+  Rejected: reading the saga before calling `TransitionAsync` (tried first: an extra read outside
+  the retry loop, which broke REL-SAGA-001's read-count tests); overriding the status in `apply`
+  (works, but hides the real target from the guard's replay check); calling `OnPaymentFailedAsync`
+  as before (its guard expects `StockReserved`, so from `OrderCreated` it would do nothing).
+- **Tests.** Master's orchestrator suite kept whole, with its fixtures moved to the token shape
+  (`CreateCheckedOutEvent`, `CreateSaga`; `SeedSagaAsync` gained `preToken`). This branch's tests
+  adapted (`TryStartAsync` capture, step-id checks) plus three: replay no-op, re-enqueue on an `xmin`
+  conflict, and two deliveries over InMemory with the real outbox and repository committing one
+  compensation (`cancel.Reason` = the pre-token reason).
+- **Snapshot and migrations.** Saga snapshot = master's; a throwaway migration on the merged model
+  was empty (files deleted). `ScrubCardDataFromOutbox`'s Designer was refreshed from that throwaway
+  so the newest migration carries the merged model (its Id kept). Order:
+  `…172536_ScrubCardDataFromContext`, `…172753_AddSagaIdempotency`, `…181504_AddOutbox`,
+  `20261205011549_ScrubCardDataFromOutbox`; on a database at `bb6706f` EF applies the first and the
+  last (Postgres run above).
+- **Payments ordering** (`a2d3996`). REL-SAGA-001 added a "Charging order … with idempotency key"
+  log and the simulated delay before the publish timeout, so a token-less command was logged as
+  charged before being declined. The timeout and the decline now come first. This replaces
+  `0b044b8`'s note that the decline also waits the simulated 100 ms.
+- **Docs and memory**: master's Idempotency section, then Payment Data; the state-guard table gains
+  the pre-token row.
 
 ## Gotchas
 - The shared scratchpad is used by parallel agents: the first baseline build log was overwritten
@@ -376,6 +481,7 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
 - `dotnet-ef` 10.0.5 (global) works against EF Core 10.0.15 with a version warning only.
 - The migration SQL was checked with `dotnet ef migrations script` but not run against PostgreSQL
   (no local server; Docker left alone for the parallel agents). The first AppHost start applies it.
+  *(Round 2: run on a throwaway PostgreSQL, see Step 6.)*
 - With the C# version this repo builds with, a Moq expression may omit `IEventBus.PublishAsync`'s
   optional `CancellationToken`: it compiles and then matches only `default`. Pass a token matcher
   explicitly (master's gotcha said it would not compile; it does).
@@ -383,7 +489,12 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
   is flaky after master's REL-OUTBOX-001: its global `ActivityListener` also records spans from
   `RabbitMQEventBusPublishTests` running in parallel ("should have single item but had 2"). It
   failed once in the first full run and passed in six project runs and the next full run. Not
-  touched here (master's tests); flagged to the lead.
+  touched here (master's tests); flagged to the lead. It failed once more in round 2 (2 of 4 full
+  runs so far); master `bb6706f` does not change it. The final full run passed.
+- `dotnet ef database update` on an empty database logs "Failed executing DbCommand" for its first
+  `SELECT … FROM "__EFMigrationsHistory"`: EF probes the history table before creating it. Benign.
+- Shouldly's string `ShouldContain` / `ShouldNotContain` ignore case unless `Case.Sensitive` is
+  passed; the key-casing test passes it.
 - `git show origin/master:path` in Git Bash needs `MSYS_NO_PATHCONV=1`, or the path is mangled.
 
 ## Open Questions
@@ -395,8 +506,8 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
   deployed and the old backlog has drained"), now live in `docs/CHECKOUT_SAGA.md` → "Operator
   clean-up" (review fix 3). Queues: `orders-domain.queue.dlx`, `orders.queue.dlx`,
   `payments.queue.dlx`; databases `orderdb` and `sagaorchestratorsdb`. Not done by this change.
-- e2e after the master merge (lead, one branch at a time): AC-15 is unticked until it passes
-  again on the merged code. Run `pnpm --dir tests/e2e test checkout-health.spec.ts
+- e2e after the master merges (lead, one branch at a time): AC-15 is unticked until it passes
+  again on the merged code (now with REL-SAGA-001 too). Run `pnpm --dir tests/e2e test checkout-health.spec.ts
   coupons.spec.ts`. Check that a cart checkout reaches "payment succeeded", the over-stock case
   stops at stock reservation (it uses the updated `publishCartCheckedOut`), and that
   `orders-domain.queue.dlx` / `payments.queue.dlx` gain no new messages. Also confirm both
@@ -450,3 +561,10 @@ Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
   (merge, no rebase) and resolved as recorded under Decisions; follow-ups `d91fd97`, `0b044b8`,
   `94ecbb4`. Evidence under Step 5. AC-15 unticked pending the e2e re-run; AC-16 added. Pushed to
   `origin/fix/SEC-PCI-001-stop-storing-card-data` without force. Status stays `awaiting_approval`.
+- Review round 2 (PR #55 approved with findings) and a second master merge (REL-SAGA-001,
+  `bb6706f`), both at the lead's request. Added the two outbox scrub migrations with tests and ran
+  them, the context scrub and the Orders migration on a throwaway PostgreSQL from master-state
+  databases (Step 6); fixed the minor findings; merged master and moved the pre-token step into
+  `TransitionAsync`; Payments now declines before the simulated charge. Re-verified (Step 6).
+  AC-13/AC-14 ticked with the Postgres evidence, AC-17 added; AC-15 waits for the lead's e2e run.
+  Pushed without force. Status stays `awaiting_approval`.

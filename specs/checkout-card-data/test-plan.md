@@ -33,6 +33,7 @@ no database-backed integration tests.
 | AC-14 |              |             |            |    x   |     |
 | AC-15 |              |             |            |        |  x  |
 | AC-16 |      x       |             |            |        |     |
+| AC-17 |      x       |             |            |    x   |     |
 
 ## Scenarios
 - Priority 1 (main flow): a cart checkout publishes a token and the last four, never the card
@@ -50,17 +51,15 @@ no database-backed integration tests.
   blank token even when payments are set to succeed (AC-10); an over-stock event in the new shape
   stops at stock reservation (AC-15).
 - Priority 4 (UI / data / rare): Mango.Web blocks an empty card number or CVV and shows an error
-  when the API rejects the checkout (AC-11, AC-12, manual); both data migrations against a copy of
-  pre-change data (AC-13, AC-14, manual).
+  when the API rejects the checkout (AC-11, AC-12, manual); the data migrations against pre-change
+  rows on PostgreSQL, including the outbox scrub and its second run (AC-13, AC-14, AC-17, manual).
 
 ## Risks
-- **Data migrations unproven on real rows.** Their SQL was reviewed with `dotnet ef migrations
-  script` only. The e2e run applied both migrations to an empty database, which shows they run on
-  PostgreSQL but not that they scrub existing rows. AC-13 and AC-14 stay open until someone runs them
-  against a copy of pre-change data.
-- **Card data outside live rows.** Old row versions (until vacuum), WAL archives, backups,
-  dead-lettered messages and `outbox_messages` rows written before the deploy (until the relay
-  prunes them) still hold card data. Removing them is an operator
+- **Data migrations checked on seeded rows only.** All four ran on a throwaway PostgreSQL from
+  master-state databases with hand-written pre-change rows (AC-13, AC-14, AC-17), not on a copy of a
+  real database. There is no automated database test for them (no Testcontainers harness yet).
+- **Card data outside live rows.** Old row versions (until vacuum), WAL archives, backups and
+  dead-lettered messages from before the deploy still hold card data. Removing them is an operator
   step (`docs/CHECKOUT_SAGA.md` → "Operator clean-up"), not something a test can cover here.
 - **Mango.Web has no automated UI test.** AC-11 and AC-12 rely on a manual check; the e2e suite
   only renders Mango.Web's home page.
