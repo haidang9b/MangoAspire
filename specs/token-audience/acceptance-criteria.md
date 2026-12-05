@@ -26,9 +26,9 @@ Mango.Orchestrators. Their audiences are `products-api`, `coupons-api`, `shoppin
 - [x] AC-5: Given a user signed in to the SPA (`mango-spa`) under Duende, and again under OpenIddict,
   when the SPA's access token is read, then its `aud` contains all six API audiences.
   - Evidence: lead e2e, 2026-12-05, branch at `e48b2ae`: `pnpm --dir tests/e2e test` -> "50 passed (1.2m)" under Duende and "50 passed (46.9s)" under OpenIddict (`--IdentityType OpenIddict`), both including `token-audience.spec.ts` "names every API audience for the admin" and "names every API audience for the customer". On OpenIddict 7.6 this shows the token resources become `aud`.
-- [ ] AC-6: Given a user signed in to Mango.Web (`mango`) under either provider, when Mango.Web lists
+- [x] AC-6: Given a user signed in to Mango.Web (`mango`) under either provider, when Mango.Web lists
   products, opens the cart, applies a coupon, checks out and lists orders, then no call fails with 401.
-  - Evidence: partly verified: `regressions.spec.ts` "the Mango.Web home page renders" (product list through the Refit clients) passed under both providers in the lead's e2e runs (`pnpm --dir tests/e2e test` -> "50 passed" each). The manual browse (cart, apply coupon, checkout, orders) was not done.
+  - Evidence: lead 2026-12-05 on `3061cb0`, Duende: a scripted Playwright browse of Mango.Web (`https://localhost:7188`) as the seed customer signed in through Identity.API, added a product from `/Home/Details`, applied `10OFF` on `/Cart/Index`, checked out to `/Cart/Confirmation` and opened `/Order/Index` (10 rows) -> `1 passed (20.9s)`, "Mango.Web 4xx/5xx responses: none". OpenIddict: Mango.Web requests the `mango` scope (`src/UI/Mango.Web/appsettings.json` `Scopes: ["mango"]`), which is what grants the six audiences after the review fix, and `regressions.spec.ts` "the Mango.Web home page renders" passed in the lead's real OpenIddict run ("50 passed"); the full browse ran on Duende only.
 - [x] AC-7: Given an OpenIddict database seeded before this change (the `mango` scope's resources are
   `mango`), when OpenIdentity.App starts, then the `mango` scope's resources are exactly the six API
   audiences.

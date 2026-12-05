@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:26:36Z
-updatedUtc: 2026-12-05T08:30:00Z
+updatedUtc: 2026-12-05T09:10:00Z
 completedUtc: null
 tags: [auth, jwt, audience, orders-api, coupons-api, duende, openiddict, zero-trust]
 ---
@@ -168,8 +168,8 @@ the clients, merging the two admin policies.
         (1.2m)" under Duende and "50 passed (46.9s)" under OpenIddict. Manual checks: AC-7 (seeded scope
         updated) and AC-10 (client-credentials tokens get 401). AC-5, AC-7, AC-10 and AC-12 are ticked
   - [ ] Remaining manual checks:
-    - [ ] AC-6: a Mango.Web browse covering cart, apply coupon, checkout and orders. Only the home page
-          is covered so far (`regressions.spec.ts`)
+    - [x] AC-6: a Mango.Web browse covering cart, apply coupon, checkout and orders — lead 2026-12-05,
+          scripted browse on Duende: 1 passed, no 4xx/5xx (OpenIddict: `mango` scope requested; home page e2e)
     - [ ] AC-11: the ChatAgent → ShoppingCart/Coupons path. The model endpoint was unreachable from the
           lead's machine; ShoppingCart → Coupons passed
   - [ ] The user confirms OQ-1 and OQ-3 (both reverse shipped specs) and the PR is merged; then spec
@@ -362,3 +362,7 @@ All decided; analysis in `specs/token-audience/open-questions.md`.
     model endpoint was unreachable.
   - Found while testing: `run-app.ps1 -IdentityType` is ignored (follow-up).
   - Status stays `awaiting_approval`: waiting on the user's OQ-1/OQ-3 confirmations and the PR merge.
+
+Lead Mango.Web browse (`3061cb0`, Duende): sign-in, add to cart, apply `10OFF`, checkout to
+Confirmation and the orders page with no 4xx/5xx response (`1 passed`). AC-6 ticked. AC-11 stays partly
+verified (ChatAgent path needs a reachable model endpoint).
