@@ -96,7 +96,11 @@ follow-up 3.
   token to Coupons.API.
 - **Exposure.** `/api/coupon-redemptions` is outside the gateway's `/api/coupons/{**catch-all}`
   route, so browsers cannot reach it through the gateway; it still requires an authenticated
-  caller. Replacing token forwarding with a service identity is SEC-AUTH-002.
+  caller. That hides it only where Coupons.API's own port is not reachable: docker-compose
+  publishes it (7002) and Aspire exposes it on localhost. Anyone with a shopper token who reaches
+  the port can count uses against random cart ids, so a coupon with `MaxUses` and no
+  `MaxUsesPerUser` can be used up by one account. Replacing token forwarding with a service
+  identity (a service-only policy on this endpoint) is SEC-AUTH-002.
 - **Time.** `ExpiresAt` is stored in UTC (`timestamptz`); a coupon is valid while now < `ExpiresAt`.
 - **Payments.** A command without a `CorrelationId` still fails validation (nobody to tell); every
   other invalid command is declined with a reason.

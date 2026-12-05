@@ -455,6 +455,8 @@ A checkout whose saga fails gives the use back:
 Known limits:
 
 - A saga that fails before Orders creates the order cancels no order, so its use stays counted.
+- If giving the use back fails (for example `coupondb` is down), the `OrderCancelledEvent` is
+  dead-lettered to `coupons.queue.dlx`; replay it from there once the cause is fixed.
 - If ShoppingCart's own save fails after the use was counted, the use stays counted for that cart;
   checking out the same cart again reuses it.
 - Orders created before this change carry no cart id; their cancellation gives nothing back, which

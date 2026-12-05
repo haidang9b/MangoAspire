@@ -53,11 +53,20 @@ Manual checks for the lead (running stack):
 
 ## Risks
 - The redemption row lock (`SELECT … FOR UPDATE`) cannot run on EF InMemory; two checkouts racing for
-  the last use are covered only by the Postgres behaviour of the lock and by the e2e suite.
+  the last use are covered by the e2e test "two shoppers racing for the last use" only.
+- `/api/coupon-redemptions` is hidden only by the gateway. Where Coupons.API's port is reachable
+  (docker-compose publishes 7002; Aspire on localhost), any shopper token can count uses against
+  random cart ids and use up a coupon that has `MaxUses` but no `MaxUsesPerUser`. A service-only
+  policy belongs to SEC-AUTH-002.
+- `ReleaseCouponRedemption` failing (for example the database is down) dead-letters the
+  `OrderCancelledEvent` on the first exception; the use stays counted until an operator replays it
+  from `coupons.queue.dlx`.
 - `ReleaseProductStock` runs `ExecuteUpdate`, which EF InMemory cannot run; only its summing helper
   is unit-tested.
-- A saga that fails before Orders creates the order never publishes `OrderCancelledEvent`, so its
-  use stays counted; REL-SAGA-002's failure event is the place to give it back too.
+- A saga that fails before Orders creates the order (for example `CreateOrder`'s validator throws
+  and the command is dead-lettered) never publishes `OrderCancelledEvent`, so its use stays counted;
+  with a one-use-per-customer coupon (the seeded codes) the shopper loses that use. REL-SAGA-002's
+  sweeper and failure event are the place to give it back too.
 - A use counted for a checkout whose cart save then fails stays counted until the same cart checks
   out again.
 - The e2e suite needs the Aspire stack and creates `E2E…` coupons and real orders each run.
