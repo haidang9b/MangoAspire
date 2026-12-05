@@ -151,6 +151,7 @@ public class CheckoutSagaOrchestratorTests
             c.PaymentToken == PaymentToken &&
             c.CardLast4 == "1111" &&
             c.Email == "user@example.com"), It.IsAny<CancellationToken>()), Times.Once);
+        _calls.ShouldBe(["enqueue CreatePaymentCommand", "save"]);
     }
 
     [Fact]
@@ -161,6 +162,11 @@ public class CheckoutSagaOrchestratorTests
         _sagaRepositoryMock
             .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
             .Callback<CheckoutSagaState>(saga => saved = saga)
+            .Returns(Task.CompletedTask);
+        var enqueued = new List<IntegrationEvent>();
+        _outboxMock
+            .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<IntegrationEvent, CancellationToken>((command, _) => enqueued.Add(command))
             .Returns(Task.CompletedTask);
 
         var json = $$"""
@@ -179,6 +185,16 @@ public class CheckoutSagaOrchestratorTests
         saved.ContextData.ShouldNotContain("4111111111111111");
         saved.ContextData.ShouldNotContain("CVV", Case.Insensitive);
         _outboxMock.Verify(o => o.EnqueueAsync(It.IsAny<CreateOrderCommand>(), It.IsAny<CancellationToken>()), Times.Once);
+
+        // CreateOrderCommand nests the event, and the outbox row stores it as serialised here.
+        var outboxContent = OutboxMessage.Create(enqueued.ShouldHaveSingleItem(), null, DateTime.UtcNow).Content;
+        outboxContent.ShouldNotBeNull();
+        outboxContent.ShouldContain("user@example.com");
+        outboxContent.ShouldNotContain("4111111111111111");
+        outboxContent.ShouldNotContain("12/30");
+        outboxContent.ShouldNotContain("CardNumber", Case.Insensitive);
+        outboxContent.ShouldNotContain("CVV", Case.Insensitive);
+        outboxContent.ShouldNotContain("ExpiryMonthYear", Case.Insensitive);
     }
 
     [Fact]
@@ -207,6 +223,7 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
+        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
         _outboxMock.Verify(o => o.EnqueueAsync(It.IsAny<CreatePaymentCommand>(), It.IsAny<CancellationToken>()), Times.Never);
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
             c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId && c.Items.Single().Quantity == 2), It.IsAny<CancellationToken>()), Times.Once);

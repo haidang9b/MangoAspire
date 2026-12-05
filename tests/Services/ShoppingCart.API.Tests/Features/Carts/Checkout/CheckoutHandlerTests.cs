@@ -357,6 +357,37 @@ public class CheckoutHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_OutboxRowHoldsNoCardData()
+    {
+        // Arrange - the real outbox: its row is what outbox_messages stores and the relay publishes.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, new DbContextOutbox(_dbContext), _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111 1111 1111 1234", "737"), CancellationToken.None);
+
+        // Assert
+        await using var check = CreateContext();
+        var row = await check.Set<OutboxMessage>().SingleAsync();
+        row.Content.ShouldNotBeNull();
+        row.Content.ShouldNotContain("4111111111111234");
+        row.Content.ShouldNotContain("4111 1111 1111 1234");
+        row.Content.ShouldNotContain("12/30");
+        row.Content.ShouldNotContain("CardNumber", Case.Insensitive);
+        row.Content.ShouldNotContain("CVV", Case.Insensitive);
+        row.Content.ShouldNotContain("ExpiryMonthYear", Case.Insensitive);
+
+        var checkedOut = row.Deserialize().ShouldBeOfType<CartCheckedOutEvent>();
+        checkedOut.PaymentToken.ShouldNotBeNull();
+        checkedOut.PaymentToken.ShouldStartWith("tok_");
+        checkedOut.CardLast4.ShouldBe("1234");
+    }
+
+    [Fact]
     public async Task HandleAsync_When_CheckoutSucceeds_Then_WritesEventToOutboxInTheCartRemovalSave()
     {
         // Arrange - the real outbox over the context the handler saves.
