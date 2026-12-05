@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:22:20Z
-updatedUtc: 2026-12-05T09:30:00Z
+updatedUtc: 2026-12-05T11:30:00Z
 completedUtc: null
 tags: [checkout-saga, compensation, timeout, rabbitmq, health-checks, reliability]
 ---
@@ -131,6 +131,9 @@ approval (OQ-8 and OQ-9 added for the code review). Residual risks (also in the 
   Follow-up: a reservation record in Products keyed by correlation id.
 - A saga stuck in `CompletingOrder` needs an operator.
 - Checkout-health "order created" / "stock reserved" can go down when a running saga times out.
+- A downstream service (e.g. Payments) down longer than the timeout processes its queued command
+  after the compensation. Follow-up: Payments rejects a `CreatePaymentCommand` whose `CreationDate`
+  is older than the saga timeout minus a margin and replies with `PaymentFailedEvent`.
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -147,6 +150,7 @@ approval (OQ-8 and OQ-9 added for the code review). Residual risks (also in the 
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 629 passed, 0 failed; SPA lint + build clean; e2e typecheck clean
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 107 before, 107 after (`--no-incremental`)
   - [x] Code-review fixes (C1, W1, W2, M1–M5, N1–N4) applied and verified — 2026-12-05
+  - [x] Round-2 review fixes (I1, I2, M-a … M-f, N-a … N-e) applied and verified — 2026-12-05
   - [ ] Lead review + e2e on the running stack (AC-5, AC-10, AC-24, AC-28 pending)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`, `tests/e2e/README.md` (update-docs preview step covered by the user's blanket approval)
@@ -161,7 +165,9 @@ approval (OQ-8 and OQ-9 added for the code review). Residual risks (also in the 
   completion, timeouts; `62f9941` feat(checkout-health) timed-out bucket + e2e; `38a8c2a` docs.
   Code-review fixes: `3438299` fix(eventbus) consumer uptime + set-up retry; `6212a7a`
   fix(checkout-saga) sweep gate + unsent-command discard; `231c506` fix(cart) stale restores + race
-  merge; `c245c38` test(e2e) tolerant step counts; the docs/spec/ticket commit follows them.
+  merge; `c245c38` test(e2e) tolerant step counts; `6e029ed` docs. Round 2: `08788ef` fix(eventbus)
+  consuming period + delivering-channel acks; `0f6c48b` fix(checkout-saga) attempted commands; the
+  docs/spec/ticket commit follows them.
 - PRs:
 - Files: `src/Services/Mango.Orchestrators/Sagas/`, `src/Services/Mango.Orchestrators/Repositories/`,
   `src/Services/Mango.Orchestrators/Features/CheckoutHealth/GetCheckoutHealth.cs`,
@@ -248,6 +254,41 @@ OQ-level decisions are in `specs/saga-compensation/open-questions.md`. Design ch
 - **W2:** the operator query is `WHERE status_id = 9`; spec and memory describe `UpdatedDate` as the
   last save time.
 
+### Round-2 review fixes (2026-12-05)
+- **N-e, process waiver:** OQ-8, OQ-9 and AC-32 … AC-42 were specified in the same review round as,
+  and after, the code commits they describe, rather than spec-first. The lead noted this as a waiver
+  for review-round fixes.
+- **I1:** `RabbitMQEventBus` takes an optional `TimeProvider` (registered with `TryAddSingleton` in
+  `AddRabbitMQEventBus`), so `ConsumingSince` and the sweeper share one clock and the tests can prove
+  a period restarts (a later timestamp), not just that it is non-null. Timers (the set-up retry
+  delay) use the same provider.
+- **I2:** `DiscardUnsentCommandAsync` returns `UnsentCommandResult` (outcome, attempts, last error);
+  `DiscardedAfterAttempts` covers Pending-with-attempts and Failed rows. Deleting is still right (it
+  stops further publishes); the orchestrator logs the attempts and last error first and treats the
+  command as possibly delivered.
+- **M-a:** consuming requires the consumer to be registered (`IsRunning`); the consumer's
+  `UnregisteredAsync` and `ShutdownAsync` reset `ConsumingSince` like the channel's shutdown.
+- **M-c:** ack and dead-letter on `((IAsyncBasicConsumer)sender).Channel`; `basic.consume` moved
+  after the bindings, so a set-up that fails part way has delivered nothing.
+- **M-d:** the retry classification is narrowed (320/541, library-initiated closes, socket, I/O,
+  broker unreachable, continuation `TimeoutException`); everything else goes Failed. No cap on
+  consecutive transient failures: those errors close the connection, so the next attempt waits in
+  the connection wait, and an untestable cap was not worth its code. Cancellation tokens are passed
+  to every declare, bind and consume.
+- **M-e:** AC-35 and AC-40 evidence states what InMemory proves; the PostgreSQL halves (the saga's
+  rollback with a lost outbox-row race, the savepoint rollback) are Manual / pending live check.
+- **M-f, coupling of `RestoreCart.MaxRestoreAge` (1 h) with `SagaTimeout:Timeout` (15 min):** a
+  timeout restore arrives about `Timeout` + `SweepInterval` after the saga's last update, so at a
+  timeout of 45 minutes or more (plus queue and relay delays) restores are largely, and from about
+  60 minutes all, skipped. After an orchestrator restart the gate waits a whole timeout of consuming
+  first, so a saga stuck just before the restart is compensated up to about 2 × `Timeout` (plus the
+  outage) after its checkout: with a timeout of 30 minutes or more, those restores are skipped too.
+  Raising the timeout past about 25 minutes needs `MaxRestoreAge` raised with it. OQ-9's Outcome is
+  now `needs-decision` (an event contract consumed by another service; double orders).
+- **N-a:** the `ConsumingSince` getter re-checks consuming after starting a period.
+- **N-c / N-d:** every OQ evaluation-matrix cell has a reason; OQ-8 and OQ-9 list their pending
+  confirmations with the Authority line.
+
 ## Gotchas
 - `SagaRepository` stamps `UpdatedDate` with `DateTime.UtcNow`, not the injected `TimeProvider`:
   tests that use the real repository need cut-offs relative to the real clock.
@@ -283,3 +324,7 @@ Tracked in `specs/saga-compensation/open-questions.md` (OQ-1 … OQ-7, all decid
   M1–M5, N1–N4; added OQ-8 and OQ-9 and AC-32 … AC-40.
 - Verified: see the commit message of the review-fix commits and the final report (tests, warnings,
   format, harness).
+
+### 2026-12-05 (round-2 review fixes)
+- Applied I1, I2, M-a … M-f, N-a … N-e; appended AC-41 (broker-cancelled consumer) and AC-42 (ack on
+  the delivering channel); AC-36 and AC-37 reworded, AC-35 and AC-40 evidence narrowed.

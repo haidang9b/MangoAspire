@@ -120,7 +120,9 @@ Note the order: the order is created **before** stock is reserved.
   the awaited step (`create-order` / `reserve-stock` / `create-payment`): Pending or Failed →
   deleted in the same save (the relay publishes oldest first, so it would beat the compensation);
   InProgress → skip the saga this sweep. The outbox row's `ConcurrencyStamp` makes a relay claim in
-  between a lost race.
+  between a lost race. Gotcha: a Pending row with `Attempts > 0` (a lost confirm puts it back) or a
+  Failed row may already have been delivered — `DiscardedAfterAttempts`, treated like "sent" (Error
+  "payment outcome unknown" in StockReserved), its attempts and last error logged.
 - Per state: `Started` → `TimedOut` + restore; `OrderCreated` → `TimedOut` + cancel + restore,
   **never release** (the reservation may not have happened; `ReleaseProductStock` is an
   unconditional increment, so it would invent stock); `StockReserved` → release + cancel + restore;
@@ -233,7 +235,11 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 - `RabbitMQEventBus.StartAsync` keeps the consumer start-up task (it never faults) and records
   Starting / Consuming / Failed; `rabbitmq-consumer` health check (no `live` tag: `/health` only)
   reports Degraded / Healthy / Unhealthy (also when the consumer channel is closed). Start-up is
-  not awaited: its connection wait retries for ever. A connection-level failure during the declares
-  (`OperationInterruptedException` other than 403/404/405/406, socket/IO) goes back to the wait;
-  channel refusals stay Failed. It also exposes `IEventBusConsumerStatus.ConsumingSince` (reset by
-  the channel's shutdown). `RabbitMqStreamConsumer` is not covered.
+  not awaited: its connection wait retries for ever. A lost connection during the declares goes back
+  to the wait (only 320/541, library-initiated closes, socket/IO, unreachable broker, continuation
+  timeouts); every other refusal (403/404/405/406, 503/530/540) stays Failed. "Consuming" = channel
+  open and the consumer's `IsRunning` (broker consume-ok); the queue is consumed only after its
+  bindings. It also exposes `IEventBusConsumerStatus.ConsumingSince`
+  (timestamps from the injected `TimeProvider`; reset by the channel's shutdown and the consumer's
+  unregistration/shutdown). Acks go to the delivering channel. `RabbitMqStreamConsumer` is not
+  covered.

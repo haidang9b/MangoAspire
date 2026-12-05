@@ -48,9 +48,9 @@ the restore scope item and its acceptance criteria wait on it.
 | Business value | High: no failed checkout loses its cart | High: same | Low: the loss stays |
 | User experience | High: cart back within seconds; shopping is never blocked | Medium: exact row back, but no new cart while a checkout runs | Low: rebuild by hand |
 | Technical feasibility | High: outbox, `IdentifiedBehavior` and processed messages already exist | Medium: touches every cart query and the unique index | High: nothing to build |
-| Operational impact (lower is better) | Low: one queue binding, one new table | Medium: an index change on a shared, live table | Low |
-| Development effort (lower is better) | Medium: event, consumer slice, migration | High: column, index, queries, a second event | Low |
-| Risk / compliance (lower is better) | Low: additive only | High: a cart-index change that branches without the filter misread | Low technically; the customer harm stays |
+| Operational impact (lower is better) | Low: one queue binding, one new table | Medium: an index change on a shared, live table | Low: nothing changes |
+| Development effort (lower is better) | Medium: event, consumer slice, migration | High: column, index, queries, a second event | Low: nothing to build |
+| Risk / compliance (lower is better) | Low: additive only | High: a cart-index change that branches without the filter misread | Low: no technical change, though the customer harm stays |
 
 **Trade-off:** A wins on user experience, effort and risk; B wins only on returning the identical
 row; C wins only on effort. Risk decides it: B changes the one-cart index that every cart read and
@@ -110,9 +110,9 @@ short times out sagas that are only slow; too long holds stock and carts hostage
 | Criterion | A | B | C |
 |---|---|---|---|
 | Business value | High: stock back within minutes | High: stock back within ~16 min | Medium: stock held up to ~65 min |
-| User experience | High | Medium: the cart returns after a quarter-hour | Low: an hour without the cart |
-| Risk / compliance (lower is better) | High: short outages time out live sagas; late charges | Medium: only outages over 15 min | Low |
-| Operational impact (lower is better) | High: manual refunds after routine restarts | Low | Low |
+| User experience | High: the cart is back within minutes | Medium: the cart returns after a quarter-hour | Low: an hour without the cart |
+| Risk / compliance (lower is better) | High: short outages time out live sagas; late charges | Medium: only outages over 15 min | Low: only outages over an hour time out a live saga |
+| Operational impact (lower is better) | High: manual refunds after routine restarts | Low: refunds only after long outages | Low: refunds only after hour-long outages |
 
 Same for all: technical feasibility (High: configuration only), development effort (Low).
 
@@ -175,9 +175,9 @@ sweeper's behaviour waits on it.
 | Criterion | A | B | C |
 |---|---|---|---|
 | Business value | High: frees stock and carts correctly | Medium: frees them but corrupts stock | Low: nothing freed automatically |
-| User experience | High | Low: paid orders cancelled | Low: carts held until someone acts |
+| User experience | High: carts back, paid orders kept | Low: paid orders cancelled | Low: carts held until someone acts |
 | Operational impact (lower is better) | Low: only paid-but-unconfirmed sagas and late payments | High: refunds and stock audits | High: every stuck saga by hand |
-| Development effort (lower is better) | High: per-state logic and late replies | Low | Low |
+| Development effort (lower is better) | High: per-state logic and late replies | Low: one compensation for every state | Low: a log line and a flag |
 | Risk / compliance (lower is better) | Medium: a late payment after a timeout needs a manual refund | High: overselling and refunds for cancelled paid orders | Low: no wrong action, but stuck stock |
 
 Same for all: technical feasibility (High: the guards and deterministic ids already exist).
@@ -241,9 +241,9 @@ queue. We must decide whether that failure stops the process or fails its health
 | Criterion | A | B | C |
 |---|---|---|---|
 | Business value | Medium: visible, but the HTTP API goes down with it | High: visible, HTTP stays up | High: visible and may heal |
-| Operational impact (lower is better) | Medium: restart loops on a configuration error | Low | Low |
-| Development effort (lower is better) | Low | Low | Medium |
-| Risk / compliance (lower is better) | Medium: a start-up hiccup becomes an outage | Low | Medium: a loop hides a permanent error |
+| Operational impact (lower is better) | Medium: restart loops on a configuration error | Low: one health check to watch | Low: heals transient faults on its own |
+| Development effort (lower is better) | Low: throw from start-up | Low: a state and a health check | Medium: a retry loop on top of B |
+| Risk / compliance (lower is better) | Medium: a start-up hiccup becomes an outage | Low: nothing is hidden or taken down | Medium: a loop hides a permanent error |
 
 Same for all: technical feasibility (High), user experience is covered by business value.
 
@@ -303,8 +303,8 @@ at checkout.
 | Criterion | A | B |
 |---|---|---|
 | User experience | High: a 400 at once | Low: a late, unexplained cart restore for that rare customer |
-| Development effort (lower is better) | Low | Low: none |
-| Risk / compliance (lower is better) | Medium: a new rule in a slice a sibling branch edits | Low |
+| Development effort (lower is better) | Low: one validator rule and its messages | Low: none |
+| Risk / compliance (lower is better) | Medium: a new rule in a slice a sibling branch edits | Low: no change to the shared slice |
 
 Same for all: business value (Medium), technical feasibility (High), operational impact (Low).
 
@@ -364,9 +364,9 @@ adding up; we must decide where.
 | Criterion | A | B | C |
 |---|---|---|---|
 | Business value | High: timeouts visible on their own | Medium: cause hidden | Low: numbers inconsistent |
-| User experience | High | Medium: "unknown step" mislabels | Low |
-| Development effort (lower is better) | Medium: DTO, SPA, strings, e2e | High: schema plus mapping | Low |
-| Risk / compliance (lower is better) | Low | Medium: a schema change on a shared database | Medium: misleading dashboard |
+| User experience | High: a clearly labelled row | Medium: "unknown step" mislabels | Low: the tiles do not add up |
+| Development effort (lower is better) | Medium: DTO, SPA, strings, e2e | High: schema plus mapping | Low: nothing to build |
+| Risk / compliance (lower is better) | Low: an additive field | Medium: a schema change on a shared database | Medium: misleading dashboard |
 
 Same for all: technical feasibility (High).
 
@@ -427,7 +427,7 @@ must decide whether the restored items merge into it, replace it, or are dropped
 |---|---|---|---|
 | Business value | High: nothing lost | Medium: newer items lost | Low: failed cart lost |
 | User experience | High: may combine quantities | Low: silent loss | Low: silent loss |
-| Risk / compliance (lower is better) | Low | Medium: data loss | Medium: data loss |
+| Risk / compliance (lower is better) | Low: nothing is lost | Medium: data loss | Medium: data loss |
 
 Same for all: technical feasibility (High), development effort (Low to Medium).
 
@@ -466,7 +466,7 @@ out cancels orders that then get paid. We must decide when the sweeper may act.
 - Fact: the outbox relay publishes oldest first (`OrderBy(m => m.CreatedAt)`, `Mango.Infrastructure/Outbox/OutboxProcessor.cs`), so a Pending `create-payment` row goes out before the compensation rows written later.
 - Fact: outbox rows carry a concurrency stamp that every relay claim changes (`OutboxMessage.ConcurrencyStamp`, `IsConcurrencyToken()`).
 - Fact: Payments.API has no refund operation (OQ-3).
-- Goal: compensate sagas that are really stuck, never ones whose replies are merely delayed.
+- Goal: do not compensate sagas whose replies, or own commands, are only held up by an orchestrator restart or a broker outage. Not covered: a downstream service (e.g. Payments) down for longer than the timeout still answers late, after the compensation (a follow-up: Payments rejecting stale payment commands).
 
 ### Business impact
 - Users / UX: without a guard, a restart or an outage longer than the timeout turns paid checkouts into cancelled orders with restored carts, inviting a second purchase.
@@ -491,8 +491,8 @@ out cancels orders that then get paid. We must decide when the sweeper may act.
 |---|---|---|---|
 | Business value | High: no bulk cancellations of paid orders | Low: only shifts the threshold | Medium: works when someone acts |
 | Operational impact (lower is better) | Low: automatic | Medium: longer cart and stock holds | High: a manual step per incident |
-| Development effort (lower is better) | Medium | Low | Low |
-| Risk / compliance (lower is better) | Low | High: refunds after long outages | Medium: forgotten pauses |
+| Development effort (lower is better) | Medium: a consumer status in the event bus and an outbox lookup in the repository | Low: configuration only | Low: one setting |
+| Risk / compliance (lower is better) | Low: neither a restart nor a broker outage triggers a timeout | High: refunds after long outages | Medium: forgotten pauses |
 
 Same for all: technical feasibility (High).
 
@@ -510,13 +510,15 @@ race its own payment. Trade-off accepted: after each start nothing is compensate
 ### Stakeholder decision / confirmation
 - **Decides:** PO, with the tech lead · **Question:** Gate the sweeper on a whole timeout of consuming and discard unsent commands (A)? · **Needed by:** before merge
 - **Until then:** nothing; this blocks the sweeper shipping.
+- **Confirmations pending:** the tech lead's half of **Decides**, and the Assumption that a whole timeout of consuming drains the replies queued during a restart or an outage (a backlog larger than a timeout's worth would break it).
+- **Authority:** the user decided as acting PO under the blanket approval; the lead raises these for explicit confirmation in the final report.
 
 ### Information gaps
 - None.
 
 ## OQ-9 — Should a cart be restored from a checkout that failed long ago, when the customer may have moved on or bought again?
 
-**Owner:** PO (Dang Phan) · **Outcome:** recommended · **Depends on:** OQ-7 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — no restore for a checkout more than 1 hour old, from the checkout time carried in the event)
+**Owner:** PO (Dang Phan) · **Outcome:** needs-decision · **Depends on:** OQ-7 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — no restore for a checkout more than 1 hour old, from the checkout time carried in the event)
 
 **Traced to:** AC-39
 
@@ -553,10 +555,10 @@ restore is too late.
 ### Evaluation matrix
 | Criterion | A | B | C |
 |---|---|---|---|
-| Business value | High: blocks stale restores | High | Low |
-| User experience | Medium: a late, still-wanted cart is not restored after a long outage | High | Low: stale items return |
-| Development effort (lower is better) | Low | High: schema or JSON queries | Low |
-| Risk / compliance (lower is better) | Low | Medium: a column on a shared database | Medium: double orders |
+| Business value | High: blocks stale restores | High: blocks exactly the restores that follow a later checkout | Low: stale restores continue |
+| User experience | Medium: a late, still-wanted cart is not restored after a long outage | High: only restores that would duplicate a purchase are skipped | Low: stale items return |
+| Development effort (lower is better) | Low: one event field and a check | High: schema or JSON queries | Low: nothing to build |
+| Risk / compliance (lower is better) | Low: an additive event field | Medium: a column on a shared database | Medium: double orders |
 
 Same for all: technical feasibility (High).
 
@@ -572,8 +574,10 @@ an outage of more than about half an hour, some carts are not restored (logged f
 - Depends on OQ-7.
 
 ### Stakeholder decision / confirmation
-- **Decides:** PO · **Question:** Skip restores of checkouts more than 1 hour old (A)? · **Needed by:** before merge
+- **Decides:** PO, with the ShoppingCart owner (the event contract it consumes changes) · **Question:** Skip restores of checkouts more than 1 hour old (A)? · **Needed by:** before merge
 - **Until then:** nothing.
+- **Confirmations pending:** the PO's confirmation of the 1-hour bound and its Assumption, and the ShoppingCart owner's acceptance of the new `CheckedOutAt` field.
+- **Authority:** the user decided as acting PO under the blanket approval; the lead raises these for explicit confirmation in the final report.
 
 ### Information gaps
 - None.

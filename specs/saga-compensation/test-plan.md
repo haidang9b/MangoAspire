@@ -54,12 +54,14 @@ exceptions, as in REL-SAGA-001; the repo has no database-backed integration test
 | AC-32 |      x       |             |            |        |     |
 | AC-33 |      x       |             |            |        |     |
 | AC-34 |      x       |             |            |        |     |
-| AC-35 |      x       |             |            |        |     |
+| AC-35 |      x       |             |            |    x   |     |
 | AC-36 |      x       |             |            |        |     |
 | AC-37 |      x       |             |            |        |     |
 | AC-38 |      x       |             |            |        |     |
 | AC-39 |      x       |             |            |        |     |
-| AC-40 |      x       |             |            |        |     |
+| AC-40 |      x       |             |            |    x   |     |
+| AC-41 |      x       |             |            |        |     |
+| AC-42 |      x       |             |            |        |     |
 
 ## Scenarios
 - Priority 1 (main flow): payment succeeded → `CompletingOrder` → order completed → `Completed`
@@ -76,7 +78,10 @@ exceptions, as in REL-SAGA-001; the repo has no database-backed integration test
   outage (AC-32, AC-33); unsent awaited commands deleted, in-flight ones waited for (AC-34, AC-35);
   "payment outcome unknown" at Error (AC-36); connection drops during the consumer set-up retried
   (AC-37); a replayed late reservation changes nothing (AC-38); stale restores skipped (AC-39); the
-  first-cart race merges (AC-40).
+  first-cart race merges (AC-40); a broker-cancelled consumer is not consuming (AC-41); acks go to
+  the delivering channel (AC-42). The PostgreSQL halves of AC-35 (the saga change rolls back with a
+  lost outbox-row race) and AC-40 (the savepoint rollback) are Manual: EF InMemory has no
+  transactions.
 - Priority 4 (live stack, lead): over-stock restore (AC-10), a NUL in the first name with a short
   timeout (AC-24), `/health` (AC-28).
 

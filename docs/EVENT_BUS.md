@@ -71,16 +71,27 @@ the service (its HTTP API keeps working).
 | Start-up threw after the connection opened (e.g. `ACCESS_REFUSED`, a queue declared with other arguments) | `Unhealthy`, with the exception; also logged at Error |
 | Consumer channel closed (e.g. the broker restarted, until the client recovers it) | `Unhealthy` |
 
-A connection that drops while the consumer is being set up (the connection or channel closed under
-it, a socket error) sends the start-up back to the connection wait, with a capped backoff. A
-channel-level refusal (403 access refused, 404 not found, 405 resource locked, 406 precondition
-failed) or any unexpected error is not retried: those are configuration errors. Fix the cause and
+"Consuming" means the consumer channel is open **and** the broker has the consumer registered
+(`basic.consume-ok`); a consumer the broker cancelled (e.g. its queue was deleted) is Unhealthy
+even on an open channel. The queue is declared and bound first and consumed last.
+
+A connection that drops while the consumer is being set up sends the start-up back to the
+connection wait, with a capped backoff: a close with 320 (connection forced) or 541 (internal
+error), a close the client library initiated (missed heartbeats, a broken socket), a socket or I/O
+error, an unreachable broker, or an RPC continuation timeout. The half set-up channel is disposed
+first. Anything else is not retried, because it is a configuration error or unexpected: 403 access
+refused, 404 not found, 405 resource locked, 406 precondition failed, 503/530/540. Fix the cause and
 restart the service. `RabbitMqStreamConsumer` (CDC) is not covered by this check yet.
 
+Messages are acked (or dead-lettered) on the channel that delivered them, so a handler still running
+when a set-up retry replaced the consumer channel cannot ack with a delivery tag from another
+channel.
+
 The bus also implements `IEventBusConsumerStatus` (`EventBus/Abstractions`): `ConsumingSince` is
-when the consumer last started receiving without a break, `null` while it is starting, failed, or
-its channel is closed (the channel's shutdown resets it; the next read after it reopens starts a new
-period). The orchestrator's saga timeout sweeper waits for a whole timeout of consuming before it
+when the consumer last started receiving without a break (from the injected `TimeProvider`), `null`
+while it is starting, failed, its channel is closed or the broker cancelled it (the channel's
+shutdown and the consumer's unregistration reset it; the next read once it consumes again starts a
+new period). The orchestrator's saga timeout sweeper waits for a whole timeout of consuming before it
 compensates anything ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#timeouts)).
 
 ```bash

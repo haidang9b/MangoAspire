@@ -222,7 +222,8 @@ Before compensating, `TimeOutAsync` looks up the command the saga is waiting on 
 
 | Its outbox row | Action |
 |----------------|--------|
-| `Pending` or `Failed` (never published) | Deleted in the same save as the compensation, so it is never sent: the relay publishes oldest first and would otherwise charge, say, a saga already compensated. A relay claim in between changes the row's concurrency stamp, so the save fails and the saga is checked again |
+| `Pending`, never attempted | Deleted in the same save as the compensation, so it is never sent: the relay publishes oldest first and would otherwise charge, say, a saga already compensated. A relay claim in between changes the row's concurrency stamp, so the save fails and the saga is checked again |
+| `Pending` after failed attempts, or `Failed` | Deleted the same way, so it is not sent again; its attempts and last error are logged at Warning, because an attempt may already have reached the consumer (e.g. the broker took it and the confirm was lost). Treated like a published command below |
 | `InProgress` (a relay is publishing it) | The saga is left for the next sweep |
 | `Published`, or not stored | Compensated as below; its reply may still come (see late replies) |
 
@@ -230,7 +231,7 @@ Before compensating, `TimeOutAsync` looks up the command the saga is waiting on 
 |------------|--------------|----------|-----|
 | `Started` | `TimedOut` | `CheckoutFailedEvent` | No order is known yet and nothing was reserved |
 | `OrderCreated` | `TimedOut` | `CancelOrderCommand`, `CheckoutFailedEvent` | Stock is **not** released: the reservation may never have happened, and a release would invent stock |
-| `StockReserved` | `TimedOut` | `ReleaseProductStockCommand`, `CancelOrderCommand`, `CheckoutFailedEvent` | Stock was reserved; payment never answered. If `CreatePaymentCommand` was published, logged at **Error**: "payment outcome unknown; check Payments for correlation id …" (Payments may have charged and lost its reply) |
+| `StockReserved` | `TimedOut` | `ReleaseProductStockCommand`, `CancelOrderCommand`, `CheckoutFailedEvent` | Stock was reserved; payment never answered. If `CreatePaymentCommand` was published or attempted, logged at **Error**: "payment outcome unknown; check Payments for correlation id …" (Payments may have charged and lost its reply) |
 | `CompletingOrder` | unchanged | nothing | The payment was taken. Logged at **Error** ("finish the order by hand"); the save refreshes `updated_date`, so it is reported again one timeout later |
 
 A reply that arrives after the saga timed out undoes what it brought; the status stays `TimedOut`:
@@ -273,8 +274,10 @@ Finish such an order in Orders.API (or retry the Failed outbox row, see
 
 Known limits:
 
-- A payment that succeeds after its saga timed out (Payments was slower than the timeout, or its
-  reply was lost) charges a cancelled order. Both ends log at Error; refund by hand.
+- A payment that succeeds after its saga timed out (Payments was down for longer than the timeout,
+  or its reply was lost) charges a cancelled order. Both ends log at Error; refund by hand. The
+  sweep gate covers only the orchestrator's restarts and broker outages, not a downstream service
+  that is down.
 - A timeout in `OrderCreated` releases no stock. If Products reserved but its `StockReservedEvent`
   outbox row ended `Failed`, the stock stays reserved: retry that row in Products.API's
   `outbox_messages` (see [EVENT_BUS.md](EVENT_BUS.md#operating-it)) and the late event releases it.

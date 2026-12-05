@@ -2,7 +2,7 @@
 
 **Status:** approved
 **Owner:** Dang Phan
-**Last updated:** 2026-12-05 (code-review fixes: OQ-8, OQ-9, AC-32 … AC-40)
+**Last updated:** 2026-12-05 (code-review fixes: OQ-8, OQ-9, AC-32 … AC-42)
 
 ## Problem
 Backlog item 14 (REL-SAGA-002, P2, severity medium) in
@@ -76,15 +76,20 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
   After a restart or an outage (OQ-8): the sweeper runs only once the orchestrator's consumer has
   been consuming without a break for a whole timeout (`IEventBusConsumerStatus.ConsumingSince`);
   and a timeout deletes the saga's awaited command (`create-order`, `reserve-stock`,
-  `create-payment`) in the same save when it never left the outbox (Pending or Failed), and leaves
-  the saga for the next sweep while a relay is publishing it. A `StockReserved` timeout whose
-  payment command went out is logged at Error ("payment outcome unknown").
+  `create-payment`) in the same save when it is not confirmed published (Pending or Failed), and
+  leaves the saga for the next sweep while a relay is publishing it. A row that had publish attempts
+  may already have reached its consumer: its attempts and last error are logged. A `StockReserved`
+  timeout whose payment command was published or attempted is logged at Error ("payment outcome
+  unknown").
 - **Consumer health (OQ-4):** `RabbitMQEventBus` keeps its consumer setup as an observed task and
   records its outcome; a `rabbitmq-consumer` health check, registered by `AddRabbitMQEventBus` and
   served on the existing `/health` endpoint, reports Healthy while consuming, Degraded while
   starting, Unhealthy when the setup failed or the consumer channel is closed. Startup is not
-  blocked and the service is not stopped. A connection lost during the setup is retried after the
-  connection wait; a channel-level refusal (403/404/405/406) is not.
+  blocked and the service is not stopped. A connection lost during the setup (320, 541, a
+  library-initiated close, socket, I/O or continuation timeout) is retried after the connection
+  wait; any other refusal (403/404/405/406, 503/530/540) is not. "Consuming" means the channel is
+  open and the broker has the consumer registered; acks go to the channel that delivered the
+  message.
 - **Checkout health (OQ-6):** `CompletingOrder` counts as in progress (reached stock reserved);
   `TimedOut` counts as checked out and in a new `failedByTimeout` bucket, shown as "Timed out" on
   the admin page (EN and VI).
@@ -143,9 +148,16 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
   timeout.
 - **Dashboard counts can go down:** a running saga that times out leaves "order created" and "stock
   reserved" (it counts as checked out only).
+- **A downstream service down longer than the timeout** (e.g. Payments): its queued command is
+  processed after the saga was compensated, so the customer can be charged for a cancelled order.
+  The sweep gate covers only the orchestrator's own restarts and broker outages. Follow-up: Payments
+  rejects a `CreatePaymentCommand` whose `CreationDate` is older than the saga timeout minus a
+  margin and replies with `PaymentFailedEvent`.
+- **Coupled settings:** `RestoreCart.MaxRestoreAge` (1 hour) must stay above the time a timeout
+  restore can take, about 2 × `SagaTimeout:Timeout` after a restart (see the ticket's Decisions).
 - Follow-ups (no migration now): a partial index on `(status_id, updated_date)` for
   `FindStuckAsync`; health reporting for `RabbitMqStreamConsumer`; `WithHttpHealthCheck` in the
-  AppHost; a refund command in Payments.
+  AppHost; a refund command in Payments; the stale-payment rejection above.
 
 ## Open questions
 - [x] OQ-1: When a checkout saga fails, should ShoppingCart restore the cart from a `CheckoutFailedEvent`, or should checkout soft-delete the cart until the saga completes? — owner: PO (Dang Phan)
