@@ -1,0 +1,15 @@
+# Tickets the SpecFirst lint skips: feature, bug and security tickets that started implementation
+# before the spec-first rule (HARNESS-SPEC-FIRST-001, 2026-12-05) without a spec linked under
+# ## Links. Format: TICKET-ID  # reason. Closed list: never add a ticket created after 2026-12-05;
+# write its spec instead.
+COUPON-ADMIN-001     # feature; specs/coupon-admin/ was written first but is named in Step 1, not under ## Links
+I18N-REACT           # feature, completed 2026-03 before specs/ existed (2026-11-16)
+IDENTITY-TOGGLE-001  # feature, implemented 2026-03 before specs/ existed
+OPENIDENTITY-001     # feature, completed 2026-03 before specs/ existed
+UI-REDESIGN-001      # feature, completed 2026-03 before specs/ existed
+SEC-DEPS-001         # security, dependency bump implemented 2026-08 before specs/ existed
+SEC-DEPS-002         # security, dependency bump implemented 2026-11-13 before the rule
+SEC-LOG-001          # security, implemented 2026-12-04 before the rule
+REL-OUTBOX-001       # bug, implemented 2026-12-04 before the rule
+REL-SAGA-001         # bug, implemented 2026-12-04 before the rule; open PR branch fix/REL-SAGA-001-idempotent-saga
+SEC-AUTH-001         # security, completed 2026-11-13 before the rule; unmerged branch fix/SEC-AUTH-001-service-auth

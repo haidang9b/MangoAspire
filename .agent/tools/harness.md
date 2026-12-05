@@ -39,6 +39,7 @@ source and re-run the script. Write mode deletes and regenerates **only** `.gith
 | Drift | the `.github/` mirror equals a fresh generation, ignoring line endings |
 | Facts | backticked symbols and packages exist in the source corpus, or are in `scripts/harness/facts-allowlist.txt` with a reason |
 | Specs | each `specs/<slug>/` has the 3 files, a valid `**Status:**`, unique `AC-n`, and a test plan mapping exactly those ACs. Each ticked `[x]` item has an indented `- Evidence:` sub-item with a backticked citation. Every test cited after `Pester:` is the title of a real `It` under `tests/`, found with the PowerShell parser, so text inside strings doesn't count. Placeholder titles are filled from their `-TestCases`. Every cited `X_When_Y_Then_Z` test exists |
+| SpecFirst | a `feature`, `bug` or `security` ticket that has started implementation links `specs/<slug>/` under `## Links`, and that folder has the 3 spec files. Started means `status: completed`, a ticked box after Step 1, or Step 1 done (its heading or every task ticked; a skipped task counts). Tickets that started before the rule are listed, each with a reason, in `scripts/harness/spec-first-legacy.txt`; the list is closed |
 | Evals | each `tests/skill-evals/<skill>/evals.json` parses, names an existing skill, and uses known check types |
 
 The **harness files** scanned are `AGENTS.md`, `CLAUDE.md`, `.claude/**/*.md`, `.agent/README.md`,

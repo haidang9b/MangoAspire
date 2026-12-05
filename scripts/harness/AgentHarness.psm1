@@ -843,6 +843,96 @@ function Test-PesterTitle([string]$Cited, [string[]]$Titles) {
 
 $script:LintChecks['Specs'] = { param($r) Test-Specs $r }
 
+# --- lint: spec first (feature, bug and security tickets) --------------------------------------
+
+$script:SpecFirstKinds = @('feature', 'bug', 'security')
+$script:SpecFirstLegacyRel = 'scripts/harness/spec-first-legacy.txt'
+# specs/<slug> followed by a slash or the end of the token, not by a file extension.
+$script:SpecLinkPattern = '(?<![\w./-])specs/([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])'
+
+# Lines of the '## <Name>' section of a markdown body, up to the next '## ' heading.
+function Get-MarkdownSection([string]$Body, [string]$Name) {
+    $out = @()
+    $in = $false
+    foreach ($line in ($Body -split "`r?`n")) {
+        if ($line -match '^##\s+(.+?)\s*$') { $in = ($Matches[1] -eq $Name); continue }
+        if ($in) { $out += $line }
+    }
+    return $out
+}
+
+# A ticket has started implementation when its status is completed, a checkbox after Step 1 is
+# ticked, or Step 1 is done: its heading or every task under it ticked, the approval task included.
+# A skipped task ('- [x] ~~title~~') counts as ticked. Status alone can't tell: a new ticket is
+# created in_progress, and a finished one can wait in awaiting_approval for its PR.
+function Test-TicketStarted([string[]]$Steps, [string]$Status) {
+    if ($Status -eq 'completed') { return $true }
+    $step = 0
+    $tasks = @()
+    foreach ($line in $Steps) {
+        if ($line -notmatch '^\s*- \[([ xX])\]\s*(.*)$') { continue }
+        $ticked = ($Matches[1] -ne ' ')
+        if ($Matches[2] -match '^\*\*Step\s+(\d+)\b') {
+            $step = [int]$Matches[1]
+            if ($ticked) { return $true }   # Step 1 done, or a later step done
+            continue
+        }
+        if ($step -ge 2 -and $ticked) { return $true }
+        if ($step -eq 1) { $tasks += $ticked }
+    }
+    return ($tasks.Count -gt 0 -and @($tasks | Where-Object { -not $_ }).Count -eq 0)
+}
+
+function Get-SpecFirstLegacy([string]$RepoRoot) {
+    $ids = New-Object 'System.Collections.Generic.HashSet[string]'
+    $findings = @()
+    $path = Join-Path $RepoRoot $script:SpecFirstLegacyRel
+    if (Test-Path -LiteralPath $path) {
+        foreach ($raw in [System.IO.File]::ReadAllLines($path)) {
+            $line = $raw.Trim()
+            if (-not $line -or $line.StartsWith('#')) { continue }
+            if ($line -match '^(\S+)\s+#\s*\S') { [void]$ids.Add($Matches[1]) }
+            else { $findings += New-Finding 'SpecFirst' $script:SpecFirstLegacyRel "legacy entry '$line' has no '# reason'" }
+        }
+    }
+    return @{ Ids = $ids; Findings = $findings }
+}
+
+# A feature, bug or security ticket that has started implementation links specs/<slug>/ under
+# ## Links, and that folder holds the three spec files. Tickets in the legacy list are skipped.
+function Test-SpecFirst([string]$RepoRoot) {
+    $legacy = Get-SpecFirstLegacy $RepoRoot
+    $legacy.Findings
+    $dir = Join-Path $RepoRoot '.agent/tickets'
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    foreach ($d in Get-ChildItem -LiteralPath $dir -Directory) {
+        if ($d.Name.StartsWith('_')) { continue }
+        $path = Join-Path $d.FullName 'ticket.md'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $parts = Split-Frontmatter -Text ([System.IO.File]::ReadAllText($path))
+        $kind = Get-FrontmatterValue -Front $parts.Front -Key 'kind'
+        $status = Get-FrontmatterValue -Front $parts.Front -Key 'status'
+        if ($script:SpecFirstKinds -notcontains $kind -or $status -eq 'abandoned' -or $legacy.Ids.Contains($d.Name)) { continue }
+        if (-not (Test-TicketStarted @(Get-MarkdownSection $parts.Body 'Steps') $status)) { continue }
+        $rel = ".agent/tickets/$($d.Name)/ticket.md"
+        $links = (Get-MarkdownSection $parts.Body 'Links') -join "`n"
+        $slugs = @([regex]::Matches($links, $script:SpecLinkPattern) | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne '_template' } | Select-Object -Unique)
+        if ($slugs.Count -eq 0) {
+            New-Finding 'SpecFirst' $rel ("{0} ticket has started implementation but links no specs/<slug>/ under ## Links: write the spec first (.claude/skills/analyze-requirement/SKILL.md) and link it under Docs" -f $kind)
+            continue
+        }
+        foreach ($s in $slugs) {
+            $specDir = Join-Path $RepoRoot "specs/$s"
+            if (-not (Test-Path -LiteralPath $specDir -PathType Container)) { New-Finding 'SpecFirst' $rel "links specs/$s/, which does not exist"; continue }
+            foreach ($f in $script:SpecFiles) {
+                if (-not (Test-Path -LiteralPath (Join-Path $specDir $f) -PathType Leaf)) { New-Finding 'SpecFirst' $rel "specs/$s/$f is missing (copy it from specs/_template/)" }
+            }
+        }
+    }
+}
+
+$script:LintChecks['SpecFirst'] = { param($r) Test-SpecFirst $r }
+
 # --- lint: skill eval sets ---------------------------------------------------------------------
 
 Import-Module (Join-Path $PSScriptRoot 'SkillEval.psm1')

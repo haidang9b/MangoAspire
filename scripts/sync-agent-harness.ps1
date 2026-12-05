@@ -10,7 +10,7 @@
     Only those two .github/ folders are ever written.
 
     -Check lints instead of writing: Budget, Rules, Skills, Agents, Links, Staleness, Drift, Facts,
-    Specs, Evals. It exits 1 on any finding. CI runs it.
+    Specs, SpecFirst, Evals. It exits 1 on any finding. CI runs it.
 .PARAMETER Check
     Lint only; no files are written.
 .PARAMETER Category
