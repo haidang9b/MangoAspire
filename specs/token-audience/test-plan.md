@@ -32,6 +32,7 @@ column is empty because the repo has no integration tests against a live provide
 | AC-10 |      x       |             |            |    x   |     |
 | AC-11 |              |             |            |        |  x  |
 | AC-12 |              |             |            |        |  x  |
+| AC-13 |      x       |             |            |        |  x  |
 
 ## Scenarios
 - Priority 1 (main flow): a token naming the API (alone or among all six) with the `mango` scope gets
@@ -44,7 +45,7 @@ column is empty because the repo has no integration tests against a live provide
 - Priority 3 (unhappy / permission): a token for another API's audience gets 401 on every API
   (AC-1); a token without `aud` gets 401 (AC-2); a client-credentials token gets 401 (AC-10); an
   Orders token without the `mango` scope gets 403, and no token gets 401 (AC-8); an anonymous coupon
-  lookup gets 401 (AC-9).
+  lookup gets 401 (AC-9); anonymous stock levels get 401, a customer's 403 (AC-13).
 - Priority 4 (rare): a token issued before the upgrade gets 401 until the client signs in again.
   Manual, not an AC.
 

@@ -38,6 +38,8 @@ changes the threshold on a settings page, and the chart reflects it on the next 
 - Stock history or trends.
 - Authentication on the catalogue endpoints (`/api/products`, including stock levels), which stay
   public (see Constraints).
+  - Superseded for stock levels (2026-12-05): SEC-AUTH-001 protects the `/api/products` group by
+    default, and SEC-AUTH-002 decided stock levels are admin-only (`specs/token-audience/`, OQ-3).
 - Filtering or paging the chart.
 
 ### Anti-goals

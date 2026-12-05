@@ -16,7 +16,8 @@ import {
 
 // LOW-STOCK-001: specs/low-stock-view/acceptance-criteria.md
 //
-// /api/settings is admin-only; stock levels are public, like the product list they mirror.
+// /api/settings and the stock levels are admin-only (stock levels since SEC-AUTH-002, OQ-3 in
+// specs/token-audience/); the product list stays public.
 // These tests change the store-wide reorder threshold. Each one restores the value it found, so
 // the dev stack keeps whatever threshold it had before the run.
 
@@ -73,12 +74,15 @@ test.describe('settings and stock levels through the gateway', () => {
         expect(setting.value).toMatch(/^\d+$/);
     });
 
-    test('stock levels stay public, cover the whole catalogue, lowest first, flagging stock strictly below the threshold', async ({ gateway }) => {
-        const levels = await makeSomeProductsLow(await gateway('admin'));
+    test('stock levels are admin-only, cover the whole catalogue, lowest first, flagging stock strictly below the threshold', async ({ gateway }) => {
+        const admin = await gateway('admin');
+        const levels = await makeSomeProductsLow(admin);
         const threshold = levels.reorderThreshold;
         const anonymous = await gateway();
 
-        expect(await getStockLevels(anonymous)).toEqual(levels);
+        expect((await anonymous.get('/api/products/stock-levels')).status()).toBe(401);
+        expect((await (await gateway('customer')).get('/api/products/stock-levels')).status()).toBe(403);
+        expect(await getStockLevels(admin)).toEqual(levels);
         expect(levels.products).toHaveLength(await countProducts(anonymous));
         expect(levels.products.map(p => p.isLowStock)).toEqual(levels.products.map(p => p.stock < threshold));
         expect(levels.products.some(p => p.stock === threshold - 1 && p.isLowStock)).toBe(true);

@@ -47,6 +47,7 @@ both identity providers, including calls through the gateway. A security reviewe
 - Orders routes require the `ApiScope` policy.
 - Coupons lookup by code requires a signed-in caller with the `mango` scope (OQ-1). The
   `tests/e2e` coupon spec follows.
+- `GET /api/products/stock-levels` is admin-only (OQ-3). The `tests/e2e` low-stock spec follows.
 - Service-to-service calls keep forwarding the user's token (OQ-2). No API accepts a
   client-credentials token, because none carries an API audience.
 - Unit tests: a wrong or missing audience gets 401 on every API, a token without the scope gets 403
@@ -94,6 +95,7 @@ both identity providers, including calls through the gateway. A security reviewe
 ## Open questions
 - [x] OQ-1: Does `GET /api/coupons/{code}` require a signed-in caller with the `mango` scope (SEC-AUTH-001), or stay anonymous (COUPON-ADMIN-001)? — owner: security lead / PO
 - [x] OQ-2: For service-to-service calls (ShoppingCart → Coupons, ChatAgent → ShoppingCart/Coupons), keep forwarding the user's token, or give services their own identity (client credentials or token exchange with narrow scopes)? — owner: security lead / PO
+- [x] OQ-3: Does `GET /api/products/stock-levels` stay public (LOW-STOCK-001), or become admin-only like every other non-catalogue Products route (SEC-AUTH-001)? — owner: PO / security lead
 
 ## Related
 - Ticket: `.agent/tickets/SEC-AUTH-002/ticket.md`

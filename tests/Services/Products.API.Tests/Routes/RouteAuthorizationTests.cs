@@ -78,6 +78,22 @@ public class RouteAuthorizationTests
     }
 
     [Fact]
+    public void MapProductsApi_When_RouteIsStockLevels_Then_RequiresAdminOnly()
+    {
+        // Arrange - LOW-STOCK-001 expected this read to stay public; SEC-AUTH-002 (OQ-3) decided it
+        // is admin data: only the admin inventory page reads it.
+        var endpoints = MapEndpoints();
+
+        // Act
+        var endpoint = endpoints.Single(e => RouteKey(e) == "GET /api/products/stock-levels");
+
+        // Assert
+        endpoint.Metadata.GetMetadata<IAllowAnonymous>().ShouldBeNull();
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
+            .ShouldContain(data => data.Policy == AuthPolicies.AdminOnly);
+    }
+
+    [Fact]
     public void MapProductsApi_When_AnyRouteIsAnonymous_Then_ItIsAKnownCatalogRead()
     {
         // Arrange

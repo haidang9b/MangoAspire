@@ -39,6 +39,8 @@ Mango.Orchestrators. Their audiences are `products-api`, `coupons-api`, `shoppin
 - [ ] AC-12: Given the AppHost running under Duende, and again under OpenIddict, when the e2e suite
   runs (catalog, cart, coupons, checkout, orders, admin coupons, checkout health, low stock, settings,
   all through the gateway), then every test passes.
+- [ ] AC-13: Given an anonymous caller, when it calls `GET /api/products/stock-levels`, then
+  Products answers 401; a customer gets 403 and an admin gets 200 with the stock levels. (OQ-3)
 
 ## Non-functional
 - [ ] Security: no new unauthenticated surface. The coupon lookup loses its anonymous access, and no

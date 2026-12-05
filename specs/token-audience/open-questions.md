@@ -195,3 +195,85 @@ one provider, so it is built once.
 
 ### Information gaps
 - None.
+
+## OQ-3 — Does `GET /api/products/stock-levels` stay public (LOW-STOCK-001), or become admin-only like every other non-catalogue Products route (SEC-AUTH-001)?
+
+**Owner:** PO / security lead · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — stock levels are admin-only)
+**Traced to:** AC-13
+
+### Problem statement
+The merge of master into SEC-AUTH-001 changed the stock-levels endpoint's access with no textual
+conflict. SEC-AUTH-001 puts `AdminOnly` on the whole `/api/products` group and opts only the
+catalogue reads out. LOW-STOCK-001, merged later, added `GET /api/products/stock-levels` to that
+group and expected it to stay public. Someone must decide which behaviour ships. The
+low-stock e2e test and the Products route tests follow from that choice.
+
+### Background & business context
+- Fact: SEC-AUTH-001 protects the `/api/products` group with `AdminOnly` by default, so a route added
+  later is protected unless opted out. Its test allows exactly three anonymous routes (two product
+  reads and the catalogue types) (`Products.API.Tests/Routes/RouteAuthorizationTests.cs`;
+  `docs/api/endpoints.md`, "Apply the policy to the route group").
+- Fact: LOW-STOCK-001 left "authentication on the catalogue endpoints (`/api/products`, including
+  stock levels)" out of scope: they "stay public", and `PUT`/`DELETE /api/products` "are still open;
+  closing them is separate work" (`specs/low-stock-view/spec.md`, Out and Constraints). Its e2e test
+  "stock levels stay public, …" reads them anonymously (`tests/e2e/tests/low-stock.spec.ts:76`).
+- Fact: only the admin inventory page reads stock levels
+  (`src/UI/mango-ui/src/pages/AdminInventoryPage/AdminInventoryPage.tsx:24`, behind `AdminRoute`).
+  The response is every product's exact stock plus the store's reorder threshold.
+- Goal: expose inventory data only to the people who manage it, without breaking the admin page.
+
+### Business impact
+- Users / UX: none. Shoppers never see stock levels; the admin page already sends the admin's token.
+- Business process & revenue: exact stock and the reorder threshold are internal figures, for
+  example to a competitor watching sell-through.
+- Technical & data: one route's policy, a route test, the low-stock e2e test.
+- Operations & support: none.
+- Compliance & risk: smaller anonymous surface.
+- Downstream: `specs/low-stock-view/` (its "stock levels stay public" note is superseded),
+  `tests/e2e/tests/low-stock.spec.ts`, `docs/api/endpoints.md`.
+- Cost of delay: the merged branch already makes the endpoint admin-only, and the low-stock e2e test
+  fails until one side is chosen.
+
+### Assumptions & constraints
+- Assumption: no dashboard or partner integration reads stock levels anonymously. Confirm with the
+  PO.
+- Constraint: the catalogue reads (`GET /api/products`, `GET /api/products/{id}`,
+  `GET /api/catalog-types`) stay anonymous: both frontends browse before sign-in (SEC-AUTH-001).
+
+### Available options
+- **A — Admin-only (the merged behaviour):** an anonymous call gets 401 and a customer 403. Pros:
+  matches the only consumer; keeps SEC-AUTH-001's protected-by-default rule with no exception. Cons:
+  the low-stock e2e test and the spec's note change.
+- **B — Public (LOW-STOCK-001):** add `AllowAnonymous` to the route and a fourth entry to the allowed
+  anonymous routes. Pros: no e2e change. Cons: inventory figures are open to anyone, for no consumer
+  that needs it, and the anonymous allow-list grows past the catalogue reads.
+
+### Evaluation matrix
+| Criterion | A | B |
+|---|---|---|
+| Business value (data exposure) | High: only admins see inventory | Low: anyone can read every stock figure |
+| User experience | High: the admin page already sends the token | High: no change |
+| Development effort (lower is better) | Low: route test, e2e test update | Low: one attribute, one allow-list entry |
+| Risk / compliance (lower is better) | Low: an unknown anonymous reader would break (see Assumption) | Medium: an exception to the protected-by-default rule |
+
+Same for all: Technical feasibility (High), Operational impact (Low).
+
+**Trade-off:** B saves the e2e change; A wins on exposure and keeps one rule for Products. Exposure
+decides it, because the only consumer is an admin page that already authenticates.
+
+### PO recommendation & rationale
+**Recommend A.** Stock levels serve the admin inventory page only, and LOW-STOCK-001 left them public
+only because the whole catalogue was public then. Trade-off accepted: the low-stock e2e test asserts
+401/403 for anonymous and customer callers instead of reading anonymously.
+
+### Risks & dependencies
+- An unknown anonymous reader would start getting 401. Mitigation: the Assumption above; one
+  `AllowAnonymous` reverts it.
+
+### Stakeholder decision / confirmation
+- **Decides:** PO, with the security lead · **Question:** Should stock levels be admin-only (yes / no)?
+  · **Needed by:** before this branch's PR
+- **Until then:** nothing; the merged code already behaves as A.
+
+### Information gaps
+- None.
