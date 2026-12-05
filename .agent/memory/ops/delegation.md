@@ -22,6 +22,7 @@ What a delegated agent knows, and what was lost when that was forgotten. The rul
 - Fix (HARNESS-SPEC-FIRST-001): the rule moved into `AGENTS.md`, the templates and skills; the
   SpecFirst lint fails a started ticket without a linked spec; implement-ticket eval
   `spec-first-for-bug` guards it. Pre-rule tickets are listed in
-  `scripts/harness/spec-first-legacy.txt`.
+  `scripts/harness/spec-first-legacy.txt`, a closed list: the lint checks each entry's
+  `createdUtc` and Pester pins its IDs, so an agent can't turn CI green by adding a ticket.
 - Generalisation: when a step matters, put it where every agent reads it (`AGENTS.md` or the
   brief) and back it with a deterministic check. A skill alone doesn't reach a delegated agent.

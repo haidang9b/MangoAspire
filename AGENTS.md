@@ -50,7 +50,7 @@ PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scrip
   starts only once that spec exists and is approved, even if users can't see the change, and also
   when a subagent does the work: a brief that delegates the ticket names this step. `chore`,
   `refactor` and `spike` need a spec only if they change user-facing behaviour. `-Check`
-  (SpecFirst) enforces it.
+  (SpecFirst) fails a started ticket that links no complete spec.
 - Tick an AC only with cited evidence.
 - Track any multi-step task in `.agent/tickets/<TICKET-ID>/ticket.md`, a single file:
   - Front-matter holds `kind` / `status`; `## Steps` checkboxes are progress; the rest is prose.

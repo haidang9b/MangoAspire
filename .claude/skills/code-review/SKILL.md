@@ -26,10 +26,17 @@ code. Review only: never edit files during the review itself.
    layer), no cross-slice calls, FluentValidation validator for every command, `ResultModel<T>`,
    `DataVerificationException` for business errors.
    **Spec first:** if the change implements a `feature`, `bug` or `security` ticket (named by the
-   branch, the diff or the user), open its `.agent/tickets/<ID>/ticket.md`. Report as **Critical**
-   a ticket with no `specs/<slug>/` linked under `## Links`, unless
-   `scripts/harness/spec-first-legacy.txt` lists it, and any AC ticked `[x]` without an
-   `- Evidence:` sub-item. `-Check -Category SpecFirst,Specs` finds both.
+   branch, the diff or the user), open its `.agent/tickets/<ID>/ticket.md`. Each of these is
+   **Critical**:
+   - no `specs/<slug>/` linked under `## Links`, unless `scripts/harness/spec-first-legacy.txt`
+     already lists the ticket;
+   - the spec came after the code: the oldest commit that
+     `git log --reverse --format=%h origin/master..HEAD -- specs/<slug> src` lists must add the
+     spec and touch no `src/` file;
+   - an AC ticked `[x]` without an `- Evidence:` sub-item;
+   - a diff that adds a line to `scripts/harness/spec-first-legacy.txt`, which is closed.
+
+   `-Check -Category SpecFirst,Specs` finds the first and the third.
 3. **Security.** Hardcoded secrets, injection (SQL, XSS), authentication/authorization on new
    endpoints, secure data storage.
 4. **Performance and quality.** Bottlenecks, needless allocations, missing `AsNoTracking()` on
