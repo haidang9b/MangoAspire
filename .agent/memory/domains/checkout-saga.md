@@ -13,8 +13,9 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
   before REL-SAGA-001), `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`,
   PascalCase keys),
   `StatusId` (`OrderStatus` enum, declared in `Enums/CheckoutStatus.cs`; stored as int, so new values
-  are appended only), `UpdatedDate`, `Version` (`xmin` concurrency token). `CartCreated` and
-  `PaymentInitiated` are never set.
+  are appended only: `CompletingOrder` = 9, `TimedOut` = 10), `UpdatedDate` (stamped by the
+  repository on every save, so it is "entered this status at"), `Version` (`xmin` concurrency
+  token). `CartCreated` and `PaymentInitiated` are never set.
 - `Repositories/SagaRepository.cs` — persistence to `SagaDbContext` (Postgres
   `sagaorchestratorsdb`): `GetAsync`, upsert `SaveAsync`, `FindBySourceEventIdAsync`, and
   `TryStartAsync` for the guarded insert. This service intentionally uses a repository, unlike the rest of the codebase.
@@ -26,7 +27,8 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
 
 `CartCheckedOutEvent` → `CreateOrderCommand` → `OrderCreatedEvent` → `ReserveProductStockCommand`
 → `StockReservedEvent` → `CreatePaymentCommand` → `PaymentSucceededEvent` → `CompleteOrderCommand`
-(status Completed).
+(status `CompletingOrder`) → `OrderCompletedEvent` from Orders' outbox (status Completed,
+REL-SAGA-002). Deploy Orders with or before the orchestrator, or sagas wait in `CompletingOrder`.
 
 Correlation is carried by the saga `Id`, propagated as `CorrelationId` on every command and event.
 
@@ -93,8 +95,34 @@ Note the order: the order is created **before** stock is reserved.
 
 - Stock reservation fails → `CancelOrderCommand` → status `StockReservedFailed`.
 - Payment fails → `ReleaseProductStockCommand` + `CancelOrderCommand` → status `PaymentFailed`.
+- Every failure transition (timeouts too) also enqueues `CheckoutFailedEvent` (id step
+  `checkout-failed`) → ShoppingCart's `RestoreCart` (identified command; ShoppingCart has
+  `IdentifiedBehavior` + `processed_messages` since REL-SAGA-002) rebuilds the cart checkout
+  deleted: a new cart, or merged into the customer's current one (its coupon wins; lines capped at
+  `UpsertCart.MaxLineQuantity`; delisted/unknown products skipped).
 - `Failed` is legacy: rows saved before CHECKOUT-HEALTH-001, when both failures wrote it. Their
   failure step is unrecoverable (both paths ran after `OrderCreated`).
+
+## Timeouts (REL-SAGA-002)
+
+- `Sagas/SagaTimeoutSweeper` (`BackgroundService`, `SagaTimeout` options: 15 min / 1 min / 50)
+  → the repository's `FindStuckAsync` → `ICheckoutSagaOrchestrator.TimeOutAsync` per saga, each in
+  its own scope. Watched statuses: `CheckoutSagaState.TimeoutStatuses`.
+- Per state: `Started` → `TimedOut` + restore; `OrderCreated` → `TimedOut` + cancel + restore,
+  **never release** (the reservation may not have happened; `ReleaseProductStock` is an
+  unconditional increment, so it would invent stock); `StockReserved` → release + cancel + restore;
+  `CompletingOrder` (paid) → never compensated, Error log, the save only refreshes `UpdatedDate` so
+  it is re-reported one timeout later.
+- Late replies to a `TimedOut` saga go through `TransitionAsync`'s `afterTimeout` delegate:
+  `OrderCreatedEvent` with no order yet → cancel that order; `StockReservedEvent` → release (step id
+  makes repeats no-ops); `PaymentSucceededEvent` → Error log, refund by hand (no refund operation).
+- Concurrency: `TimeOutAsync` re-reads per attempt and acts only while the status is watched and
+  `UpdatedDate < cut-off`. Statuses never repeat, so "same status, older than cut-off" means still
+  stuck. Lost races retry like any transition.
+- Gotcha: `SagaRepository` stamps `UpdatedDate` with `DateTime.UtcNow`, not `TimeProvider`; tests
+  that use the real repository need cut-offs relative to the real clock.
+- Gotcha: `TimedOut` is in `FailedStatuses`, which builds the partial `cart_id` index filter —
+  migration `AddSagaTimeout` (`NOT IN (4, 6, 8, 10)`).
 
 ## Idempotency (REL-SAGA-001)
 
@@ -180,3 +208,12 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   `role` = admin, case-insensitive. Its tests are in `Mango.Orchestrators.Tests/Extensions/AdminPolicyTests.cs`.
   Feeds the SPA page `/admin/checkout-health`.
 - A new `OrderStatus` value must also be mapped in that handler, or it only counts as checked out.
+  `CompletingOrder` counts as in progress (reached stock reserved) and as payment succeeded only
+  once Completed, so the tiles still add up; `TimedOut` → `failedByTimeout` (checked out only).
+
+## Consumer health
+
+- `RabbitMQEventBus.StartAsync` keeps the consumer start-up task (it never faults) and records
+  Starting / Consuming / Failed; `rabbitmq-consumer` health check (no `live` tag: `/health` only)
+  reports Degraded / Healthy / Unhealthy (also when the consumer channel is closed). Start-up is
+  not awaited: its connection wait retries for ever. `RabbitMqStreamConsumer` is not covered.

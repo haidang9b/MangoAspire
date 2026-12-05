@@ -48,12 +48,35 @@ has no database), then publish like this:
 2.  **Binding (Startup)**: When the service starts (`IHostedService.StartAsync`):
     -   It creates a **Queue** (specific to the service, e.g., `orders-queue`).
     -   It **binds** the Queue to the Exchange using the Routing Keys of all registered subscriptions.
-3.  **Consuming**: A background listener waits for messages on the Queue.
+3.  **Consuming**: A background listener waits for messages on the Queue. The start-up (waiting
+    for the broker, declaring and binding the queue, `basic.consume`) runs in the background so it
+    never holds host start-up, but its outcome is recorded: see [Consumer health](#consumer-health).
 4.  **Processing**:
     -   When a message arrives, it is deserialized back to the C# Event object.
     -   A DI scope is created.
     -   The handler registered for that event type is resolved and executed. Handlers are keyed by event type, so there is **exactly one handler per event type** per service.
     -   **Ack**: on success the message is acknowledged and removed from the queue. On failure it is republished to the service's `.dlx` dead-letter exchange and then acked — so there is **no redelivery or retry** on this path.
+
+### Consumer health
+
+`AddRabbitMQEventBus` registers a `rabbitmq-consumer` health check
+(`EventBus.RabbitMQ/RabbitMQConsumerHealthCheck.cs`). ServiceDefaults serves it on `/health`; it
+has no `live` tag, so `/alive` ignores it and a broken consumer fails readiness without restarting
+the service (its HTTP API keeps working).
+
+| Consumer state | Health |
+| --- | --- |
+| Waiting for the broker, or still declaring and binding | `Degraded` |
+| Consuming | `Healthy` |
+| Start-up threw after the connection opened (e.g. `ACCESS_REFUSED`, a queue declared with other arguments) | `Unhealthy`, with the exception; also logged at Error |
+| Consumer channel closed (e.g. the broker restarted, until the client recovers it) | `Unhealthy` |
+
+A failed start-up is not retried: the realistic causes are configuration errors. Fix the cause and
+restart the service. `RabbitMqStreamConsumer` (CDC) is not covered by this check yet.
+
+```bash
+curl -k https://localhost:<service-port>/health   # Development only, like every ServiceDefaults endpoint
+```
 
 ### 3. Stream subscribing flow (CDC)
 
@@ -169,7 +192,7 @@ graph LR
 
 **Delivery is at least once.** The row's `id` is the event's own `IntegrationEvent.Id`, so a retry
 republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages,
-in Orders.API and Products.API). Once a row has been pruned, a replayed handler that re-sends the
+in Orders.API, Products.API and, for `RestoreCart`, ShoppingCart.API). Once a row has been pruned, a replayed handler that re-sends the
 same Id inserts and publishes it again; Payments.API does not de-duplicate.
 
 **Consumers** register `IdentifiedBehavior` inside the transaction (Logging → Validation → Tx →

@@ -1,10 +1,10 @@
 ---
 id: REL-SAGA-002
 kind: bug
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:22:20Z
-updatedUtc: 2026-12-05T06:22:20Z
+updatedUtc: 2026-12-05T07:20:00Z
 completedUtc: null
 tags: [checkout-saga, compensation, timeout, rabbitmq, health-checks, reliability]
 ---
@@ -132,31 +132,84 @@ needs an operator.
   - [x] Write the fix plan above
   - [x] Fix plan approved by the user — approved by the user's blanket approval, 2026-12-05 lead session
   - [x] ~~set activeTicketId~~ — skipped: parallel run
-- [ ] **Step 2 — Fix**
-  - [ ] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after
+- [x] **Step 2 — Fix**
+  - [x] Implement the fix in the affected slice(s)
+  - [x] Add or update a regression test that fails before the fix and passes after
 - [ ] **Step 3 — Verification and quality**
-  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
-  - [ ] Zero compiler warnings (fix-warnings)
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 629 passed, 0 failed; SPA lint + build clean; e2e typecheck clean
+  - [x] Zero compiler warnings (fix-warnings) — no new warnings: 107 before, 107 after (`--no-incremental`)
+  - [ ] Lead review + e2e on the running stack (AC-5, AC-10, AC-24, AC-28 pending)
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the fix, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`, `tests/e2e/README.md` (update-docs preview step covered by the user's blanket approval)
+  - [x] Conventional commit created
+  - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious — `.agent/memory/domains/checkout-saga.md` (Flow, Compensation, Timeouts, Read side, Consumer health)
+  - [ ] Spec shipped and ticket completed — after lead review + e2e (implementation done; waiting on lead review + e2e)
 
 ## Links
 - Branch: `fix/REL-SAGA-002-saga-compensation`
-- Commits:
+- Commits: `de4b51e` docs(specs) spec; `9101417` fix(eventbus) consumer health; `55c22ad` feat(orders)
+  `OrderCompletedEvent`; `04612ae` feat(cart) restore; `ffbf479` fix(checkout-saga) compensation,
+  completion, timeouts; `62f9941` feat(checkout-health) timed-out bucket + e2e; the docs/memory/ticket
+  commit follows them.
 - PRs:
 - Files: `src/Services/Mango.Orchestrators/Sagas/`, `src/Services/Mango.Orchestrators/Repositories/`,
   `src/Services/Mango.Orchestrators/Features/CheckoutHealth/GetCheckoutHealth.cs`,
   `src/Services/Orders.API/Features/Orders/CompleteOrder.cs`,
   `src/Services/ShoppingCart.API/Features/Carts/RestoreCart.cs`,
   `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`, `src/Shared/Mango.Events/Orders/`
-- Docs: `specs/saga-compensation/`
+- Docs: `specs/saga-compensation/`, `docs/CHECKOUT_SAGA.md` (Cart restore, Timeouts, state guards,
+  Before deploying REL-SAGA-002), `docs/EVENT_BUS.md` (Consumer health), `tests/e2e/README.md`
 - Memory: `.agent/memory/domains/checkout-saga.md`
+- Migrations: `Mango.Orchestrators` `20261205063207_AddSagaTimeout` (partial index filter);
+  `ShoppingCart.API` `20261205063340_AddProcessedMessages` (new table)
 
 ## Decisions
+OQ-level decisions are in `specs/saga-compensation/open-questions.md`. Design choices made here:
+
+- **New statuses appended, not reused:** `CompletingOrder` (9) for "paid, waiting for Orders" and
+  `TimedOut` (10). Reusing `PaymentInitiated`/`Failed` would have muddled the dashboard and the
+  legacy `Failed` meaning. Stored as int, so no column change.
+- **Late replies live in `TransitionAsync`** (`afterTimeout` delegate) instead of a second load per
+  event: the existing REL-SAGA-001 concurrency tests (exact `GetAsync` counts) keep their meaning and
+  the retry-on-`xmin` loop is shared.
+- **No stuck-state column:** where a saga timed out is logged, not stored; a late
+  `StockReservedEvent` always enqueues the release under the saga's `release-stock` id, which the
+  outbox and Products' processed-message store make idempotent. Avoids a new column on the shared
+  database.
+- **`TimeOutAsync` re-checks `UpdatedDate` against the sweep's cut-off** on every attempt, so a
+  paid saga reported by one instance is not re-reported by another in the same sweep, and a saga a
+  reply moved on is left alone.
+- **`CompletingOrder` escalation refreshes `UpdatedDate`** (a save with no other change) to report
+  once per timeout instead of once per sweep.
+- **Restored cart gets a new id**, not the checked-out cart id: no interplay with the saga's per-cart
+  unique index, and the failed saga keeps the old id for tracing.
+- **`processed_messages` (plural, via a `DbSet`)** in ShoppingCart, like Orders (Products uses the
+  singular default); table names are plural by convention.
+- **`RestoreCart` caps lines with `UpsertCart.MaxLineQuantity`:** a public constant, not a call into
+  the other slice; one source for the cart's line limit.
+- **Restore validation is light** (id, user, non-null lines): bad lines are skipped by the handler,
+  because a validation error would dead-letter the whole restore.
+- **`OrderCompletedEvent` keeps Orders' random event id:** the handler runs once per order under
+  `IdentifiedBehavior`, like `OrderCreatedEvent`/`OrderCancelledEvent`; the saga's guard absorbs
+  replays. Deterministic ids are for the orchestrator's messages (`checkout-failed`).
+- **Consumer start-up stays in the background** (`Task.Run`, observed) rather than awaited in
+  `StartAsync`: its connection wait retries for ever and would hold host start-up and `/health`.
+- **Health-check registration test lives in `Mango.Orchestrators.Tests`:** that project has the host
+  builder (ASP.NET framework); adding `Microsoft.Extensions.Hosting` to `Directory.Packages.props`
+  (a hotspot) just for the EventBus test project was not worth it.
+- **Docs:** corrected `OrderCreatedEvent`'s exchange in `docs/CHECKOUT_SAGA.md` to `orders.events`
+  (what `Program.cs` subscribes) while adding `OrderCompletedEvent` next to it.
+- **`dotnet format`:** clean for every changed file; the 20 remaining findings (CHARSET,
+  FINALNEWLINE) are in untouched files and exist on `origin/master`.
+
 ## Gotchas
+- `SagaRepository` stamps `UpdatedDate` with `DateTime.UtcNow`, not the injected `TimeProvider`:
+  tests that use the real repository need cut-offs relative to the real clock.
+- `BindConfiguration` needs `IConfiguration` registered in DI; a bare `ServiceCollection` in tests
+  must add it.
+- `dotnet ef migrations remove` tries to connect through the design-time factory's dummy connection
+  string and fails; delete the files and restore the snapshot from git instead. Pass
+  `--startup-project` too, or the tool picks up `docker-compose.dcproj`.
 ## Open Questions
 Tracked in `specs/saga-compensation/open-questions.md` (OQ-1 … OQ-7, all decided 2026-12-05).
 
@@ -169,3 +222,9 @@ Tracked in `specs/saga-compensation/open-questions.md` (OQ-1 … OQ-7, all decid
 ### 2026-12-05
 - Branch from `origin/master` `2237ea0`. Baseline `dotnet build MangoAspire.sln`: 107 warnings, 0 errors.
 - Spec, OQ analysis (7 blocks) and plan written; approved under the user's blanket approval.
+- Implemented: `OrderCompletedEvent` (Orders), `CompletingOrder`, `CheckoutFailedEvent` on every
+  failure, `RestoreCart` (ShoppingCart, processed messages), `SagaTimeoutSweeper` + `TimeOutAsync`,
+  late replies, `TimedOut` in `FailedStatuses`, consumer health check, dashboard "Timed out" bucket.
+- Verified: `dotnet test MangoAspire.sln` 629 passed; warnings 107 → 107; SPA lint/build and e2e
+  typecheck clean; spec lint clean. 27 of 31 ACs ticked; AC-5, AC-10, AC-24, AC-28 wait for the
+  lead's run. Status `awaiting_approval`: implementation done; waiting on lead review + e2e.
