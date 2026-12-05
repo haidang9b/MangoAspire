@@ -68,6 +68,8 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ConnectionStrings__coupondb=Host=postgres;Database=coupondb;Username=postgres;Password=postgres
+      - ConnectionStrings__eventbus=rabbitmq
+      - ServiceUrls__IdentityApp=http://identity.api:8080
     ports:
       - "7002:8080"
 

@@ -21,18 +21,22 @@ public class GetCoupon
         {
             public async Task<ResultModel<CouponDto>> HandleAsync(Query request, CancellationToken cancellationToken)
             {
-                // An inactive coupon answers like an unknown one: ShoppingCart's ApplyCoupon and
-                // checkout both read a null payload as "not valid", so deactivating takes effect
-                // for carts that already hold the code.
+                var now = DateTime.UtcNow;
+
+                // An inactive or expired coupon answers like an unknown one: ShoppingCart's
+                // ApplyCoupon reads a null payload as "not valid", so deactivating or expiring takes
+                // effect at once. Checkout re-checks every rule when it counts the use.
                 var coupon = await dbContext.Coupons
                     .AsNoTracking()
-                    .Where(x => x.Code == request.Code && x.IsActive)
+                    .Where(x => x.Code == request.Code && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now))
                     .Select(coupon => new CouponDto
                     {
                         Id = coupon.Id,
                         Code = coupon.Code,
                         DiscountAmount = coupon.DiscountAmount,
-                        IsActive = coupon.IsActive
+                        IsActive = coupon.IsActive,
+                        MinOrderAmount = coupon.MinOrderAmount,
+                        ExpiresAt = coupon.ExpiresAt
                     })
                     .FirstOrDefaultAsync(cancellationToken);
 
