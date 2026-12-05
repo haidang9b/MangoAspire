@@ -21,7 +21,7 @@ public class PaymentDbContextTests
     [Theory]
     [InlineData(nameof(Payment.CorrelationId), PaymentConfiguration.CorrelationIdIndex)]
     [InlineData(nameof(Payment.OrderId), PaymentConfiguration.OrderIdIndex)]
-    public void PaymentIndexes_When_ModelBuiltWithNpgsql_Then_OnePaymentPerCheckoutAndPerOrder(string property, string indexName)
+    public void OnModelCreating_When_BuiltWithNpgsql_Then_OnePaymentPerCheckoutAndPerOrder(string property, string indexName)
     {
         // Arrange
         using var dbContext = CreateNpgsqlContext();
@@ -35,7 +35,7 @@ public class PaymentDbContextTests
     }
 
     [Fact]
-    public void PaymentColumns_When_ModelBuiltWithNpgsql_Then_StoreTheOutcomeButNoCardDataOrToken()
+    public void OnModelCreating_When_BuiltWithNpgsql_Then_PaymentsStoreTheOutcomeButNoCardDataOrToken()
     {
         // Arrange
         using var dbContext = CreateNpgsqlContext();

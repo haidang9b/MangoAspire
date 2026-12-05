@@ -17,11 +17,15 @@ public class ProcessPaymentTests
 
     private readonly string _databaseName = Guid.NewGuid().ToString();
     private readonly InMemoryDatabaseRoot _databaseRoot = new();
+    private static readonly DateTimeOffset Now = new(2026, 12, 5, 9, 30, 0, TimeSpan.Zero);
+
     private readonly Mock<IOptionsMonitor<PaymentOptions>> _optionsMock = new();
+    private readonly Mock<TimeProvider> _clockMock = new();
 
     public ProcessPaymentTests()
     {
         _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        _clockMock.Setup(x => x.GetUtcNow()).Returns(Now);
     }
 
     /// <summary>A context on this test's in-memory store; contexts share the data.</summary>
@@ -35,7 +39,7 @@ public class ProcessPaymentTests
     }
 
     private ProcessPayment.Handler CreateHandler(PaymentDbContext dbContext, ILogger<ProcessPayment.Handler>? logger = null)
-        => new(dbContext, new DbContextOutbox(dbContext), _optionsMock.Object, logger ?? NullLogger<ProcessPayment.Handler>.Instance);
+        => new(dbContext, new DbContextOutbox(dbContext), _optionsMock.Object, _clockMock.Object, logger ?? NullLogger<ProcessPayment.Handler>.Instance);
 
     /// <summary>Handles one delivery in a fresh context, as each message gets its own DI scope.</summary>
     private async Task<ResultModel<bool>> DeliverAsync(ProcessPayment.Command command, ILogger<ProcessPayment.Handler>? logger = null)
@@ -115,6 +119,7 @@ public class ProcessPaymentTests
         payment.Amount.ShouldBe(100m);
         payment.Status.ShouldBe(PaymentStatus.Succeeded);
         payment.FailureReason.ShouldBeNull();
+        payment.CreatedAt.ShouldBe(Now.UtcDateTime);
 
         // The result goes through the outbox, keyed by the payment's Id.
         var row = (await ReadOutboxAsync()).ShouldHaveSingleItem();

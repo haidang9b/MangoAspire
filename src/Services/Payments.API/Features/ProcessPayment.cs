@@ -43,6 +43,7 @@ public class ProcessPayment
         PaymentDbContext dbContext,
         IOutbox outbox,
         IOptionsMonitor<PaymentOptions> options,
+        TimeProvider timeProvider,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
@@ -73,7 +74,7 @@ public class ProcessPayment
                 OrderId = request.OrderId,
                 Amount = request.OrderTotal,
                 Status = PaymentStatus.Pending,
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime
             };
 
             if (!await TryClaimAsync(payment, cancellationToken))
@@ -93,8 +94,9 @@ public class ProcessPayment
 
             // Simulated provider call, after the claim, so a concurrent copy of this command waits on
             // the claim instead of charging too. The saga's CorrelationId is the idempotency key: a
-            // real provider call must pass it, because a rolled-back attempt is redelivered and calls
-            // the provider again.
+            // real provider call must pass it, because a rolled-back attempt runs this charge again,
+            // either in-process (TxBehavior's execution strategy retries a transient failure of the
+            // outcome save or the commit) or on redelivery.
             var idempotencyKey = request.CorrelationId;
             logger.LogInformation("Charging order {OrderId} with idempotency key {IdempotencyKey}",
                 request.OrderId, idempotencyKey);
@@ -132,9 +134,11 @@ public class ProcessPayment
         {
             dbContext.Payments.Add(payment);
 
-            // PostgreSQL aborts the transaction on the unique violation handled below. Rolling back to
-            // this savepoint makes it usable again for reading the winner. Without a transaction (EF
-            // InMemory in unit tests) there is nothing to undo.
+            // PostgreSQL aborts the transaction on the unique violation handled below. EF Core's
+            // automatic savepoint (AutoSavepointsEnabled, on by default) already rolls back to
+            // __EFSavePoint before the exception reaches us; this explicit one is belt and braces, so
+            // the transaction stays usable for reading the winner even if auto-savepoints are turned
+            // off. Without a transaction (EF InMemory in unit tests) there is nothing to undo.
             var savepointTx = dbContext.Database.CurrentTransaction is { SupportsSavepoints: true } tx ? tx : null;
             if (savepointTx is not null)
             {

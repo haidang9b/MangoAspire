@@ -49,5 +49,7 @@ public class PipelineRegistrationTests
         services.ShouldContain(d => d.ServiceType == typeof(IOutbox));
         services.ShouldContain(d => d.ServiceType == typeof(IHostedService)
             && d.ImplementationType == typeof(OutboxRelay<PaymentDbContext>));
+        // ProcessPayment.Handler takes the clock that AddOutbox registers.
+        services.ShouldContain(d => d.ServiceType == typeof(TimeProvider));
     }
 }
