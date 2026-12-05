@@ -23,8 +23,9 @@ public class ReleaseProductStock
     {
         public Validator()
         {
+            // No rule on Items: a validation failure dead-letters the command, and an empty release
+            // has nothing to undo, so the handler simply releases nothing (BUG-COUPON-001).
             RuleFor(x => x.CorrelationId).NotEmpty();
-            RuleFor(x => x.Items).NotEmpty();
         }
     }
 
@@ -35,7 +36,7 @@ public class ReleaseProductStock
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsDict = SumByProduct(request.Items);
+            var itemsDict = SumByProduct(request.Items ?? []);
 
             logger.LogInformation("Releasing stock for {Count} products", itemsDict.Count);
 

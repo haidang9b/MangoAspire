@@ -28,4 +28,19 @@ public class ReleaseProductStockTests
         quantities[productId].ShouldBe(5);
         quantities[otherProductId].ShouldBe(1);
     }
+
+    [Fact]
+    public void Validate_When_ItemsEmpty_Then_IsValid()
+    {
+        // Arrange - an empty release has nothing to undo; failing validation would only
+        // dead-letter it. Only a missing CorrelationId is a validation error.
+        var validator = new ReleaseProductStock.Validator();
+        var command = new ReleaseProductStock.Command { CorrelationId = Guid.NewGuid(), Items = [] };
+
+        // Act
+        var result = validator.Validate(command);
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
 }

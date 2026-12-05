@@ -15,6 +15,7 @@ import {
     lookUpCoupon,
     publishCartCheckedOut,
     setCouponStatus,
+    setProductStock,
     uniqueCouponCode,
     type ResultModel,
 } from '../support/api';
@@ -81,6 +82,7 @@ test.describe('coupon limits are enforced at checkout', () => {
         const product = await findProductInStock(customer, 3);
         const code = uniqueCouponCode('ONCE');
         const id = await createCoupon(admin, code, 0.01, { maxUsesPerUser: 1 });
+        const before = await getCheckoutHealth(admin);
 
         try {
             await emptyCart(customer, 'customer');
@@ -89,6 +91,9 @@ test.describe('coupon limits are enforced at checkout', () => {
             const first = await checkOut(customer, 'customer', product, 1);
             expect(first.status(), await first.text()).toBe(200);
             expect((await getAdminCoupon(admin, id)).usedCount).toBe(1);
+            // Let the saga finish, so it cannot overlap the next test (and the use stays counted).
+            await expect.poll(async () => (await getCheckoutHealth(admin)).paymentSucceeded, { timeout: 90_000 })
+                .toBe(before.paymentSucceeded + 1);
 
             // A new cart: the lookup still knows the coupon, but checkout counts this customer's use.
             await addToCart(customer, product, 1);
@@ -111,6 +116,7 @@ test.describe('coupon limits are enforced at checkout', () => {
         const product = await findProductInStock(customer, 3);
         const code = uniqueCouponCode('LAST');
         const id = await createCoupon(admin, code, 0.01, { maxUses: 1 });
+        const before = await getCheckoutHealth(admin);
         const shoppers: { api: APIRequestContext; role: Role }[] = [
             { api: customer, role: 'customer' },
             { api: admin, role: 'admin' },
@@ -130,9 +136,47 @@ test.describe('coupon limits are enforced at checkout', () => {
             const refused = results.find(r => r.status() === 400);
             expect(refused && await errorOf(refused)).toContain('fully redeemed');
             expect((await getAdminCoupon(admin, id)).usedCount).toBe(1);
+            // The winner's saga runs on; wait for it so it cannot overlap the next test.
+            await expect.poll(async () => (await getCheckoutHealth(admin)).paymentSucceeded, { timeout: 90_000 })
+                .toBe(before.paymentSucceeded + 1);
         } finally {
             await setCouponStatus(admin, id, false);
             for (const shopper of shoppers) await emptyCart(shopper.api, shopper.role);
+        }
+    });
+
+    test('a checkout whose saga fails gives the coupon use back (AC-13)', async ({ gateway }) => {
+        // The whole loop: checkout counts the use; the reservation fails because the stock is
+        // gone; the saga cancels the order; Orders publishes OrderCancelledEvent with the cart id;
+        // Coupons.API (over the event bus) gives the use back.
+        const admin = await gateway('admin');
+        const customer = await gateway('customer');
+        const product = await findProductInStock(customer);
+        const code = uniqueCouponCode('BACK');
+        const id = await createCoupon(admin, code, 0.01, { maxUsesPerUser: 1 });
+        const before = await getCheckoutHealth(admin);
+        let originalStock: number | undefined;
+
+        try {
+            await emptyCart(customer, 'customer');
+            await addToCart(customer, product, 1);
+            const applied = await customer.post('/api/carts/coupon', { data: { couponCode: code } });
+            expect(applied.status(), await applied.text()).toBe(200);
+
+            // The cart does not check stock, so emptying it now makes the reservation fail.
+            originalStock = await setProductStock(admin, product.id, 0);
+
+            const checkout = await checkOut(customer, 'customer', product, 1);
+            expect(checkout.status(), await checkout.text()).toBe(200);
+            expect((await getAdminCoupon(admin, id)).usedCount).toBe(1);
+
+            await expect.poll(async () => (await getCheckoutHealth(admin)).failedAtStockReservation, { timeout: 90_000 })
+                .toBe(before.failedAtStockReservation + 1);
+            await expect.poll(async () => (await getAdminCoupon(admin, id)).usedCount, { timeout: 60_000 }).toBe(0);
+        } finally {
+            if (originalStock !== undefined) await setProductStock(admin, product.id, originalStock);
+            await setCouponStatus(admin, id, false);
+            await emptyCart(customer, 'customer');
         }
     });
 

@@ -75,6 +75,33 @@ export async function findProductInStock(api: APIRequestContext, minStock = 1): 
     return product;
 }
 
+/** `GET /api/products/{id}`: every field `PUT /api/products` needs back. */
+interface ProductDetails extends Product {
+    description: string;
+    catalogTypeId: number | null;
+    imageUrl: string;
+}
+
+/**
+ * Sets a product's stock through `PUT /api/products` (the admin form's call), keeping every other
+ * field. Sent without a version, so it is last-write-wins. Returns the stock it replaced.
+ */
+export async function setProductStock(api: APIRequestContext, productId: string, stock: number): Promise<number> {
+    const current = (await json<ResultModel<ProductDetails>>(await api.get(`/api/products/${productId}`), `GET /api/products/${productId}`)).data;
+    await json<ResultModel<boolean>>(await api.put('/api/products', {
+        data: {
+            id: current.id,
+            name: current.name,
+            price: current.price,
+            description: current.description,
+            catalogTypeId: current.catalogTypeId,
+            imageUrl: current.imageUrl,
+            stock,
+        },
+    }), 'PUT /api/products');
+    return current.stock;
+}
+
 /** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
 export async function emptyCart(customer: APIRequestContext, role: Role): Promise<void> {
     const userId = oidcUser(role).profile.sub;

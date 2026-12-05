@@ -53,7 +53,8 @@ public class ReserveProductStock
 
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsList = request.Items.ToList();
+            // A null list from a malformed message is declined like an empty one, not thrown.
+            var itemsList = (request.Items ?? []).ToList();
 
             if (itemsList.Count == 0)
             {
