@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:21:20Z
-updatedUtc: 2026-12-05T07:06:52Z
+updatedUtc: 2026-12-05T07:40:00Z
 completedUtc: null
 tags: [security, dependencies, nuget, frontend, identity]
 ---
@@ -19,7 +19,7 @@ struck through as skipped. Do not maintain progress anywhere else.
 # SEC-DEPS-003 — Dependency updates since SEC-DEPS-002
 
 > **Status note (2026-12-05):** implementation done; lead review done and e2e passed (48/48, AC-10
-> ticked). Waiting on the lead's run of `language.spec.ts` for AC-8 (EN → VI → EN).
+> ticked; `language.spec.ts` passed, AC-8 ticked). Waiting on PR merge.
 
 ## Plan
 *Approved by the user before Step 2 starts.*
@@ -147,7 +147,7 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
         OQ-2 matrix, frontend-spa minimatch wording — `pnpm --dir tests/e2e typecheck` exit 0
   - [x] Lead e2e for AC-10 — 2026-12-05 on `331840b`: `pnpm --dir tests/e2e test` 48 passed;
         `auth.setup.ts` and `auth-logout.spec.ts` passed on Duende 7.4.15
-  - [ ] Lead run of `language.spec.ts` for AC-8 (EN → VI → EN) — pending lead e2e; the lead ticks AC-8
+  - [x] Lead run of `language.spec.ts` for AC-8 (EN → VI → EN) — 2026-12-05 on `1d99d99`: 1 passed
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — `docs/architecture/overview.md` (Licensing),
         `docs/PACKAGE_MANAGEMENT.md` (advisories and deprecations)
@@ -283,3 +283,6 @@ the SPA signed out" passed (4.5s); the three Vietnamese specs passed (`coupons.s
 added `tests/e2e/tests/language.spec.ts` "switches the navbar from English to Vietnamese and back"
 (signed out; Login button and selector label checked after each switch) plus its README row;
 typecheck exit 0. AC-8 stays open for the lead's run of it.
+
+Lead run of `language.spec.ts` (`1d99d99`) against a running stack: `1 passed` — EN → VI → EN
+verified; AC-8 ticked. All ACs are met; the ticket waits on PR merge (then `completed` / spec `shipped`).
