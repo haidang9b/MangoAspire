@@ -1,11 +1,11 @@
 ---
 id: REL-SAGA-001
 kind: bug
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:24:32Z
-updatedUtc: 2026-12-05T01:26:20Z
-completedUtc: null
+updatedUtc: 2026-12-05T03:45:09Z
+completedUtc: 2026-12-05T02:58:19Z
 tags: [checkout-saga, idempotency, rabbitmq, payments, reliability]
 ---
 
@@ -316,7 +316,7 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   `85069c0` docs(checkout-saga), `24e400e` review fix, `55bfccd` docs; after the merge with master:
   `f3fa1f2` (merge), `23202cc` fix(checkout-saga), `1fe4c56` docs(checkout-saga), `b6b7d79`
   docs(specs), then the ticket update
-- PRs: #53 (merged as `bb6706f`); review follow-ups on `fix/REL-SAGA-001-review-followups`
+- PRs: #53 (merged as `bb6706f`); review follow-ups #59 (merged as `eba5489`)
   (from `bb6706f`), no PR opened by instruction
 - Spec: [specs/saga-idempotency/](../../../specs/saga-idempotency/spec.md) (written after
   implementation, at the merge)
@@ -668,3 +668,8 @@ PR #53 was merged (`bb6706f`) while the review ran; the review approved it with 
 - `dotnet ef migrations has-pending-model-changes` (saga): `No changes have been made to the model since the last migration.`
 - `scripts/sync-agent-harness.ps1 -Check`: `harness check: OK`.
 - Not run (instruction): AppHost, Docker, e2e; no PR opened.
+- 2026-12-05 (lead): PR #59 (review follow-ups) merged into master as `eba5489`, after #53
+  (`bb6706f`). Status completed, spec `specs/saga-idempotency/` shipped. Still open: AC-14's second
+  half (no "ignoring" line in the orchestrator log for a single checkout; the e2e half passed) and
+  the Payments processed-message store (a duplicate payment command still charges twice in the
+  simulation), both also listed in the audit backlog's follow-ups section.

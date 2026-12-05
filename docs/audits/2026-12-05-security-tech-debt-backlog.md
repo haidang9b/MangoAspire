@@ -345,7 +345,7 @@ Several handlers publish to RabbitMQ before their database transaction commits, 
 
 ### 6. REL-SAGA-001 — Make the checkout saga and payments idempotent
 
-> **Partly done:** the saga side, in #53 (squash `bb6706f`) and its review follow-ups #59 (`eba5489`), 2026-12-05. Spec: `specs/saga-idempotency/`. A saga start is de-duplicated by `SourceEventId` and a partial unique index on `cart_id`; every step checks the expected state, with an `xmin` concurrency token; command ids are deterministic per saga and step; the `throw-fake-exception` hook is gone; the duplicate-delivery tests for the orchestrator pass. **Remaining:** Payments (step 4). Payments.API has no database and no processed-message store, so a redelivered or re-published `CreatePaymentCommand` charges again in the simulation; the merged work recorded this as a follow-up and no ticket holds it yet (follow-up 1). The Postgres-backed race tests went to TEST-INT-001, and spec AC-14 (orchestrator log on a running AppHost) is open.
+> **Partly done:** the saga side, in #53 (squash `bb6706f`) and its review follow-ups #59 (`eba5489`), 2026-12-05. Spec: `specs/saga-idempotency/`. A saga start is de-duplicated by `SourceEventId` and a partial unique index on `cart_id`; every step checks the expected state, with an `xmin` concurrency token; command ids are deterministic per saga and step; the `throw-fake-exception` hook is gone; the duplicate-delivery tests for the orchestrator pass. **Remaining:** Payments (step 4). Payments.API has no database and no processed-message store, so a redelivered or re-published `CreatePaymentCommand` charges again in the simulation; the merged work recorded this as a follow-up and no ticket holds it yet (follow-up 1). The internal ticket `.agent/tickets/REL-SAGA-001/` is closed as `completed` for the saga scope, so Payments needs a new ticket. The Postgres-backed race tests went to TEST-INT-001, and spec AC-14 (orchestrator log on a running AppHost) is open.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -959,7 +959,7 @@ It also keeps positional Duende client config alive in the AppHost. Its only tes
 
 ### 24. CHORE-TICKETS-001 — Ticket and docs housekeeping
 
-> **Open,** and the list has grown. Merged but not `completed` on master: SEC-PCI-001, REL-OUTBOX-001, REL-SAGA-001, HARNESS-SPEC-FIRST-001 and LOW-STOCK-001 (`awaiting_approval`), and COUPON-ADMIN-001 (`in_progress`). `.agent/tickets/SEC-REGISTER-001/ticket.md` (`not_started`) duplicates SEC-AUTH-001's Admin self-registration fix. `architecture.md` still has the wrong ServiceDefaults path and still omits `Mango.Orchestrators.Tests`.
+> **Open,** and the list has grown. Merged but not `completed` on master: REL-OUTBOX-001, HARNESS-SPEC-FIRST-001 and LOW-STOCK-001 (`awaiting_approval`), and COUPON-ADMIN-001 (`in_progress`). SEC-PCI-001, REL-SAGA-001 and DATA-CONC-001 are closed (`completed`, specs `shipped`). `.agent/tickets/SEC-REGISTER-001/ticket.md` (`not_started`) duplicates SEC-AUTH-001's Admin self-registration fix. `architecture.md` still has the wrong ServiceDefaults path and still omits `Mango.Orchestrators.Tests`.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
