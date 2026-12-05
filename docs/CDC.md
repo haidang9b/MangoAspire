@@ -190,10 +190,14 @@ Stream retention is finite (`x-max-age: 30D`). When a consumer needs history old
 
 ```http
 POST /api/products/cdc-snapshots
+Authorization: Bearer <admin access token>
 Content-Type: application/json
 
 { "tables": ["public.products"] }
 ```
+
+The call needs an admin's access token (see the note below); without one it answers `401`, and a
+customer's token gets `403`.
 
 This inserts a row into `public.debezium_signal`, which the connector watches (`signal.enabled.channels=source`, `signal.data.collection=public.debezium_signal`). Debezium then re-emits every row of the named tables into the stream, interleaved with live changes and de-duplicated against its snapshot window.
 

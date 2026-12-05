@@ -69,6 +69,9 @@ changes the threshold on a settings page, and the chart reflects it on the next 
     the rest of `Products.API`.
   - The catalogue endpoints stay public. The existing `PUT /api/products` and
     `DELETE /api/products/{id}` are still open; closing them is separate work.
+    - Superseded (2026-12-05): SEC-AUTH-001 put `AdminOnly` on the `/api/products` group, which
+      closes the product writes and, by SEC-AUTH-002's OQ-3 (`specs/token-audience/`), stock levels.
+      Only the catalogue reads stay anonymous.
 - 34 seeded products. Returning all products unpaged is fine at this size.
 
 ## Approaches

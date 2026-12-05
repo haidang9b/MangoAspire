@@ -28,6 +28,7 @@ public static class ProductEndpoints
             .AllowAnonymous();
 
 
+            // Admin-only through the group default (SEC-AUTH-002, OQ-3): only the admin inventory page reads it.
             group.MapGet("/stock-levels", async (ISender sender) =>
             {
                 var result = await sender.SendAsync(new GetStockLevels.Query());

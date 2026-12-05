@@ -21,6 +21,8 @@ away: it can no longer be applied to a cart, and a cart that already holds it is
   two writes are separate so a stale admin page cannot write back the field it did not change.
 - An `IsActive` flag on `Coupon` (existing rows stay active) and a unique index on `Code`.
 - The public lookup `GET /api/coupons/{code}` returns no coupon for an inactive code.
+  - Superseded in part (2026-12-05): the lookup now requires a signed-in caller with the `mango`
+    scope (`specs/token-audience/`, OQ-1). The inactive-coupon rule is unchanged.
 - JWT bearer authentication in Coupons.API and an `Admin` policy: the `mango` scope plus the admin role.
 - SPA page `/admin/coupons`, linked from the navbar for admins, EN + VI strings.
 

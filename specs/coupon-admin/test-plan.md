@@ -26,7 +26,8 @@ no unit-test runner, so its AC maps to lint/build plus the Playwright suite. "In
   update changes amount and active flag; inactive coupon is invisible to the public lookup.
 - Priority 2: validators refuse empty, over-long and malformed codes and non-positive amounts.
 - Priority 3: duplicate code in another letter case; unknown id on update; anonymous, customer and
-  scope-less callers refused; public lookup still anonymous.
+  scope-less callers refused; public lookup still anonymous. (Superseded 2026-12-05: the lookup now
+  refuses anonymous callers, `specs/token-audience/` OQ-1.)
 - Priority 4: SPA create/edit modal, deactivate/reactivate buttons, navbar link, VI strings.
 
 ## Risks
