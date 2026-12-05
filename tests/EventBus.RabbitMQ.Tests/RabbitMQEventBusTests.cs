@@ -72,9 +72,9 @@ public sealed class RabbitMQEventBusTests : IDisposable
     }
 
     [Fact]
-    public async Task OnMessageReceived_When_FakeExceptionRequested_Then_LogsOmitCardData()
+    public async Task OnMessageReceived_When_BodyContainsFormerFaultHookText_Then_HandlesMessageNormally()
     {
-        // Arrange
+        // Arrange: the removed test hook dead-lettered any message containing this user-typeable text.
         _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
         using var bus = CreateBus();
 
@@ -82,9 +82,9 @@ public sealed class RabbitMQEventBusTests : IDisposable
         await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "throw-fake-exception")));
 
         // Assert
-        var warning = _logger.Entries.Where(e => e.Level == LogLevel.Warning).ShouldHaveSingleItem();
-        warning.Text.ShouldContain(nameof(InvalidOperationException));
-        _logger.Entries.ShouldAllBe(e => !e.Text.Contains(CardNumber));
+        _handler.Verify(h => h.HandleAsync(It.Is<IntegrationEvent>(e =>
+            ((CardPaymentRequestedTestEvent)e).FirstName == "throw-fake-exception")), Times.Once);
+        _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
     }
 
     private RabbitMQEventBus CreateBus()

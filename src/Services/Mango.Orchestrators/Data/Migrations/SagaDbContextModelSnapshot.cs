@@ -101,6 +101,10 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
+                    b.Property<Guid?>("SourceEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_event_id");
+
                     b.Property<int>("StatusId")
                         .HasColumnType("integer")
                         .HasColumnName("status_id");
@@ -114,8 +118,23 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("user_id");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_checkout_saga_states");
+
+                    b.HasIndex("CartId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_checkout_saga_states_cart_id")
+                        .HasFilter("status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL");
+
+                    b.HasIndex("SourceEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_checkout_saga_states_source_event_id");
 
                     b.ToTable("checkout_saga_states", (string)null);
                 });

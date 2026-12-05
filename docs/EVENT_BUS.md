@@ -185,15 +185,15 @@ entities or its `Added` outbox rows.
 
 ### Known limits
 
-- **Merge order: REL-OUTBOX-001 must merge after, or together with, REL-SAGA-001.** On its own,
-  the orchestrator creates each command with a random `Guid.NewGuid()` Id and has no status
-  guards, so `EnqueueAsync`'s de-duplication never triggers there: a redelivered
-  `OrderCreatedEvent` or `StockReservedEvent` (for example republished by a relay whose claim
-  expired) re-runs the step and reserves stock or charges a second time. "A replay no longer
-  publishes twice" holds only once REL-SAGA-001's deterministic command Ids and status guards are in.
+- **Merge order.** REL-OUTBOX-001 reached master before REL-SAGA-001. A build between the two
+  creates each orchestrator command with a random `Guid.NewGuid()` Id and has no status guards, so
+  a redelivered `OrderCreatedEvent` or `StockReservedEvent` (for example republished by a relay
+  whose claim expired) re-runs the step and reserves stock or charges a second time. REL-SAGA-001
+  closes that: deterministic command Ids, status guards, and a replayed saga step that enqueues
+  nothing ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#idempotency)).
 - Once a Published row has been pruned (`PublishedRetention`), a replay that re-sends the same Id
   inserts and publishes it again. Orders.API and Products.API de-duplicate that; Payments.API does
-  not.
+  not. The orchestrator re-sends nothing on a replay.
 - If the first copy of a command holds its transaction for a long time, a concurrent duplicate
   waits on the processed-message insert and can time out and be dead-lettered. That is noise, not
   loss: the first copy commits the work.

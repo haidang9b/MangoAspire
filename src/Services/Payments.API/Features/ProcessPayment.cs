@@ -39,7 +39,14 @@ public class ProcessPayment
             logger.LogInformation("Processing payment for Order {OrderId}, Amount: {Amount}",
                 request.OrderId, request.OrderTotal);
 
-            // Simulate payment processing delay
+            // Simulated provider call. The saga's CorrelationId is the idempotency key (one charge per
+            // checkout), but nothing is charged here, so it is only logged. A real provider call must
+            // pass it, so the provider can de-duplicate a redelivered or re-published
+            // CreatePaymentCommand. Until then, and until Payments has a processed-message store of
+            // its own (REL-SAGA-001 follow-up), nothing here stops a second charge.
+            var idempotencyKey = request.CorrelationId;
+            logger.LogInformation("Charging order {OrderId} with idempotency key {IdempotencyKey}",
+                request.OrderId, idempotencyKey);
             await Task.Delay(100, cancellationToken);
 
             // No outbox here (no database), so bound the direct publish: the bus's own retries could
