@@ -71,8 +71,17 @@ the service (its HTTP API keeps working).
 | Start-up threw after the connection opened (e.g. `ACCESS_REFUSED`, a queue declared with other arguments) | `Unhealthy`, with the exception; also logged at Error |
 | Consumer channel closed (e.g. the broker restarted, until the client recovers it) | `Unhealthy` |
 
-A failed start-up is not retried: the realistic causes are configuration errors. Fix the cause and
+A connection that drops while the consumer is being set up (the connection or channel closed under
+it, a socket error) sends the start-up back to the connection wait, with a capped backoff. A
+channel-level refusal (403 access refused, 404 not found, 405 resource locked, 406 precondition
+failed) or any unexpected error is not retried: those are configuration errors. Fix the cause and
 restart the service. `RabbitMqStreamConsumer` (CDC) is not covered by this check yet.
+
+The bus also implements `IEventBusConsumerStatus` (`EventBus/Abstractions`): `ConsumingSince` is
+when the consumer last started receiving without a break, `null` while it is starting, failed, or
+its channel is closed (the channel's shutdown resets it; the next read after it reopens starts a new
+period). The orchestrator's saga timeout sweeper waits for a whole timeout of consuming before it
+compensates anything ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#timeouts)).
 
 ```bash
 curl -k https://localhost:<service-port>/health   # Development only, like every ServiceDefaults endpoint

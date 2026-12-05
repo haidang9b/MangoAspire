@@ -134,6 +134,43 @@ sub-item, with each test or command in backticks:
   the `failedByTimeout` key and includes it in the Failed tile; it typechecks. (OQ-6)
   - Evidence: `pnpm --dir tests/e2e typecheck` -> `tsc --noEmit`, exit 0. `checkout-health.spec.ts` lists `failedByTimeout` in the key list and in the Failed tile sum; the run itself is with the lead's e2e (AC-5, AC-10).
 
+- [x] AC-32: Given the orchestrator's event-bus consumer is not consuming, or has consumed without
+  a break for less than `SagaTimeout:Timeout` (just after a restart, during or after a broker
+  outage), when a sweep is due, then no saga is timed out. (OQ-8)
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   163`. xUnit `SweepAsync_When_ConsumerHasNotConsumedForAWholeTimeout_Then_TimesOutNothing`, `SweepAsync_When_ConsumerHasConsumedForAWholeTimeout_Then_Sweeps`, `SweepAsync_When_OrchestratorJustRestartedWithAPaidSagaStuck_Then_LeavesItForItsQueuedReply`. The first theory has 3 cases.
+- [x] AC-33: Given the RabbitMQ consumer, then `ConsumingSince` is null before it consumes and after
+  a failed start-up, set once it consumes, null while its channel is closed, and a new, later value
+  once the channel is open again. (OQ-8)
+  - Evidence: `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj` -> `Passed!  - Failed:     0, Passed:    19`. xUnit `ConsumingSince_When_ConsumerStartsThenItsChannelCloses_Then_IsSetResetAndRestarted`, `ConsumingSince_When_SetupFails_Then_StaysNull`.
+- [x] AC-34: Given a stuck saga whose awaited command (`create-order` in Started, `reserve-stock` in
+  OrderCreated, `create-payment` in StockReserved) is still Pending or Failed in the outbox, when it
+  times out, then that row is deleted in the same save as the compensation. (OQ-8)
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   163`. xUnit `TimeOutAsync_When_AwaitedCommandNeverLeftTheOutbox_Then_DeletesItWithTheCompensation`, `TimeOutAsync_When_AwaitedCommandEndedFailed_Then_DeletesItSoAnOperatorRetryCannotSendIt`, `DiscardUnsentCommandAsync_When_CommandNeverLeftTheOutbox_Then_TheNextSaveDeletesIt`, `DiscardUnsentCommandAsync_When_CommandPublishedOrNotStored_Then_ReportsItWentOut`. The first theory has 3 cases.
+- [x] AC-35: Given that command InProgress (a relay is publishing it), or claimed by a relay between
+  the timeout's read and its save, when the sweep reaches the saga, then the saga is left unchanged
+  for the next sweep. (OQ-8)
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   163`. xUnit `TimeOutAsync_When_AwaitedCommandIsBeingPublished_Then_LeavesTheSagaForTheNextSweep`, `TimeOutAsync_When_RelayClaimsTheCommandBeforeTheSave_Then_RechecksAndLeavesTheSaga`, `DiscardUnsentCommandAsync_When_CommandIsBeingPublished_Then_ReportsItAndKeepsIt`, `DiscardUnsentCommandAsync_When_RelayClaimsTheRowBeforeTheSave_Then_TheSaveIsALostRaceAndTheRowStays`.
+- [x] AC-36: Given a saga timing out in StockReserved whose `CreatePaymentCommand` was published, when
+  it is compensated, then the timeout is logged at Error with "payment outcome unknown" and the
+  correlation id; when the command was discarded unsent, at Warning. (OQ-8)
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   163`. xUnit `TimeOutAsync_When_StockReservedAndThePaymentCommandWentOut_Then_LogsPaymentOutcomeUnknownAtError`, `TimeOutAsync_When_PaymentCommandWasNeverSent_Then_LogsAWarningNotAnError`.
+- [x] AC-37: Given the connection drops while the consumer is being set up, when the start-up
+  continues, then it waits for the connection again and ends consuming (Healthy); a channel-level
+  refusal (403, 406) ends Unhealthy without a retry.
+  - Evidence: `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj` -> `Passed!  - Failed:     0, Passed:    19`. xUnit `StartAsync_When_ConnectionDropsDuringSetup_Then_WaitsForItAgainAndConsumes`, `StartAsync_When_ChannelRefusesTheSetup_Then_ReportsUnhealthyWithoutRetrying`. The theory has 2 cases.
+- [x] AC-38: Given a `TimedOut` saga whose `release-stock` command is already in the outbox, when a
+  late `StockReservedEvent` arrives (or is redelivered), then nothing is enqueued or saved.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> `Passed!  - Failed:     0, Passed:   163`. xUnit `OnStockReservedAsync_When_ReleaseIsAlreadyInTheOutbox_Then_ChangesNothing`, `OnStockReservedAsync_When_LateReservationDeliveredTwice_Then_CommitsOneReleaseAndSavesOnce`.
+- [x] AC-39: Given a failure, then `CheckoutFailedEvent.CheckedOutAt` is the checkout time (the
+  `CartCheckedOutEvent`'s creation time); when ShoppingCart handles an event whose checkout is more
+  than 1 hour old, then no cart is created or changed and it is logged, and within 1 hour the cart
+  is restored. (OQ-9)
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> `Passed!  - Failed:     0, Passed:    54`. xUnit `HandleAsync_When_CheckoutIsOlderThanTheRestoreBound_Then_LeavesTheCartAlone`, `HandleAsync_When_CheckoutIsWithinTheRestoreBound_Then_RestoresTheCart`, `HandleAsync_When_CheckoutFailedEventArrives_Then_SendsRestoreCartKeyedOnTheEventId`. Orchestrator: `OnStockFailedAsync_When_StockReservationFails_Then_EnqueuesCheckoutFailedEventWithTheCart` asserts `CheckedOutAt`.
+- [x] AC-40: Given a restore whose new cart collides with the customer's concurrent first add-to-cart
+  on `ix_cart_headers_user_id`, when it is saved, then it rolls back to its savepoint and merges the
+  lines into the cart that won, instead of being dead-lettered.
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> `Passed!  - Failed:     0, Passed:    54`. xUnit `HandleAsync_When_FirstAddToCartWinsTheRace_Then_MergesIntoThatCart`.
+
 ## Non-functional
 - [x] Security: no new endpoint or unauthenticated surface; `CheckoutFailedEvent` carries no card
   data or payment token.

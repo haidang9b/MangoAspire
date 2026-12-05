@@ -2,7 +2,7 @@
 
 **Status:** approved
 **Owner:** Dang Phan
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-05 (code-review fixes: OQ-8, OQ-9, AC-32 … AC-40)
 
 ## Problem
 Backlog item 14 (REL-SAGA-002, P2, severity medium) in
@@ -51,7 +51,9 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
 - **ShoppingCart — restore (OQ-1, OQ-7):** a `RestoreCart` identified command behind a
   `CheckoutFailedEvent` subscription rebuilds the cart from the event: a new cart when the customer
   has none, otherwise merged into their current one. ShoppingCart gains `IdentifiedBehavior` and a
-  `processed_messages` table, so a redelivered event restores once.
+  `processed_messages` table, so a redelivered event restores once. A checkout more than 1 hour old
+  (`CheckoutFailedEvent.CheckedOutAt`) is not restored (OQ-9). A restore that collides with the
+  customer's concurrent first add-to-cart merges into the cart that won (savepoint, as `UpsertCart`).
 - **Timeout sweeper (OQ-2, OQ-3):** `SagaTimeoutSweeper`, a `BackgroundService` in
   `Mango.Orchestrators`, finds sagas waiting in `Started`, `OrderCreated`, `StockReserved` or
   `CompletingOrder` for longer than `SagaTimeout:Timeout` (default 15 minutes), every
@@ -66,15 +68,23 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
   | `CompletingOrder` | unchanged | nothing: the payment was taken. Logged at Error for an operator; reported again one timeout later |
 
   A late reply to a `TimedOut` saga undoes what it brought: a late `OrderCreatedEvent` cancels that
-  order, a late `StockReservedEvent` releases the stock, a late `PaymentSucceededEvent` is logged at
-  Error (charged for a cancelled order: refund by hand). `TimedOut` joins
-  `CheckoutSagaState.FailedStatuses`, so the cart can check out again (migration for the partial
-  index).
+  order, a late `StockReservedEvent` releases the stock (once: nothing when the release is already
+  in the outbox), a late `PaymentSucceededEvent` is logged at Error (charged for a cancelled order:
+  refund by hand). `TimedOut` joins `CheckoutSagaState.FailedStatuses`, so the cart can check out
+  again (migration for the partial index).
+
+  After a restart or an outage (OQ-8): the sweeper runs only once the orchestrator's consumer has
+  been consuming without a break for a whole timeout (`IEventBusConsumerStatus.ConsumingSince`);
+  and a timeout deletes the saga's awaited command (`create-order`, `reserve-stock`,
+  `create-payment`) in the same save when it never left the outbox (Pending or Failed), and leaves
+  the saga for the next sweep while a relay is publishing it. A `StockReserved` timeout whose
+  payment command went out is logged at Error ("payment outcome unknown").
 - **Consumer health (OQ-4):** `RabbitMQEventBus` keeps its consumer setup as an observed task and
   records its outcome; a `rabbitmq-consumer` health check, registered by `AddRabbitMQEventBus` and
   served on the existing `/health` endpoint, reports Healthy while consuming, Degraded while
   starting, Unhealthy when the setup failed or the consumer channel is closed. Startup is not
-  blocked and the service is not stopped.
+  blocked and the service is not stopped. A connection lost during the setup is retried after the
+  connection wait; a channel-level refusal (403/404/405/406) is not.
 - **Checkout health (OQ-6):** `CompletingOrder` counts as in progress (reached stock reserved);
   `TimedOut` counts as checked out and in a new `failedByTimeout` bucket, shown as "Timed out" on
   the admin page (EN and VI).
@@ -116,8 +126,26 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
   `FindStuckAsync`); `RestoreCart` uses the `DbContext` directly. No new endpoint.
 - **Frontend:** `CheckoutHealthDto` mirror and the failure list on `AdminCheckoutHealthPage`, EN/VI
   strings; strict TypeScript.
-- Assumption: a saga's `UpdatedDate` is set on every save (`SagaRepository`), so it is the time the
-  saga entered its current status.
+- Assumption: a saga's `UpdatedDate` is the time of its last save (`SagaRepository`). A transition
+  sets it, and so do a `CompletingOrder` report and a late reply to a `TimedOut` saga, so for a saga
+  still in a watched status it is the time it entered that status or was last reported.
+
+## Risks
+- **A lost or late payment reply** (Payments publishes directly today; REL-PAY-001 adds an outbox
+  on another branch): the `StockReserved` timeout cancels an order whose payment may have gone
+  through. Logged at Error with the correlation id ("payment outcome unknown"); a payment that
+  arrives later is logged at Error too. No refund operation exists: refund by hand.
+- **Stock left reserved after an `OrderCreated` timeout** when Products reserved but its
+  `StockReservedEvent` outbox row ended `Failed`: the timeout releases nothing. Remedy: retry
+  Products' Failed row; the late event releases the stock. Follow-up: a reservation record in
+  Products keyed by correlation id, so a release can be decided there.
+- **A saga stuck in `CompletingOrder`** (paid) needs an operator; it is reported at Error once per
+  timeout.
+- **Dashboard counts can go down:** a running saga that times out leaves "order created" and "stock
+  reserved" (it counts as checked out only).
+- Follow-ups (no migration now): a partial index on `(status_id, updated_date)` for
+  `FindStuckAsync`; health reporting for `RabbitMqStreamConsumer`; `WithHttpHealthCheck` in the
+  AppHost; a refund command in Payments.
 
 ## Open questions
 - [x] OQ-1: When a checkout saga fails, should ShoppingCart restore the cart from a `CheckoutFailedEvent`, or should checkout soft-delete the cart until the saga completes? — owner: PO (Dang Phan)
@@ -127,6 +155,8 @@ Backlog item 14 (REL-SAGA-002, P2, severity medium) in
 - [x] OQ-5: Is follow-up 6 (control characters accepted at checkout) in scope for this ticket? — owner: PO (Dang Phan)
 - [x] OQ-6: How should the checkout-health dashboard count checkouts that timed out? — owner: PO (Dang Phan)
 - [x] OQ-7: When a cart is restored and the customer already has a new cart, what happens to the two? — owner: PO (Dang Phan)
+- [x] OQ-8: After an orchestrator restart or a broker outage, when replies (or the saga's own commands) may still be queued, when may the sweeper time sagas out? — owner: PO (Dang Phan)
+- [x] OQ-9: Should a cart be restored from a checkout that failed long ago, when the customer may have moved on or bought again? — owner: PO (Dang Phan)
 
 ## Related
 - Ticket: `.agent/tickets/REL-SAGA-002/ticket.md`

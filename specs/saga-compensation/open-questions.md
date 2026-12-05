@@ -447,3 +447,133 @@ cart within its usual rules. Trade-off accepted: quantities can combine.
 
 ### Information gaps
 - None.
+
+## OQ-8 — After an orchestrator restart or a broker outage, when replies (or the saga's own commands) may still be queued, when may the sweeper time sagas out?
+
+**Owner:** PO (Dang Phan) · **Outcome:** needs-decision · **Depends on:** OQ-3 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — sweep only after a whole timeout of unbroken consuming, and delete the saga's unsent command with the compensation)
+
+**Traced to:** AC-32, AC-33, AC-34, AC-35, AC-36
+
+### Problem statement
+OQ-3 decided what a timeout does per state, assuming a saga past the timeout is stuck. The code
+review showed two cases where it is only delayed: replies queued while the orchestrator was down,
+and the saga's own commands still waiting in the outbox during a broker outage. Timing those sagas
+out cancels orders that then get paid. We must decide when the sweeper may act.
+
+### Background & business context
+- Fact: the sweeper's first sweep ran at start-up, in parallel with the consumer start-up, and needs only Postgres (code review C1, scenarios A and B; `Sagas/SagaTimeoutSweeper.cs` before this change).
+- Fact: replies wait in the orchestrator's durable queue while it is down (`docs/EVENT_BUS.md` → Subscribing flow).
+- Fact: the outbox relay publishes oldest first (`OrderBy(m => m.CreatedAt)`, `Mango.Infrastructure/Outbox/OutboxProcessor.cs`), so a Pending `create-payment` row goes out before the compensation rows written later.
+- Fact: outbox rows carry a concurrency stamp that every relay claim changes (`OutboxMessage.ConcurrencyStamp`, `IsConcurrencyToken()`).
+- Fact: Payments.API has no refund operation (OQ-3).
+- Goal: compensate sagas that are really stuck, never ones whose replies are merely delayed.
+
+### Business impact
+- Users / UX: without a guard, a restart or an outage longer than the timeout turns paid checkouts into cancelled orders with restored carts, inviting a second purchase.
+- Business process & revenue: refunds by hand, up to 50 per minute, after every such incident.
+- Technical & data: the event bus exposes how long its consumer has consumed; the timeout reads and may delete the saga's own outbox row.
+- Operations & support: no compensation for one timeout after each start; fewer incident clean-ups.
+- Compliance & risk: refunds.
+- Downstream: Mango.Orchestrators, EventBus.RabbitMQ, `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`.
+- Cost of delay: every deploy or broker blip longer than 15 minutes risks bulk cancellations of paid orders.
+
+### Assumptions & constraints
+- Assumption: once the consumer has consumed without a break for a whole timeout, the replies queued during a restart or an outage have arrived — confirm with the tech lead (a backlog larger than a timeout's worth would break it).
+- Constraint: no new column on the shared dev database (lead brief).
+
+### Available options
+- **A — Gate and discard:** the sweeper runs only after the consumer has consumed for a whole timeout without a break; a timeout deletes the saga's awaited command in the same save when it is Pending or Failed, and skips the saga while a relay is publishing it. Pros: covers restart and broker outage; a never-sent payment can never charge. Cons: no compensation for one timeout after each start; more code in the event bus and the repository.
+- **B — Longer timeout only:** e.g. 60 minutes. Pros: no code. Cons: still wrong for any outage longer than the timeout; carts held an hour (rejected in OQ-2).
+- **C — Manual pause:** a setting to disable the sweeper during incidents. Pros: simple. Cons: relies on someone remembering; nobody pauses for a routine restart.
+
+### Evaluation matrix
+| Criterion | A | B | C |
+|---|---|---|---|
+| Business value | High: no bulk cancellations of paid orders | Low: only shifts the threshold | Medium: works when someone acts |
+| Operational impact (lower is better) | Low: automatic | Medium: longer cart and stock holds | High: a manual step per incident |
+| Development effort (lower is better) | Medium | Low | Low |
+| Risk / compliance (lower is better) | Low | High: refunds after long outages | Medium: forgotten pauses |
+
+Same for all: technical feasibility (High).
+
+**Trade-off:** B and C are cheaper; A is the only one that holds without a person. Refund risk decides it.
+
+### PO recommendation & rationale
+**Recommend A.** The sweeper waits until the system has demonstrably been receiving again for a full
+timeout, and a command that never went out is withdrawn with the compensation, so a timeout cannot
+race its own payment. Trade-off accepted: after each start nothing is compensated for one timeout.
+
+### Risks & dependencies
+- Depends on OQ-3.
+- A reply lost after it was sent (Payments' direct publish) still leads to a timeout — mitigation: logged at Error with the correlation id ("payment outcome unknown"); REL-PAY-001 adds Payments' outbox.
+
+### Stakeholder decision / confirmation
+- **Decides:** PO, with the tech lead · **Question:** Gate the sweeper on a whole timeout of consuming and discard unsent commands (A)? · **Needed by:** before merge
+- **Until then:** nothing; this blocks the sweeper shipping.
+
+### Information gaps
+- None.
+
+## OQ-9 — Should a cart be restored from a checkout that failed long ago, when the customer may have moved on or bought again?
+
+**Owner:** PO (Dang Phan) · **Outcome:** recommended · **Depends on:** OQ-7 · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — no restore for a checkout more than 1 hour old, from the checkout time carried in the event)
+
+**Traced to:** AC-39
+
+### Problem statement
+OQ-7 merges a restored cart into the customer's current one. A saga that times out long after the
+checkout (after an outage, or an old one swept on first deploy) would put old items back into a
+cart the customer has since rebuilt or bought from, and they could buy twice. We must decide when a
+restore is too late.
+
+### Background & business context
+- Fact: a failure restores within seconds, a timeout about 15 minutes after checkout, more after an outage (OQ-2, OQ-8).
+- Fact: ShoppingCart deletes the cart at checkout and cart rows carry no timestamps (`ShoppingCart.API/Entities/CartHeader.cs`), so it cannot see whether the customer checked out again since.
+- Fact: the saga's context is the `CartCheckedOutEvent`, whose `CreationDate` is the checkout time (`EventBus/Events/IntegrationEvent.cs`).
+- Goal: give back carts that are still wanted, never resurrect stale ones.
+
+### Business impact
+- Users / UX: stale items reappearing in a live cart; a possible double purchase.
+- Business process & revenue: double orders, refunds.
+- Technical & data: one field on the event contract; a check in the restore slice.
+- Operations & support: support can rebuild a skipped cart from the logged correlation id.
+- Compliance & risk: None.
+- Downstream: Mango.Events, ShoppingCart.API, Mango.Orchestrators, `docs/CHECKOUT_SAGA.md`.
+- Cost of delay: the first deploy sweep could restore months-old carts.
+
+### Assumptions & constraints
+- Assumption: a customer whose checkout failed more than an hour ago has moved on — confirm with PO.
+- Constraint: no new column on the shared dev database; an event-shape change only (lead brief).
+
+### Available options
+- **A — Age bound in ShoppingCart:** `CheckoutFailedEvent` carries `CheckedOutAt`; ShoppingCart skips, and logs, a restore older than 1 hour. Pros: ShoppingCart decides it alone; no schema change. Cons: a proxy for "bought again"; after a long outage some wanted carts are not restored.
+- **B — Orchestrator checks for a later checkout:** skip when the same user started a later saga. Pros: precise. Cons: needs a saga start time (a new column, or querying the JSON context).
+- **C — Always restore:** OQ-7 as is. Pros: no work. Cons: stale carts and double purchases.
+
+### Evaluation matrix
+| Criterion | A | B | C |
+|---|---|---|---|
+| Business value | High: blocks stale restores | High | Low |
+| User experience | Medium: a late, still-wanted cart is not restored after a long outage | High | Low: stale items return |
+| Development effort (lower is better) | Low | High: schema or JSON queries | Low |
+| Risk / compliance (lower is better) | Low | Medium: a column on a shared database | Medium: double orders |
+
+Same for all: technical feasibility (High).
+
+**Trade-off:** B is precise but needs schema; C is free but harmful; what ShoppingCart can know
+without new state decides it for A.
+
+### PO recommendation & rationale
+**Recommend A, with a 1-hour bound.** It covers every normal failure and timeout, stops old sagas
+from resurrecting carts, and needs only the checkout time in the event. Trade-off accepted: after
+an outage of more than about half an hour, some carts are not restored (logged for support).
+
+### Risks & dependencies
+- Depends on OQ-7.
+
+### Stakeholder decision / confirmation
+- **Decides:** PO · **Question:** Skip restores of checkouts more than 1 hour old (A)? · **Needed by:** before merge
+- **Until then:** nothing.
+
+### Information gaps
+- None.

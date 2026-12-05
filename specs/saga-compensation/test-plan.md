@@ -51,6 +51,15 @@ exceptions, as in REL-SAGA-001; the repo has no database-backed integration test
 | AC-29 |      x       |             |            |        |     |
 | AC-30 |              |             |      x     |        |     |
 | AC-31 |              |             |      x     |        |  x  |
+| AC-32 |      x       |             |            |        |     |
+| AC-33 |      x       |             |            |        |     |
+| AC-34 |      x       |             |            |        |     |
+| AC-35 |      x       |             |            |        |     |
+| AC-36 |      x       |             |            |        |     |
+| AC-37 |      x       |             |            |        |     |
+| AC-38 |      x       |             |            |        |     |
+| AC-39 |      x       |             |            |        |     |
+| AC-40 |      x       |             |            |        |     |
 
 ## Scenarios
 - Priority 1 (main flow): payment succeeded → `CompletingOrder` → order completed → `Completed`
@@ -63,6 +72,11 @@ exceptions, as in REL-SAGA-001; the repo has no database-backed integration test
   that are not stuck or moved on mid-sweep (AC-17); two instances racing (AC-18); late replies after
   a timeout (AC-19, AC-20, AC-21); a failing saga does not stop the sweep (AC-23); consumer setup
   failure, start-up, closed channel (AC-25, AC-26, AC-27).
+- Priority 3b (review fixes): no sweep before a whole timeout of consuming, after a restart or an
+  outage (AC-32, AC-33); unsent awaited commands deleted, in-flight ones waited for (AC-34, AC-35);
+  "payment outcome unknown" at Error (AC-36); connection drops during the consumer set-up retried
+  (AC-37); a replayed late reservation changes nothing (AC-38); stale restores skipped (AC-39); the
+  first-cart race merges (AC-40).
 - Priority 4 (live stack, lead): over-stock restore (AC-10), a NUL in the first name with a short
   timeout (AC-24), `/health` (AC-28).
 

@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:22:20Z
-updatedUtc: 2026-12-05T07:20:00Z
+updatedUtc: 2026-12-05T09:30:00Z
 completedUtc: null
 tags: [checkout-saga, compensation, timeout, rabbitmq, health-checks, reliability]
 ---
@@ -119,10 +119,18 @@ handler), `tests/Services/Orders.API.Tests` (`CompleteOrder` enqueues the event)
 comes back (`tests/e2e/tests/checkout-health.spec.ts`), typechecked only.
 
 ### Risks and open questions
-OQ-1 … OQ-7 in `specs/saga-compensation/open-questions.md`, all decided under the user's blanket
-approval. Residual risks: a payment that succeeds after its saga timed out is charged for a
-cancelled order (logged at Error; no refund command exists); a saga stuck in `CompletingOrder`
-needs an operator.
+OQ-1 … OQ-9 in `specs/saga-compensation/open-questions.md`, all decided under the user's blanket
+approval (OQ-8 and OQ-9 added for the code review). Residual risks (also in the spec's Risks):
+- A payment that succeeds after its saga timed out is charged for a cancelled order (Error log; no
+  refund command exists).
+- A lost `PaymentSucceededEvent` (Payments publishes directly; REL-PAY-001 adds its outbox on
+  another branch): the StockReserved timeout cancels a paid order. Logged at **Error**, "payment
+  outcome unknown; check Payments for correlation id X".
+- An OrderCreated timeout when Products reserved but its `StockReservedEvent` outbox row ended
+  Failed leaves the stock reserved. Remedy: retry Products' Failed row (the late event releases).
+  Follow-up: a reservation record in Products keyed by correlation id.
+- A saga stuck in `CompletingOrder` needs an operator.
+- Checkout-health "order created" / "stock reserved" can go down when a running saga times out.
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -138,6 +146,7 @@ needs an operator.
 - [ ] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 629 passed, 0 failed; SPA lint + build clean; e2e typecheck clean
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 107 before, 107 after (`--no-incremental`)
+  - [x] Code-review fixes (C1, W1, W2, M1–M5, N1–N4) applied and verified — 2026-12-05
   - [ ] Lead review + e2e on the running stack (AC-5, AC-10, AC-24, AC-28 pending)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`, `tests/e2e/README.md` (update-docs preview step covered by the user's blanket approval)
@@ -149,8 +158,10 @@ needs an operator.
 - Branch: `fix/REL-SAGA-002-saga-compensation`
 - Commits: `de4b51e` docs(specs) spec; `9101417` fix(eventbus) consumer health; `55c22ad` feat(orders)
   `OrderCompletedEvent`; `04612ae` feat(cart) restore; `ffbf479` fix(checkout-saga) compensation,
-  completion, timeouts; `62f9941` feat(checkout-health) timed-out bucket + e2e; the docs/memory/ticket
-  commit follows them.
+  completion, timeouts; `62f9941` feat(checkout-health) timed-out bucket + e2e; `38a8c2a` docs.
+  Code-review fixes: `3438299` fix(eventbus) consumer uptime + set-up retry; `6212a7a`
+  fix(checkout-saga) sweep gate + unsent-command discard; `231c506` fix(cart) stale restores + race
+  merge; `c245c38` test(e2e) tolerant step counts; the docs/spec/ticket commit follows them.
 - PRs:
 - Files: `src/Services/Mango.Orchestrators/Sagas/`, `src/Services/Mango.Orchestrators/Repositories/`,
   `src/Services/Mango.Orchestrators/Features/CheckoutHealth/GetCheckoutHealth.cs`,
@@ -202,11 +213,49 @@ OQ-level decisions are in `specs/saga-compensation/open-questions.md`. Design ch
 - **`dotnet format`:** clean for every changed file; the 20 remaining findings (CHARSET,
   FINALNEWLINE) are in untouched files and exist on `origin/master`.
 
+### Code-review fixes (2026-12-05)
+- **C1 part 1 — sweep gate:** new `IEventBusConsumerStatus` (`EventBus/Abstractions`) with
+  `ConsumingSince`, implemented by `RabbitMQEventBus` (set when consuming starts, reset by the
+  channel's shutdown, read lazily so a closed channel reads null and a reopened one starts a new
+  period). An interface rather than a health-check lookup, because the sweeper needs a time, not a
+  status. The sweeper logs pause/resume once each.
+- **C1 part 2 — unsent command:** `ISagaRepository.DiscardUnsentCommandAsync` (Pending/Failed →
+  delete in the next save; InProgress → skip) and `FindCommandStateAsync`. Kept in the sanctioned
+  saga repository; the outbox row's existing concurrency stamp makes a relay claim in between a lost
+  race (no new locking). Compensation itself is unchanged by a discard (a discarded `reserve-stock`
+  means no reservation, which the no-release rule already assumes).
+- **OQ-8** (citing OQ-3) records the outage/restart decision; **OQ-9** (citing OQ-7) the stale-restore
+  bound. ACs appended as AC-32 … AC-40; none renumbered.
+- **W1:** a StockReserved timeout logs Error when the payment command went out, Warning when it was
+  discarded unsent (no charge possible).
+- **M2 — e2e:** kept the existing tests but made the "order created" / "stock reserved" asserts
+  tolerant: `expectStepDelta` allows one less per saga that timed out during the test
+  (`failedByTimeout` delta). Checked out, payment succeeded and the failure buckets stay exact (they
+  never go down). Asserting the run's own saga would need a per-saga endpoint, which is out of scope.
+- **M3 / OQ-9:** a 1-hour constant (`RestoreCart.MaxRestoreAge`), not a setting: one bound, decided
+  by the PO; `CheckedOutAt` is nullable and a null does not block a restore.
+- **M4:** the first-cart race takes a savepoint and merges, like `UpsertCart` (detaching a copy of
+  the lines: detaching while enumerating the navigation throws, found by the new test).
+- **M5:** implemented, not deferred: connection-level failures during the declares
+  (`OperationInterruptedException` other than 403/404/405/406, `BrokerUnreachableException`, socket,
+  IO) go back to the connection wait with a capped backoff; channel refusals and anything unexpected
+  stay Failed.
+- **N1:** the late-reservation handler returns false when `release-stock` is already stored.
+- **N2:** follow-up only — a partial index on `(status_id, updated_date)` for `FindStuckAsync`; no
+  migration now.
+- **N3:** `CartDetails.MaxCount` is the shared line limit; `UpsertCart.MaxLineQuantity` now aliases it.
+- **N4:** `docs/CHECKOUT_SAGA.md` lists `orders-domain.events` for every orchestrator command.
+- **W2:** the operator query is `WHERE status_id = 9`; spec and memory describe `UpdatedDate` as the
+  last save time.
+
 ## Gotchas
 - `SagaRepository` stamps `UpdatedDate` with `DateTime.UtcNow`, not the injected `TimeProvider`:
   tests that use the real repository need cut-offs relative to the real clock.
 - `BindConfiguration` needs `IConfiguration` registered in DI; a bare `ServiceCollection` in tests
   must add it.
+- EF InMemory has no transactions: a save that fails on the outbox row's concurrency token still
+  applies the saga's half in InMemory (Postgres rolls the whole `SaveChanges` back). Tests assert
+  the row, not the saga, for that race.
 - `dotnet ef migrations remove` tries to connect through the design-time factory's dummy connection
   string and fails; delete the files and restore the snapshot from git instead. Pass
   `--startup-project` too, or the tool picks up `docker-compose.dcproj`.
@@ -228,3 +277,9 @@ Tracked in `specs/saga-compensation/open-questions.md` (OQ-1 … OQ-7, all decid
 - Verified: `dotnet test MangoAspire.sln` 629 passed; warnings 107 → 107; SPA lint/build and e2e
   typecheck clean; spec lint clean. 27 of 31 ACs ticked; AC-5, AC-10, AC-24, AC-28 wait for the
   lead's run. Status `awaiting_approval`: implementation done; waiting on lead review + e2e.
+
+### 2026-12-05 (code-review fixes)
+- Applied C1 (sweep gate on consumer uptime; delete the saga's unsent awaited command), W1, W2,
+  M1–M5, N1–N4; added OQ-8 and OQ-9 and AC-32 … AC-40.
+- Verified: see the commit message of the review-fix commits and the final report (tests, warnings,
+  format, harness).
