@@ -6,7 +6,7 @@ open questions.
 
 ## OQ-1 — How does Payments.API get durable state to recognise a repeated payment command?
 
-**Owner:** Dang Phan · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — own PostgreSQL database with a payments table keyed by checkout)
+**Owner:** Dang Phan · **Outcome:** needs-decision · **Depends on:** none · **Status:** decided — the user (repo owner, acting PO), 2026-12-05, Claude Code lead session: "auto approved, auto choice": adopt the PO recommendation (A — own PostgreSQL database with a payments table keyed by checkout)
 
 **Traced to:** AC-7, AC-8, AC-9, AC-14
 
@@ -95,8 +95,9 @@ accepted: one more database and migration to operate.
   TEST-INT-001 follow-ups.
 
 ### Stakeholder decision / confirmation
-- **Decides:** Tech lead (repo owner) · **Question:** Does Payments.API get its own PostgreSQL
-  database with a payments table keyed by checkout (A)? · **Needed by:** before REL-PAY-001 Step 2
+- **Decides:** Tech lead with the security lead for SEC-PCI-001 (repo owner) · **Question:** Does
+  Payments.API get its own PostgreSQL database with a payments table keyed by checkout (A)? ·
+  **Needed by:** before REL-PAY-001 Step 2
 - **Until then:** the spec, acceptance criteria and the claim-race tests that do not depend on the
   storage choice.
 
@@ -227,8 +228,9 @@ whether to treat it as a repeat, reject it, report a failure or charge the diffe
   operator work. Cons: hides an integrity problem in a log line.
 - **B — Reject it to the dead-letter queue:** `DataVerificationException`; nothing charged, nothing
   written, the recorded payment and its result stand. Pros: matches provider semantics; the anomaly
-  is visible in `payments.queue.dlx`; the saga already has (or will get) the first result. Cons: an
-  operator must triage each one.
+  is visible in `payments.queue.dlx`; a same-correlation repeat's saga already has (or will get)
+  the first result. Cons: an operator must triage each one; a second saga for the same order gets
+  no result (see Risks).
 - **C — Publish `PaymentFailedEvent`:** Pros: the saga hears something. Cons: it can overtake the
   first result in the outbox and make the saga compensate (release stock, cancel the order) for an
   order that was charged.
@@ -242,7 +244,7 @@ whether to treat it as a repeat, reject it, report a failure or charge the diffe
 | Technical feasibility | High | High: the existing exception path | High | Low: no refunds exist |
 | Operational impact (lower is better) | Low: none | Medium: triage per message, expected to be rare | Medium: paid orders to reconcile | High: refunds to reconcile |
 | Development effort (lower is better) | Low | Low | Low | High |
-| Risk / compliance (lower is better) | Medium: anomalies go unnoticed | Low: nothing changes, alert raised | High: wrong compensation | High: charges without consent |
+| Risk / compliance (lower is better) | Medium: anomalies go unnoticed | Low: no payment changes, alert raised; a second saga for the same order is stranded (rare) | High: wrong compensation | High: charges without consent |
 
 Same for all: User experience (none for a legitimate checkout).
 
@@ -250,14 +252,21 @@ Same for all: User experience (none for a legitimate checkout).
 decides it: on a payment path an unexplained mismatch must be visible and must change nothing.
 
 ### PO recommendation & rationale
-**Recommend B.** A mismatched repeat changes nothing and lands where operators already look,
-consistent with how payment providers treat a reused key. Trade-off accepted: each such message
-needs a manual look, which should be rare.
+**Recommend B.** A mismatched repeat changes no payment and lands where operators already look,
+consistent with how payment providers treat a reused key; a `PaymentFailedEvent` instead (C) would
+cancel an order already paid under the first checkout. Trade-off accepted: each such message needs a
+manual look, which should be rare, and a second saga for the same order is left to the sweeper or
+an operator (see Risks).
 
 ### Risks & dependencies
 - Depends on OQ-1 (the recorded payment to compare with).
 - Replaying the rejected message from the dead-letter queue rejects it again — mitigation:
   `docs/CHECKOUT_SAGA.md` says to investigate, not replay.
+- A command for the same `OrderId` under a different `CorrelationId` (a second saga, C2) is
+  dead-lettered, so C2 gets no payment result and stays `StockReserved`, holding its stock —
+  mitigation: REL-SAGA-002's timeout sweeper (not merged yet) or manual clean-up by an operator.
+  Unlikely in practice: Orders.API creates a new `OrderId` for every saga. Publishing a
+  `PaymentFailedEvent` for C2 instead would cancel the order paid under the first saga.
 
 ### Stakeholder decision / confirmation
 - **Decides:** PO with the payments owner (repo owner) · **Question:** Is a repeat with different

@@ -294,11 +294,15 @@ recognised too.
 | Repeat | Result | Side effects |
 |--------|--------|--------------|
 | Same `CorrelationId`, `OrderId` and amount | The recorded result (success, or the recorded decline reason) | None: nothing charged or enqueued. The first result is already in the outbox. |
-| Same `CorrelationId` with another amount or order, or the same `OrderId` under another `CorrelationId` | `DataVerificationException`; the message goes to `payments.queue.dlx` | None: the recorded payment and its result stand. Investigate it; replaying it fails again. |
+| Same `CorrelationId` with another amount or order, or the same `OrderId` under another `CorrelationId` | `DataVerificationException`; the message goes to `payments.queue.dlx` | Nothing charged or written: the recorded payment and its result stand. Investigate it; replaying it fails again. For the same `OrderId` under another `CorrelationId`, that second saga gets no payment result and stays `StockReserved`, holding its stock until the REL-SAGA-002 timeout sweeper or an operator clears it. Unlikely in practice: Orders.API creates a new `OrderId` for every saga. |
 
 The charge runs while the claim is held. A real provider call in its place would keep the
-transaction open for its duration, and must pass the `CorrelationId` as its idempotency key: an
-attempt that rolls back is redelivered and calls the provider again with the same key.
+transaction open for its duration. An attempt that rolls back runs the charge again, in two ways:
+in-process, because `AddPostgresDbContext` enables `EnableRetryOnFailure` and `TxBehavior`'s
+execution strategy re-runs the whole handler after a transient failure of the outcome save or the
+commit; and on redelivery, after any other failure. The simulation only logs the charge twice. With
+a real provider, "charged once" holds only if every provider call passes the `CorrelationId` as its
+idempotency key, so the provider recognises each of those re-runs.
 
 **Before deploying:** drain `payments.queue` (let the running Payments.API finish it). A
 `CreatePaymentCommand` charged by the previous version has no `payments` row, so a redelivery after

@@ -40,11 +40,13 @@ sub-item, with each test or command in backticks:
     and no charge is logged). The collision is simulated as PostgreSQL reports it (23505 plus the
     index name); two real connections racing are a TEST-INT-001 follow-up. Red check: with the
     lost-race filter broken, both cases failed (`Failed!  - Failed:     3, Passed:    39`).
+    Simulated evidence accepted by the lead, 2026-12-05 review triage.
 - [x] AC-5: Given a payment recorded for a checkout, when a second payment row with the same
   `CorrelationId` or the same `OrderId` reaches the database, then a unique index rejects it.
-  - Evidence: xUnit `PaymentIndexes_When_ModelBuiltWithNpgsql_Then_OnePaymentPerCheckoutAndPerOrder`
+  - Evidence: xUnit `OnModelCreating_When_BuiltWithNpgsql_Then_OnePaymentPerCheckoutAndPerOrder`
     (2 cases); migration `20261205062755_Init` creates `ix_payments_correlation_id` and
-    `ix_payments_order_id` with `unique: true`.
+    `ix_payments_order_id` with `unique: true`. A database actually rejecting the duplicate is a
+    TEST-INT-001 follow-up; the model evidence was accepted by the lead, 2026-12-05 review triage.
 - [x] AC-6: Given `ProcessPayment.Validator`, when a command is validated, then its rules are
   unchanged: a missing payment token still passes and an order total of 0 still fails.
   - Evidence: xUnit `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`
@@ -66,7 +68,7 @@ sub-item, with each test or command in backticks:
 - [x] AC-9: Given the `payments` table, when its columns are inspected, then it stores the
   correlation id, order id, amount, status and failure reason, and no card data or payment token.
   (OQ-1)
-  - Evidence: xUnit `PaymentColumns_When_ModelBuiltWithNpgsql_Then_StoreTheOutcomeButNoCardDataOrToken`
+  - Evidence: xUnit `OnModelCreating_When_BuiltWithNpgsql_Then_PaymentsStoreTheOutcomeButNoCardDataOrToken`
     (exactly `id`, `correlation_id`, `order_id`, `amount` as `numeric`, `status`, `failure_reason`,
     `created_at`), `Command_When_Inspected_Then_HasNoCardDataProperty`.
 - [x] AC-10: Given a payment that is processed, when the handler records the outcome, then its
@@ -102,7 +104,7 @@ sub-item, with each test or command in backticks:
 
 ## Non-functional
 - [x] Security: no new HTTP endpoint; payments store no card data and no payment token (AC-9).
-  - Evidence: xUnit `PaymentColumns_When_ModelBuiltWithNpgsql_Then_StoreTheOutcomeButNoCardDataOrToken`;
+  - Evidence: xUnit `OnModelCreating_When_BuiltWithNpgsql_Then_PaymentsStoreTheOutcomeButNoCardDataOrToken`;
     the branch adds no file under `src/Services/Payments.API/Routes/` and maps no endpoint.
 - Performance: one indexed look-up and one insert per new payment, one look-up per repeat; no
   target set.

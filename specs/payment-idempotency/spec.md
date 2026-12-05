@@ -73,8 +73,11 @@ Repro, read from `origin/master` at `2237ea0`:
 - **One commit:** the payment's outcome and its result event's outbox row commit together, so a
   `Pending` row is never committed. The result event's `Id` is the payment's `Id`.
 - **Charge inside the transaction:** a real provider call there would hold the transaction for its
-  duration and must pass `CorrelationId` as its idempotency key: a rolled-back attempt is
-  redelivered and calls the provider again with the same key.
+  duration. A rolled-back attempt runs the charge again, both in-process (`AddPostgresDbContext`
+  enables `EnableRetryOnFailure(5)`, so `TxBehavior`'s execution strategy re-runs the handler after
+  a transient failure of the outcome save or the commit) and by redelivery. With a real provider,
+  "charged once" therefore depends on passing `CorrelationId` as the provider's idempotency key on
+  every one of those rollback paths.
 - **Repeat (OQ-3, OQ-4):** the same `CorrelationId`, `OrderId` and amount → the recorded result,
   nothing enqueued; any difference → `DataVerificationException`, which dead-letters the command
   with nothing charged or written.

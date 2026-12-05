@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:22:23Z
-updatedUtc: 2026-12-05T06:37:29Z
+updatedUtc: 2026-12-05T06:53:34Z
 completedUtc: null
 tags: [payments, idempotency, checkout-saga, outbox, reliability]
 ---
@@ -139,7 +139,9 @@ Validation → Tx.
   - [x] Write `specs/payment-idempotency/` (analyze-requirement) — spec, acceptance criteria
         (AC-1 to AC-14), test plan, open questions; spec `**Status:** approved`
   - [x] Analyze every open question (analyze-open-questions) — OQ report:
-        `OQ-1 — recommended — recommend A (own database, payments table keyed by checkout) — decides: Tech lead (repo owner) — depends on: none — gaps: 0`;
+        `OQ-1 — needs-decision — recommend A (own database, payments table keyed by checkout) — decides: Tech lead with the security lead for SEC-PCI-001 (repo owner) — depends on: none — gaps: 0`
+        (Outcome corrected from `recommended` in the 2026-12-05 review: it decides where payment
+        records live and touches SEC-PCI-001);
         `OQ-2 — recommended — recommend A (transactional outbox) — decides: Tech lead (repo owner) — depends on: OQ-1 — gaps: 0`;
         `OQ-3 — needs-decision — recommend B (reject to the dead-letter queue) — decides: PO with the payments owner (repo owner) — depends on: OQ-1 — gaps: 0`;
         `OQ-4 — recommended — recommend A (return the earlier result, send nothing) — decides: Tech lead (repo owner) — depends on: OQ-2 — gaps: 0`.
@@ -191,8 +193,8 @@ Validation → Tx.
 
 ## Links
 - Branch: `fix/REL-PAY-001-payment-idempotency` (from `origin/master` at `2237ea0`)
-- Commits: `c4560fc` docs(specs), `5fbd422` fix(payments), `58a239c` docs(payments), then the
-  ticket commit `docs(tickets): track REL-PAY-001`
+- Commits: `c4560fc` docs(specs), `5fbd422` fix(payments), `58a239c` docs(payments), `e37147d`
+  docs(tickets); review fixes: `fix(payments): apply review fixes to the payment handler`, `docs(payments): apply review fixes to spec and docs`
 - PRs: none (the lead opens it after review and e2e)
 - Files:
   - `src/Services/Payments.API/`: `Features/ProcessPayment.cs`, `Entities/Payment.cs` (new),
@@ -246,6 +248,33 @@ Validation → Tx.
 - **Kept test name** `HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed`:
   `specs/checkout-card-data/acceptance-criteria.md` cites it, and the event is still published
   (through the outbox).
+- **Clock:** `Payment.CreatedAt` comes from the `TimeProvider` that `AddOutbox` registers
+  (`TryAddSingleton(TimeProvider.System)`), the one the outbox already uses; no sibling handler has a
+  clock of its own (review fix 6, 2026-12-05).
+- **AC-4/AC-5 simulated evidence accepted by the lead, 2026-12-05 review triage.** The real
+  two-connection race and a database-rejects-the-duplicate check stay open for TEST-INT-001
+  (Open Questions).
+
+### Review fixes (code review, 2026-12-05)
+The independent review approved the branch; the lead triaged these fixes:
+1. OQ-3 and `docs/CHECKOUT_SAGA.md`'s repeat table now say that a second saga for the same
+   `OrderId` under another `CorrelationId` is stranded in `StockReserved` until REL-SAGA-002's
+   sweeper or an operator clears it (rare: Orders mints an `OrderId` per saga).
+2. The spec constraint "Charge inside the transaction", `docs/CHECKOUT_SAGA.md` and the handler
+   comment cover the in-process retry (`EnableRetryOnFailure(5)` re-runs the handler through
+   `TxBehavior`'s execution strategy) as well as redelivery, and that a real provider's "charged
+   once" needs the `CorrelationId` idempotency key on every rollback path.
+3. `docs/infrastructure/database-schema.md`: the Payments section moved out of Store settings, to
+   just before `## Caching Tier`.
+4. The claim savepoint comment says EF Core's automatic savepoint already rolls back on the 23505;
+   the explicit one is belt and braces for `AutoSavepointsEnabled = false`. Code unchanged.
+5. `PaymentDbContextTests` renamed to `OnModelCreating_When_BuiltWithNpgsql_Then_…`; AC-5, AC-9 and
+   the Security item cite the new names.
+6. `CreatedAt` from the registered `TimeProvider` (see Clock above).
+7. OQ-1's Outcome is `needs-decision` (where payment records live; SEC-PCI-001); Status unchanged.
+8. AC-4/AC-5 TEST-INT-001 follow-ups kept open (above).
+Not changed, by the lead's call: the `InvalidOperationException` for a committed `Pending` row (an
+invariant fault, not a business error) and the `AsNoTracking` entity read.
 
 ## Gotchas
 - **Merge with BUG-COUPON-001 (expected conflict):** both branches edit `ProcessPayment.cs` and
@@ -262,8 +291,12 @@ Validation → Tx.
 ## Open Questions
 The open questions and their decisions are in `specs/payment-idempotency/open-questions.md`.
 
-Follow-ups for TEST-INT-001 (Postgres-backed, not runnable here: no Testcontainers harness):
-- `ProcessPayment_When_TwoCopiesClaimConcurrently_Then_SecondWaitsAndReturnsFirstResultWithoutCharging`
+Follow-ups for TEST-INT-001 (Postgres-backed, not runnable here: no Testcontainers harness). Open;
+the lead accepted the simulated AC-4/AC-5 evidence for now (2026-12-05 review triage):
+- AC-4, the real two-connection race:
+  `ProcessPayment_When_TwoCopiesClaimConcurrently_Then_SecondWaitsAndReturnsFirstResultWithoutCharging`
+- AC-5, the database rejects the duplicate:
+  `PaymentsTable_When_SecondRowForSameCorrelationOrOrderInserted_Then_UniqueIndexRejectsIt`
 - `ProcessPayment_When_ClaimViolatesUniqueIndex_Then_ConstraintNameIsIxPaymentsCorrelationIdOrOrderId`
 - `ProcessPayment_When_ClaimLosesRace_Then_SavepointRollbackKeepsTransactionUsable` (no 25P02)
 
@@ -284,3 +317,7 @@ Follow-ups for TEST-INT-001 (Postgres-backed, not runnable here: no Testcontaine
 - Step 4: docs and memory updated; commits pushed to `origin/fix/REL-PAY-001-payment-idempotency`.
   Status `awaiting_approval`: implementation done; waiting on lead review + e2e. Open: AC-7 (start-up
   migration) and AC-14 (checkout on the running AppHost), both pending the lead's e2e run.
+- Review fixes 1–8 from the lead's triage applied (Decisions → Review fixes). Payments tests
+  `Passed!  - Failed:     0, Passed:    42`; `dotnet format --verify-no-changes` on the changed
+  paths exit 0; `sync-agent-harness.ps1 -Check`: `harness check: OK`. Status stays
+  `awaiting_approval`.

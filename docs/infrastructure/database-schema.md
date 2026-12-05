@@ -39,6 +39,16 @@ The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`)
 
 `SettingDto` is `{ key, value, valueType }`. The gateway routes `/api/settings` to `products-api`.
 
+**Admin** means a bearer token from the active identity provider with the `mango` scope and the
+admin role: the shared `Admin` policy in `Mango.Infrastructure`, which also guards checkout health
+and coupon admin.
+Without a token the endpoint answers `401`, and with a non-admin token `403`. `Products.API`
+validates tokens against `ServiceUrls:IdentityApp`, which the AppHost sets from the selected
+provider (Docker Compose sets `http://identity.api:8080`). Stock levels stay public, like the
+`stock` field `GET /api/products` already returns.
+
+The PostgreSQL container runs with `-c wal_level=logical`. Debezium's `pgoutput` plugin requires logical decoding, and `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument instead.
+
 ### Payments
 
 `paymentdb.payments` is Payments.API's idempotency record: one row per checkout, so a redelivered or
@@ -57,16 +67,6 @@ data or payment token.
 | `created_at` | `timestamptz` | When the payment was claimed. |
 
 The `Init` migration creates `payments` and `outbox_messages`; Payments.API applies it on start.
-
-**Admin** means a bearer token from the active identity provider with the `mango` scope and the
-admin role: the shared `Admin` policy in `Mango.Infrastructure`, which also guards checkout health
-and coupon admin.
-Without a token the endpoint answers `401`, and with a non-admin token `403`. `Products.API`
-validates tokens against `ServiceUrls:IdentityApp`, which the AppHost sets from the selected
-provider (Docker Compose sets `http://identity.api:8080`). Stock levels stay public, like the
-`stock` field `GET /api/products` already returns.
-
-The PostgreSQL container runs with `-c wal_level=logical`. Debezium's `pgoutput` plugin requires logical decoding, and `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument instead.
 
 ## Caching Tier
 Read-heavy paths sit behind `ICacheManager`, backed by `HybridCache`. Today this is an in-process (L1) cache per service instance with no external dependency; adding an `IDistributedCache` (for example Redis) introduces the shared L2 tier without touching handler code. See [Backend Services](../backend/services.md#caching).
