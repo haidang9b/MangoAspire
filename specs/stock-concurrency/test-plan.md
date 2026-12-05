@@ -13,13 +13,16 @@
 - **Integration:** the real-PostgreSQL scratch race harness recorded in the ticket's Session Log
   (2026-12-04, review re-run). It covers the real races, release contention and replay, the
   version round-trip, the cart migration merge and the concurrent first add-to-cart. It is not
-  committed; TEST-INT-001 turns it into integration tests.
+  committed; TEST-INT-001 turns it into integration tests. It ran before the master merge
+  (REL-OUTBOX-001), so the outbox and the in-transaction `IdentifiedBehavior` were not in the loop;
+  ACs that rested on it alone for a path the merge changed are unticked until it is re-run.
 - **E2E (Playwright, `tests/e2e`):** the lead ran `pnpm --dir tests/e2e test` against this branch on
-  an isolated stack with an empty database -> 47 passed. Only the checkout specs touch this change:
-  an uncontended reservation and a new cart under the unique index. No e2e spec races requests,
-  edits a product or merges carts.
+  an isolated stack with an empty database -> 47 passed (before the master merge; to be re-run on
+  the merged branch). Only the checkout specs touch this change: an uncontended reservation and a
+  new cart under the unique index. No e2e spec races requests, edits a product or merges carts.
 - **Lint/Build:** the SPA has no test runner. `pnpm --dir src/UI/mango-ui lint` and `build` pass
-  (ticket Session Log), which shows only that the `version` payload type-checks.
+  (ticket Session Log, also after the master merge), which shows only that the `version` payload
+  and SEC-XSS-001's error display type-check.
 - **Manual:** the SPA's product form round-trip (AC-17).
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual | E2E |
@@ -31,7 +34,7 @@
 | AC-5  |      x       |             |            |        |     |
 | AC-6  |      x       |             |            |        |  x  |
 | AC-7  |              |      x      |            |        |     |
-| AC-8  |              |      x      |            |        |     |
+| AC-8  |      x       |      x      |            |        |     |
 | AC-9  |              |      x      |            |        |     |
 | AC-10 |              |      x      |            |        |     |
 | AC-11 |              |      x      |            |        |     |
@@ -58,13 +61,14 @@
   update racing a reservation (AC-15, AC-16); mixed releases and reservations (AC-9);
   multi-product releases in opposite orders (AC-10); a unique violation on another constraint is
   rethrown, not swallowed (xUnit `HandleAsync_When_OtherUniqueConstraintViolated_Then_RethrowsDbUpdateException`).
-- Priority 4 (UI / rare): the SPA sends `version` and shows the generic error on a stale save
-  (AC-17); by-user queries use the new indexes (Non-functional, `EXPLAIN`).
+- Priority 4 (UI / rare): the SPA sends `version` and, since the master merge, shows the API's
+  stale-form message (AC-17); by-user queries use the new indexes (Non-functional, `EXPLAIN`).
 
 ## Risks
 - The concurrency proof for release, the cart migration and the real races rests on a scratch
-  harness run once on 2026-12-04, not on committed tests. A regression there would go unnoticed
-  until TEST-INT-001 lands.
+  harness run once on 2026-12-04, not on committed tests, and before the master merge put the
+  outbox in the reservation's transaction. A regression there would go unnoticed until
+  TEST-INT-001 lands.
 - Handler tests simulate PostgreSQL's conflict behaviour with interceptors. If EF or Npgsql changes
   how a 0-row `UPDATE` or a unique violation surfaces, the unit tests still pass.
 - The cart merge was tested on hand-seeded duplicates only. Production data may hold shapes not

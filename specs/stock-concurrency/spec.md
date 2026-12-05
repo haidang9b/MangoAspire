@@ -51,6 +51,10 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
   - `ReserveProductStock`: on a conflict, wait a short jittered delay, re-read, re-check and
     re-apply, up to 5 attempts. Still conflicting → publish the existing
     `StockReservationFailedEvent`. Tracked products are detached at the start of every attempt.
+    Since the master merge, events go through REL-OUTBOX-001's outbox: the stock change is saved
+    first, and only then is `StockReservedEvent` built, enqueued and saved, in the same
+    `TxBehavior` transaction. A conflicting attempt leaves no outbox row, and each run writes
+    exactly one event.
   - `ReleaseProductStock`: one atomic `ExecuteUpdateAsync` per product
     (`available_stock = available_stock + n`), in product-id order.
   - `ProductDto.Version` returned by `GetProducts` and `GetProductById`. `UpdateProduct` takes an
@@ -74,13 +78,15 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
   (`UPDATE … SET available_stock = available_stock - n WHERE … AND available_stock >= n`).
 - Duplicate lines inside an existing cart when the same product is added concurrently
   (`UpsertCart.AddOrIncrementLineAsync`).
-- Showing the API's stale-form message in the SPA; the product form's `catch` still shows the
-  generic error (SEC-XSS-001 edits that `catch`).
+- Any SPA change to show the API's stale-form message. Since the master merge, SEC-XSS-001's
+  `catch` in the product form shows the API's `errorMessage`, so the stale-form message reaches
+  the admin with no change here (AC-17).
 - Sending `version` from Mango.Web's admin form.
 - A 409 status or any change to `GlobalExceptionHandler`.
 - `IdentifiedBehavior` fixes (processed-message record outside the transaction; the
-  `InvalidCastException` on a redelivered command).
-- Publishing `StockReservedEvent` only after commit (REL-OUTBOX-001).
+  `InvalidCastException` on a redelivered command): done on master by REL-OUTBOX-001.
+- Publishing `StockReservedEvent` only after commit: done on master by REL-OUTBOX-001; this PR
+  only adapts the reservation's retry loop to it.
 - Reversing the cart merge: `Down` drops the index only.
 
 ## Constraints & assumptions
@@ -110,7 +116,12 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
 - **Test limits.** EF InMemory never changes `xmin`, ignores unique indexes and cannot run
   `ExecuteUpdateAsync`. Handler tests simulate conflicts with a `SaveChangesInterceptor`. Release,
   the cart migration and the real races were proven against PostgreSQL with a scratch harness
-  (ticket Session Log), not by committed tests.
+  (ticket Session Log), not by committed tests. That harness ran before the master merge brought in
+  the outbox and the in-transaction `IdentifiedBehavior`; it has not been re-run since.
+- **Migration order.** This PR's three migrations keep their ids, which sort before master's
+  `20261204181457/181500/181508` outbox migrations. EF applies every migration whose id is not in
+  `__EFMigrationsHistory`, in id order, so they apply on an empty database, on a database at master,
+  and on a dev database that already ran this branch. Each touches different tables from master's.
 - Vertical Slice: every change sits in an existing slice; no new endpoint or route.
 
 ## Open questions
@@ -123,15 +134,17 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
   duplicate lines or lose an increment. Needs its own ticket. — owner: Dang Phan
 - [ ] Postgres-backed tests: turn the scratch race harness into committed integration tests (reserve
   race, release contention and replay, version round-trip, cart migration merge, concurrent first
-  add-to-cart). `ReleaseProductStock` has no automated test until then. — owner: TEST-INT-001
+  add-to-cart). `ReleaseProductStock` has no automated test until then. Re-running it on the merged
+  code (outbox and in-transaction `IdentifiedBehavior` in the loop) re-verifies AC-2, AC-7, AC-9,
+  AC-10 and the first Performance item. — owner: TEST-INT-001
 - [ ] The cart-merge migration was verified by hand on a throwaway PostgreSQL with seeded duplicates,
   not by e2e (the e2e stack starts from an empty database, so it has no duplicates to merge). Should
   it be rehearsed on a copy of real data before deploy? — owner: Dang Phan
-- [ ] The SPA shows the generic error when a stale product form is refused; surface the API's
-  `errorMessage` once SEC-XSS-001's `catch` change lands. — owner: Dang Phan
-- [ ] A redelivered `ReleaseProductStock` is applied once, but `IdentifiedBehavior` then throws
-  `InvalidCastException` (pre-existing on master), so the redelivery is dead-lettered as an error.
-  — owner: Dang Phan
+- [x] ~~The SPA shows the generic error when a stale product form is refused~~ — resolved by the
+  master merge: SEC-XSS-001's `catch` shows the API's `errorMessage` (AC-17, manual check pending).
+- [x] ~~A redelivered `ReleaseProductStock` is dead-lettered by `IdentifiedBehavior`'s
+  `InvalidCastException`~~ — resolved by the master merge: REL-OUTBOX-001 returns the command's
+  typed default result.
 
 ## Related
 - Ticket: `.agent/tickets/DATA-CONC-001/ticket.md`
