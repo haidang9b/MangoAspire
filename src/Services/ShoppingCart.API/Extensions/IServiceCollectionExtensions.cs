@@ -3,6 +3,7 @@ using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
+using Mango.Infrastructure.Outbox;
 using Mediator.Extensions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -28,10 +29,15 @@ public static class IServiceCollectionExtensions
                 doMoreDbContextOptionsConfigure: (sp, options) =>
                 {
                     options.AddInterceptors(
-                        sp.GetRequiredService<PerformanceInterceptor>());
+                        sp.GetRequiredService<PerformanceInterceptor>(),
+                        sp.GetRequiredService<OutboxInterceptor>());
                 });
 
             services.AddScoped<PerformanceInterceptor>();
+
+            // CartCheckedOutEvent is written to the outbox with the cart removal and published
+            // by the relay after commit.
+            services.AddOutbox<ShoppingCartDbContext>();
 
             // Where the CDC stream reader keeps its position. Delete the row to replay the log.
             services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();

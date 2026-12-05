@@ -43,6 +43,10 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
         var strategy = _dbFacadeResolver.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // A retried attempt must start clean: entities tracked by a failed attempt (already
+            // decremented stock, an Added outbox row) would otherwise be saved a second time.
+            _dbFacadeResolver.ChangeTracker.Clear();
+
             // Achieving atomicity
             await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 

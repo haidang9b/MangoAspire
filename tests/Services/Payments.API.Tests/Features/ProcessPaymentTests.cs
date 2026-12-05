@@ -40,7 +40,8 @@ public class ProcessPaymentTests
         result.IsError.ShouldBeFalse();
         result.Data.ShouldBeTrue();
 
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentSucceededEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        // Called with CancellationToken.None, so a cancellable token proves the publish is bounded.
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentSucceededEvent>(e => e.CorrelationId == correlationId), It.Is<CancellationToken>(t => t.CanBeCanceled)), Times.Once);
     }
 
     [Fact]
@@ -71,6 +72,6 @@ public class ProcessPaymentTests
         result.Data.ShouldBeFalse();
         result.ErrorMessage.ShouldBe("Payment declined");
 
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e => e.CorrelationId == correlationId && e.Reason == "Payment declined")), Times.Once);
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e => e.CorrelationId == correlationId && e.Reason == "Payment declined"), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

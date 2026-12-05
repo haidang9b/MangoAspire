@@ -157,6 +157,28 @@ The saga implements compensating transactions for failures:
 Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
 so where they stopped is unknown.
 
+## Reliable Publishing
+
+Every hop of the saga goes through a transactional outbox (see
+[EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)), so a step's state change and the message it
+sends commit together:
+
+- **ShoppingCart.API** writes `CartCheckedOutEvent` in the same `SaveChangesAsync` that removes the cart.
+- **Orders.API** and **Products.API** write their events in the handler's transaction, together
+  with the processed-message record that makes a redelivered command a quiet no-op.
+- **The orchestrator** enqueues each command (`EnqueueAsync`) *before* `ISagaRepository.SaveAsync`;
+  the outbox and the repository share the scoped `SagaDbContext`, so one `SaveChangesAsync` writes
+  the saga state and the command. A replayed step that re-sends a command with the same `Id` is
+  skipped while the first row is still in the outbox — which needs deterministic command Ids and
+  status guards (REL-SAGA-001); without them a redelivered event re-runs the step (see the known
+  limits in [EVENT_BUS.md](EVENT_BUS.md#known-limits)).
+- **Payments.API** has no database and still publishes directly (no outbox yet), and does not
+  de-duplicate commands.
+
+If RabbitMQ is down, or a consumer has not bound its queue yet, steps keep committing and their
+messages wait in each service's `outbox_messages` table; the relays deliver them when the broker or
+the consumer is back. Delivery is at least once, with the event's original `Id`.
+
 ## Checkout Health Dashboard
 
 `GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)

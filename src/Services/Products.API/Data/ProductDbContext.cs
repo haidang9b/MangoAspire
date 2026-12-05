@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,5 +34,6 @@ public class ProductDbContext : AppDbContextBase
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ProductDbContext).Assembly);
         modelBuilder.ApplyProcessedMessageConfiguration();
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }
