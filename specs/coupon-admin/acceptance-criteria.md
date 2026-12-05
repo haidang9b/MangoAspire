@@ -32,8 +32,11 @@ sub-item, with each test or command in backticks.
 - [x] AC-7: Given a caller that is anonymous, lacks the admin role, or lacks the `mango` scope, when
   it lists, creates or updates coupons, then it is refused. The admin role is matched in any letter
   case and under both claim types. `GET /api/coupons/{code}` stays open.
-  - Evidence: xUnit (shared policy, tested in `Mango.Orchestrators.Tests`) `AddAdminPolicy_When_Anonymous_Then_Denies`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`, `MapCouponEndpoints_When_LookupByCode_Then_StaysAnonymous`.
+  - Evidence: xUnit (shared policy, tested in `Mango.Orchestrators.Tests`) `AddAdminPolicy_When_Anonymous_Then_Denies`, `AddAdminPolicy_When_CustomerRole_Then_Denies`, `AddAdminPolicy_When_AdminWithoutMangoScope_Then_Denies`, `AddAdminPolicy_When_AdminWithMangoScope_Then_Allows`, `MapCouponEndpoints_When_AdminEndpoint_Then_RequiresAdminPolicy`.
   - Evidence (real tokens through the gateway): `pnpm --dir tests/e2e test` -> `22 passed (32.0s)`, including "reject an anonymous caller with 401", "forbid a customer with 403" and "leave the lookup by code open to anonymous callers".
+  - Superseded in part (2026-12-05): the last sentence no longer holds. SEC-AUTH-002 decided that the
+    lookup by code requires the `mango` scope (`specs/token-audience/open-questions.md`, OQ-1), so its
+    anonymous-lookup unit and e2e tests were replaced. The admin part of this AC is unchanged.
 - [x] AC-8: Given an admin in the SPA, when they open `/admin/coupons` (linked from the navbar), then
   they can list, create, edit, deactivate and reactivate coupons; a non-admin is sent home by
   `AdminRoute`.
