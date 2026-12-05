@@ -44,8 +44,14 @@ PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scrip
 
 ## Specs and tickets
 
-- Feature work gets a spec in `specs/<slug>/` (copy `specs/_template/`): `spec.md`,
-  `acceptance-criteria.md` and `test-plan.md`. Tick an AC only with cited evidence.
+- **Spec first.** A `feature`, `bug` or `security` ticket writes `specs/<slug>/` in Step 1
+  (`spec.md`, `acceptance-criteria.md`, `test-plan.md` from `specs/_template/`, per
+  `.claude/skills/analyze-requirement/SKILL.md`) and links it under `## Links` → Docs. Implementation
+  starts only once that spec exists and is approved, even if users can't see the change, and also
+  when a subagent does the work: a brief that delegates the ticket names this step. `chore`,
+  `refactor` and `spike` need a spec only if they change user-facing behaviour. `-Check`
+  (SpecFirst) enforces it.
+- Tick an AC only with cited evidence.
 - Track any multi-step task in `.agent/tickets/<TICKET-ID>/ticket.md`, a single file:
   - Front-matter holds `kind` / `status`; `## Steps` checkboxes are progress; the rest is prose.
   - `kind` (`feature | bug | chore | security | refactor | spike`) picks the template in

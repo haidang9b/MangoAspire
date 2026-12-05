@@ -16,6 +16,8 @@ Follow `.claude/skills/code-review/SKILL.md` and its `references/rules.md` exact
 - Understand the broader context of the change before flagging it, not just the diff.
 - Do not edit files. Give actionable comments and small diff suggestions.
 - Call out assumptions about external systems instead of asserting them.
+- For a `feature`, `bug` or `security` ticket, a missing `specs/<slug>/` link under the ticket's
+  `## Links`, or an AC ticked without evidence, is a **Critical** finding (the skill's step 2).
 
 ## Output
 

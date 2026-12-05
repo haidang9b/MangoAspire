@@ -3,6 +3,14 @@
 Run the smallest valid command set for the area you changed. Do not modify unrelated files and do
 not introduce new architecture patterns without an explicit request.
 
+## Feature, bug or security ticket
+
+1. `specs/<slug>/` was written and approved before Step 2, and is linked under the ticket's
+   `## Links` → Docs (`AGENTS.md` → Specs and tickets). This holds for delegated work too.
+2. Every AC ticked `[x]` has an `- Evidence:` sub-item; every unmet AC is listed.
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category SpecFirst,Specs`
+   reports nothing.
+
 ## Backend change
 
 1. `dotnet build MangoAspire.sln` (or just the affected `.csproj`).

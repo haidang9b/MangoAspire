@@ -14,7 +14,7 @@ and shared; nothing here is machine-local.
 | `.claude/skills/` | Skills: 5 model-invocable, 5 user-only workflows | description at start; body on use | humans |
 | `.claude/agents/` | Subagents (thin, point at their skill) | when spawned | humans |
 | `.github/instructions/`, `.github/agents/` | **Generated** Copilot mirror of rules and agents | by Copilot | `scripts/sync-agent-harness.ps1` |
-| `specs/<slug>/` | Feature contract: spec, acceptance criteria, test plan (agentic-devkit format) | on demand | agent + humans |
+| `specs/<slug>/` | Feature, bug or security contract: spec, acceptance criteria, test plan (agentic-devkit format) | on demand | agent + humans |
 | `.agent/memory/` | **Descriptive**: what is true, what we learned | on demand (index + pointer rules) | agent, at ticket completion |
 | `.agent/tickets/` | One `ticket.md` per ticket: status, steps, notes | on demand | agent, continuously |
 | `.agent/state/` | Tiny derived cache: which ticket is active | on demand | agent |
@@ -39,6 +39,7 @@ Keeping these apart is what stops one convention being restated in three files a
 - drift of the Copilot mirror;
 - **facts**: backticked symbols must exist in the code;
 - **specs**: AC ↔ test-plan traceability;
+- **spec first**: a started feature, bug or security ticket links a complete spec;
 - eval-set validity.
 
 See `.agent/tools/harness.md`. Skill quality is measured separately with
@@ -55,7 +56,8 @@ Everything for a ticket is one file, `.agent/tickets/<TICKET-ID>/ticket.md`, plu
 - **`## Plan`, `## Decisions`, `## Gotchas`, `## Open Questions`, `## Blockers` and `## Session Log`**
   are prose.
 - **`kind`** (`feature | bug | chore | security | refactor | spike`) selects the template under
-  `.agent/tickets/_templates/`. Feature tickets link a spec in `specs/<slug>/`.
+  `.agent/tickets/_templates/`. Feature, bug and security tickets write and link a spec in
+  `specs/<slug>/` before implementation starts (`AGENTS.md` → Specs and tickets).
 
 Completed tickets stay where they are; `status: completed` *is* the archive.
 

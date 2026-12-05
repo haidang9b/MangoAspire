@@ -1,21 +1,22 @@
 ---
 name: analyze-requirement
-description: Use when the user runs /analyze-requirement to turn a PO requirement into a spec under specs/<slug>/ with testable acceptance criteria and a test plan.
+description: Use when the user runs /analyze-requirement, or /implement-ticket reaches Step 1 of a feature, bug or security ticket, to turn a requirement, bug report or security finding into a spec under specs/<slug>/ with testable acceptance criteria and a test plan.
 disable-model-invocation: true
 ---
 
 # Analyze Requirement
 
-Turn a raw PO requirement into a spec in the agentic-devkit format: `specs/<slug>/spec.md`,
-`acceptance-criteria.md` and `test-plan.md`, plus the technical blueprint for MangoAspire (.NET 11 +
-Aspire microservices, React/Vite SPA, Vertical Slice Architecture). Not for writing the
-implementation.
+Turn a raw PO requirement, a bug report or a security finding into a spec in the agentic-devkit
+format: `specs/<slug>/spec.md`, `acceptance-criteria.md` and `test-plan.md`, plus the technical
+blueprint for MangoAspire (.NET 11 + Aspire microservices, React/Vite SPA, Vertical Slice
+Architecture). Not for writing the implementation. It is Step 1 of every `feature`, `bug` and
+`security` ticket, whether or not users can see the change (see `AGENTS.md` → Specs and tickets).
 
 ## Inputs
 
 | Input | Required | Description |
 |-------|----------|-------------|
-| PO requirement | Yes | The raw feature or business need. If missing, ask the user to paste it. |
+| Requirement | Yes | A feature or business need, a bug report (repro, observed vs expected) or a security finding. If missing, ask the user to paste it. |
 | Slug | No | Kebab-case folder name. Derive one from the requirement if not given. |
 
 ## Workflow
@@ -25,6 +26,9 @@ implementation.
    and today's date.
 3. **spec.md.** Problem, User & outcome, Scope In/Out, Constraints & assumptions. Anything
    undecided goes under **Open questions**, with an owner. Never resolve it by inventing an answer.
+   For a bug, the Problem is the repro with observed vs expected behaviour; for a security ticket,
+   the threat and its severity. Their ACs state the fixed behaviour, so the regression test can
+   prove each one.
 4. **acceptance-criteria.md.** One `- [ ] AC-n: Given … when … then …` per observable behaviour,
    numbered from AC-1, each testable. Add Non-functional items where they apply (auth on new
    endpoints, performance). Never write an AC for an open question.
