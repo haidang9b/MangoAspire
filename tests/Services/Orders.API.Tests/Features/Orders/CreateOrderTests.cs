@@ -32,7 +32,7 @@ public class CreateOrderTests
             Email = "john.doe@example.com",
             CartTotalItems = 2,
             OrderTotal = 100.50m,
-            PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+            PaymentToken = "tok_test_0001",
             CardLast4 = "5678",
             CouponCode = "SAVE10",
             DiscountTotal = 10m,
@@ -106,7 +106,7 @@ public class CreateOrderTests
                 FirstName = "John",
                 LastName = "Doe",
                 Email = "john.doe@example.com",
-                PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+                PaymentToken = "tok_test_0001",
                 CardLast4 = cardLast4
             }
         };

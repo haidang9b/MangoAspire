@@ -26,7 +26,7 @@ public class ProcessPaymentTests
             CorrelationId = correlationId,
             OrderId = Guid.NewGuid(),
             OrderTotal = 100,
-            PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+            PaymentToken = "tok_test_0001",
             CardLast4 = "1234",
             Email = "test@test.com"
         };
@@ -55,7 +55,7 @@ public class ProcessPaymentTests
             CorrelationId = correlationId,
             OrderId = Guid.NewGuid(),
             OrderTotal = 100,
-            PaymentToken = "tok_0123456789abcdef0123456789abcdef",
+            PaymentToken = "tok_test_0001",
             CardLast4 = "1234",
             Email = "test@test.com"
         };
@@ -104,9 +104,9 @@ public class ProcessPaymentTests
     }
 
     [Theory]
-    [InlineData("tok_0123456789abcdef0123456789abcdef", 100, true)]
+    [InlineData("tok_test_0001", 100, true)]
     [InlineData(null, 100, true)]
-    [InlineData("tok_0123456789abcdef0123456789abcdef", 0, false)]
+    [InlineData("tok_test_0001", 0, false)]
     public void Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
     {
         // Arrange

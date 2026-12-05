@@ -4,7 +4,7 @@ namespace Mango.Orchestrators.Tests.Sagas;
 
 public class CheckoutSagaOrchestratorTests
 {
-    private const string PaymentToken = "tok_0123456789abcdef0123456789abcdef";
+    private const string PaymentToken = "tok_test_0001";
 
     private readonly Mock<IEventBus> _eventBusMock = new();
     private readonly Mock<ISagaRepository> _sagaRepositoryMock = new();
