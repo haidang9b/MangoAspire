@@ -1,4 +1,5 @@
 ﻿using Mango.Events.Orders;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
@@ -32,7 +33,7 @@ public class ReserveProductStock
 
     internal class Handler(
         ProductDbContext dbContext,
-        IEventBus eventBus,
+        IOutbox outbox,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
@@ -55,9 +56,9 @@ public class ReserveProductStock
             {
                 // Start every attempt from committed values. A tracked product would be returned
                 // as-is by the query below, already decremented, if a previous run left it: our
-                // own conflict retry, or EnableRetryOnFailure re-running TxBehavior's block on this
-                // same context after a transient failure. Only Product entries are detached; nothing
-                // else is pending at this point (IdentifiedBehavior only reads before the handler).
+                // own conflict retry, or a re-run of this handler on the same context. (TxBehavior
+                // also clears the change tracker before each execution-strategy attempt.) Only
+                // Product entries are detached, so nothing else pending is dropped.
                 DetachTrackedProducts();
 
                 // Batch query - single database call
@@ -71,7 +72,7 @@ public class ReserveProductStock
                 {
                     var missing = string.Join(", ", missingProducts);
                     logger.LogWarning("Products not found: {ProductIds}", missing);
-                    return await FailAsync(request, $"Products not found: {missing}");
+                    return await FailAsync(request, $"Products not found: {missing}", cancellationToken);
                 }
 
                 // Check stock availability
@@ -82,7 +83,7 @@ public class ReserveProductStock
                     {
                         logger.LogWarning("Insufficient stock for product {ProductId}: required {Required}, available {Available}",
                             product.Id, requiredQty, product.AvailableStock);
-                        return await FailAsync(request, $"Insufficient stock for {product.Name}");
+                        return await FailAsync(request, $"Insufficient stock for {product.Name}", cancellationToken);
                     }
                 }
 
@@ -92,6 +93,9 @@ public class ReserveProductStock
                     product.AvailableStock -= itemsDict[product.Id];
                 }
 
+                // The stock change is saved on its own, before any event is enqueued: a conflicting
+                // attempt then has no outbox row to undo, and the event is built exactly once, for
+                // the attempt that succeeded.
                 try
                 {
                     await dbContext.SaveChangesAsync(cancellationToken);
@@ -100,16 +104,16 @@ public class ReserveProductStock
                 {
                     // Another checkout, a release or an admin edit wrote one of these products after
                     // we read it, so our stock figures are stale and nothing was saved. Detach the
-                    // stale, already-decremented instances now as well: on the give-up path below,
-                    // IdentifiedBehavior saves this same context after the handler returns, which
-                    // would otherwise replay the stale write outside the transaction.
+                    // stale, already-decremented instances now as well: the give-up path below saves
+                    // this same context to write the failure event, which would otherwise replay the
+                    // stale write.
                     DetachTrackedProducts();
 
                     if (attempt == MaxAttempts)
                     {
                         logger.LogWarning(ex, "Stock reservation for {CorrelationId} still conflicted after {Attempts} attempts",
                             request.CorrelationId, attempt);
-                        return await FailAsync(request, "Stock changed concurrently; reservation could not be applied");
+                        return await FailAsync(request, "Stock changed concurrently; reservation could not be applied", cancellationToken);
                     }
 
                     logger.LogInformation("Stock reservation for {CorrelationId} conflicted on attempt {Attempt}; retrying on fresh stock",
@@ -126,7 +130,10 @@ public class ReserveProductStock
                     logger.LogInformation("Reserved {Quantity} of product {ProductId}", itemsDict[product.Id], product.Id);
                 }
 
-                await eventBus.PublishAsync(new StockReservedEvent(request.CorrelationId, Guid.Empty));
+                // The event commits in TxBehavior's transaction with the stock change saved above;
+                // the outbox relay publishes it afterwards.
+                await outbox.EnqueueAsync(new StockReservedEvent(request.CorrelationId, Guid.Empty), cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
 
                 return ResultModel<bool>.Create(true);
             }
@@ -143,14 +150,16 @@ public class ReserveProductStock
         /// <summary>
         /// Tells the saga the reservation failed so it compensates (cancels the order). Returned
         /// rather than thrown: a throw would dead-letter the command and the saga would never hear.
+        /// No stock changed, so this saves the context itself to write the event to the outbox.
         /// </summary>
-        private async Task<ResultModel<bool>> FailAsync(Command request, string reason)
+        private async Task<ResultModel<bool>> FailAsync(Command request, string reason, CancellationToken cancellationToken)
         {
-            await eventBus.PublishAsync(new StockReservationFailedEvent(
+            await outbox.EnqueueAsync(new StockReservationFailedEvent(
                 request.CorrelationId,
                 Guid.Empty,
                 reason
-            ));
+            ), cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
             return ResultModel<bool>.Create(false, true, reason);
         }
     }

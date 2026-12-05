@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using ShoppingCart.API.Features.Carts.Checkout;
 
 namespace ShoppingCart.API.Tests.Features.Carts;
@@ -7,19 +9,17 @@ public class CheckoutHandlerTests
 {
     private readonly Mock<ICurrentUserContext> _currentUserContextMock;
     private readonly Mock<ICouponsApi> _couponsApiMock;
-    private readonly Mock<IEventBus> _eventBusMock;
+    private readonly Mock<IOutbox> _outboxMock;
+    private readonly string _databaseName = Guid.NewGuid().ToString();
     private readonly ShoppingCartDbContext _dbContext;
 
     public CheckoutHandlerTests()
     {
         _currentUserContextMock = new Mock<ICurrentUserContext>();
         _couponsApiMock = new Mock<ICouponsApi>();
-        _eventBusMock = new Mock<IEventBus>();
+        _outboxMock = new Mock<IOutbox>();
 
-        var options = new DbContextOptionsBuilder<ShoppingCartDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
-        _dbContext = new ShoppingCartDbContext(options);
+        _dbContext = CreateContext();
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public class CheckoutHandlerTests
         await _dbContext.SaveChangesAsync();
 
         var handler = new CheckoutHandler(
-            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
 
         var requestDto = new CheckoutDto
         {
@@ -68,15 +68,15 @@ public class CheckoutHandlerTests
         result.IsError.ShouldBeFalse();
         result.Data.ShouldBeTrue();
 
-        _eventbusMockVerifySuccess(userId, cartHeaderId);
+        _outboxMockVerifySuccess(userId, cartHeaderId);
 
         var headerExists = await _dbContext.CartHeaders.AnyAsync(h => h.Id == cartHeaderId);
         headerExists.ShouldBeFalse();
     }
 
-    private void _eventbusMockVerifySuccess(string userId, Guid cartHeaderId)
+    private void _outboxMockVerifySuccess(string userId, Guid cartHeaderId)
     {
-        _eventBusMock.Verify(bus => bus.PublishAsync(
+        _outboxMock.Verify(outbox => outbox.Enqueue(
            It.Is<CartCheckedOutEvent>(e =>
                e.UserId == userId &&
                e.CartId == cartHeaderId &&
@@ -106,7 +106,7 @@ public class CheckoutHandlerTests
             .ReturnsAsync(ResultModel<CouponDto>.Create(new CouponDto { Code = "SAVE10", DiscountAmount = 10m }));
 
         var handler = new CheckoutHandler(
-            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
 
         var requestDto = new CheckoutDto
         {
@@ -133,7 +133,7 @@ public class CheckoutHandlerTests
         result.ShouldNotBeNull();
         result.IsError.ShouldBeFalse();
 
-        _eventBusMock.Verify(bus => bus.PublishAsync(It.IsAny<CartCheckedOutEvent>()), Times.Once);
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Once);
 
         var headerExists = await _dbContext.CartHeaders.AnyAsync(h => h.Id == cartHeaderId);
         headerExists.ShouldBeFalse();
@@ -168,7 +168,7 @@ public class CheckoutHandlerTests
             .ReturnsAsync(ResultModel<CouponDto>.Create(new CouponDto { Code = "SAVE10", DiscountAmount = 10m }));
 
         var handler = new CheckoutHandler(
-            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
 
         var requestDto = new CheckoutDto
         {
@@ -190,7 +190,7 @@ public class CheckoutHandlerTests
         await handler.HandleAsync(requestDto, CancellationToken.None);
 
         // Assert - 3 x 40.00 less the coupon's own 10.00, not the 1.00 the client asked for.
-        _eventBusMock.Verify(bus => bus.PublishAsync(
+        _outboxMock.Verify(outbox => outbox.Enqueue(
             It.Is<CartCheckedOutEvent>(e => e.OrderTotal == 110.00m && e.DiscountTotal == 10m)),
             Times.Once);
     }
@@ -223,7 +223,7 @@ public class CheckoutHandlerTests
             .ReturnsAsync(ResultModel<CouponDto>.Create(null));
 
         var handler = new CheckoutHandler(
-            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
 
         var requestDto = new CheckoutDto
         {
@@ -244,7 +244,7 @@ public class CheckoutHandlerTests
         await Should.ThrowAsync<DataVerificationException>(async () =>
             await handler.HandleAsync(requestDto, CancellationToken.None));
 
-        _eventBusMock.Verify(bus => bus.PublishAsync(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public class CheckoutHandlerTests
         // Arrange
         _currentUserContextMock.Setup(c => c.UserId).Returns("non-existent");
         var handler = new CheckoutHandler(
-            _dbContext, _couponsApiMock.Object, _eventBusMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
 
         var requestDto = new CheckoutDto
         {
@@ -271,6 +271,93 @@ public class CheckoutHandlerTests
         // Act & Assert
         await Should.ThrowAsync<DataVerificationException>(async () =>
             await handler.HandleAsync(requestDto, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_WritesEventToOutboxInTheCartRemovalSave()
+    {
+        // Arrange - the real outbox over the context the handler saves.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var cartHeaderId = await SeedCartAsync(userId, price: 30.00m, count: 2);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, new DbContextOutbox(_dbContext), _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None);
+
+        // Assert
+        await using var check = CreateContext();
+        (await check.CartHeaders.AnyAsync(h => h.Id == cartHeaderId)).ShouldBeFalse();
+
+        var row = await check.Set<OutboxMessage>().SingleAsync();
+        row.State.ShouldBe(OutboxMessageState.Pending);
+        var checkedOut = row.Deserialize().ShouldBeOfType<CartCheckedOutEvent>();
+        row.Id.ShouldBe(checkedOut.Id);
+        checkedOut.CartId.ShouldBe(cartHeaderId);
+        checkedOut.OrderTotal.ShouldBe(60.00m);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_SaveFails_Then_KeepsCartAndWritesNoEvent()
+    {
+        // Arrange - the database rejects the save that clears the cart.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var cartHeaderId = await SeedCartAsync(userId, price: 30.00m, count: 2);
+
+        await using var failingContext = CreateContext(new FailingSaveInterceptor());
+        var handler = new CheckoutHandler(
+            failingContext, _couponsApiMock.Object, new DbContextOutbox(failingContext), _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await Should.ThrowAsync<DbUpdateException>(() => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert - the cart is still there and the relay has nothing to publish.
+        await using var check = CreateContext();
+        (await check.CartHeaders.AnyAsync(h => h.Id == cartHeaderId)).ShouldBeTrue();
+        (await check.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+    }
+
+    private ShoppingCartDbContext CreateContext(params IInterceptor[] interceptors)
+        => new(new DbContextOptionsBuilder<ShoppingCartDbContext>()
+            .UseInMemoryDatabase(databaseName: _databaseName)
+            .AddInterceptors(interceptors)
+            .Options);
+
+    private async Task<Guid> SeedCartAsync(string userId, decimal price, int count)
+    {
+        var productId = await SeedProductAsync(price);
+        var cartHeaderId = Guid.NewGuid();
+
+        _dbContext.CartHeaders.Add(new CartHeader { Id = cartHeaderId, UserId = userId, CouponCode = "" });
+        _dbContext.CartDetails.Add(new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = productId, Count = count });
+        await _dbContext.SaveChangesAsync();
+
+        return cartHeaderId;
+    }
+
+    private static CheckoutDto OutboxCheckoutRequest() => new()
+    {
+        CheckoutRequestDto = new CheckoutRequestDto
+        {
+            FirstName = "Test",
+            LastName = "User",
+            Email = "test@user.com",
+            Phone = "1234567890",
+            CardNumber = "1",
+            CVV = "1",
+            ExpiryMonthYear = "1",
+            OrderTotal = 60.00m
+        }
+    };
+
+    private sealed class FailingSaveInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => throw new DbUpdateException("Database unavailable");
     }
 
     /// <summary>

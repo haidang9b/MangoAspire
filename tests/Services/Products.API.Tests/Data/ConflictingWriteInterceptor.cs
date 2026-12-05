@@ -8,6 +8,8 @@ namespace Products.API.Tests.Data;
 /// separate context on the same in-memory store) and then fails the save with
 /// <see cref="DbUpdateConcurrencyException"/>, as Npgsql does when the <c>xmin</c> check matches no
 /// row. EF InMemory never changes <c>xmin</c>, so it cannot raise the conflict by itself.
+/// Only saves that update or delete a product count: an outbox-only save (an INSERT) carries no
+/// <c>xmin</c> check, so it cannot conflict.
 /// </summary>
 internal sealed class ConflictingWriteInterceptor(int conflicts, Func<Task>? competingWrite = null) : SaveChangesInterceptor
 {
@@ -18,7 +20,10 @@ internal sealed class ConflictingWriteInterceptor(int conflicts, Func<Task>? com
         InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        if (ConflictsRaised >= conflicts)
+        var writesProduct = eventData.Context?.ChangeTracker.Entries<Product>()
+            .Any(e => e.State is EntityState.Modified or EntityState.Deleted) ?? false;
+
+        if (!writesProduct || ConflictsRaised >= conflicts)
         {
             return result;
         }

@@ -1,6 +1,7 @@
 ﻿using Mango.Core.Auth;
 using Mango.Core.Exceptions;
 using Mango.Events.Orders;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using ShoppingCart.API.Services;
 
@@ -9,7 +10,7 @@ namespace ShoppingCart.API.Features.Carts.Checkout;
 public class CheckoutHandler(
         ShoppingCartDbContext dbContext,
         ICouponsApi couponsApi,
-        IEventBus eventBus,
+        IOutbox outbox,
         ICurrentUserContext currentUser,
         ILogger<CheckoutHandler> logger
     ) : IRequestHandler<CheckoutDto, ResultModel<bool>>
@@ -72,8 +73,7 @@ public class CheckoutHandler(
                 cartHeader.UserId, checkOutHeader.OrderTotal, orderTotal);
         }
 
-        // 3. Send message to checkout queue (logic placeholder)
-        // TODO: Inject IEventBus or similar and publish message
+        // 3. Build the event that starts the checkout saga.
         var checkedOutEvent = new CartCheckedOutEvent
         {
             UserId = cartHeader.UserId,
@@ -102,10 +102,10 @@ public class CheckoutHandler(
             }).ToList()
         };
 
-        await eventBus.PublishAsync(checkedOutEvent);
-
-        // 5. Clear cart
+        // 4. Clear the cart and record the event in one SaveChangesAsync: both commit or neither
+        // does. The outbox relay publishes the event once the transaction has committed.
         dbContext.CartHeaders.Remove(cartHeader);
+        outbox.Enqueue(checkedOutEvent);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 

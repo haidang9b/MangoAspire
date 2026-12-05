@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,8 +17,6 @@ public class OrdersDbContext : AppDbContextBase
 
     public virtual DbSet<ProcessedMessage> ProcessedMessages { get; set; }
 
-    public virtual DbSet<IntegrationEventLogEntry> IntegrationEventLogEntry { get; set; }
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -25,5 +24,6 @@ public class OrdersDbContext : AppDbContextBase
         AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(OrdersDbContext).Assembly);
         modelBuilder.ApplyProcessedMessageConfiguration();
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }

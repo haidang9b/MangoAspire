@@ -45,7 +45,7 @@
                             <td>
                                 <div style="font-weight:600;">@cartObj.Product.Name</div>
                                 <div style="font-size:0.8rem;color:var(--ec-text-muted);margin-top:2px;">
-                                    @Html.Raw(cartObj.Product.Description?.Length > 80
+                                    @(cartObj.Product.Description?.Length > 80
                                         ? cartObj.Product.Description.Substring(0, 80) + "…"
                                         : cartObj.Product.Description)
                                 </div>

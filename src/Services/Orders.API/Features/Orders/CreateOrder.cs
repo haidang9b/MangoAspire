@@ -1,4 +1,4 @@
-﻿using Orders.API.Services;
+﻿using Mango.Infrastructure.Outbox;
 
 namespace Orders.API.Features.Orders;
 
@@ -30,7 +30,7 @@ public class CreateOrder
 
     internal class Handler(
         OrdersDbContext dbContext,
-        IIntegrationEventService integrationEventService
+        IOutbox outbox
     ) : IRequestHandler<Command, ResultModel<Guid>>
     {
         public async Task<ResultModel<Guid>> HandleAsync(Command request, CancellationToken cancellationToken)
@@ -69,9 +69,8 @@ public class CreateOrder
             }
 
             dbContext.OrderHeaders.Add(orderHeader);
+            await outbox.EnqueueAsync(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
-
-            await integrationEventService.AddAndSaveEventAsync(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id));
 
             return ResultModel<Guid>.Create(orderHeader.Id);
         }

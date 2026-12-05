@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Diagnostics;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Products.API.Tests.Data;
 
@@ -9,13 +10,17 @@ public class ReserveProductStockTests
     private readonly string _databaseName = Guid.NewGuid().ToString();
     private readonly InMemoryDatabaseRoot _databaseRoot = new();
     private readonly ProductDbContext _dbContext;
-    private readonly Mock<IEventBus> _eventBusMock;
+    private readonly Mock<IOutbox> _outboxMock;
     private readonly ILogger<ReserveProductStock.Handler> _logger;
+    private readonly DbContextOptions<ProductDbContext> _options;
 
     public ReserveProductStockTests()
     {
-        _dbContext = CreateDbContext();
-        _eventBusMock = new Mock<IEventBus>();
+        _options = new DbContextOptionsBuilder<ProductDbContext>()
+            .UseInMemoryDatabase(_databaseName, _databaseRoot)
+            .Options;
+        _dbContext = new ProductDbContext(_options);
+        _outboxMock = new Mock<IOutbox>();
         _logger = NullLogger<ReserveProductStock.Handler>.Instance;
     }
 
@@ -60,6 +65,14 @@ public class ReserveProductStockTests
         return await reader.Products.Where(p => p.Id == productId).Select(p => p.AvailableStock).SingleAsync();
     }
 
+    /// <summary>Every event the handler wrote to the outbox, in the store (not just tracked).</summary>
+    private async Task<List<object>> ReadOutboxEventsAsync()
+    {
+        await using var reader = CreateDbContext();
+        var rows = await reader.Set<OutboxMessage>().ToListAsync();
+        return rows.Select(r => r.Deserialize()).ToList();
+    }
+
     private static ReserveProductStock.Command CreateCommand(Guid correlationId, Guid productId, int quantity) => new()
     {
         CorrelationId = correlationId,
@@ -92,12 +105,13 @@ public class ReserveProductStockTests
     [Fact]
     public async Task HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce()
     {
-        // Arrange: EnableRetryOnFailure re-runs TxBehavior's block, and so this handler, on the same
-        // DbContext, which still tracks the product the failed run decremented.
+        // Arrange: a re-run of this handler on the same DbContext, which still tracks the product the
+        // failed run decremented. (TxBehavior also clears the tracker per attempt; the handler does
+        // not rely on it.)
         var correlationId = Guid.NewGuid();
         var productId = await SeedProductAsync(availableStock: 10);
         await using var handlerContext = CreateDbContext(new TransientSaveFailureInterceptor());
-        var handler = new ReserveProductStock.Handler(handlerContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(handlerContext, new DbContextOutbox(handlerContext), _logger);
         var command = CreateCommand(correlationId, productId, 4);
         await Should.ThrowAsync<TimeoutException>(() => handler.HandleAsync(command, CancellationToken.None));
 
@@ -107,7 +121,64 @@ public class ReserveProductStockTests
         // Assert
         result.Data.ShouldBeTrue();
         (await ReadStockAsync(productId)).ShouldBe(6); // 10 - 4 once, not 10 - 4 - 4
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        var @event = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem();
+        @event.ShouldBeOfType<StockReservedEvent>().CorrelationId.ShouldBe(correlationId);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_StockReserved_Then_CommitsEventWithTheStockChange()
+    {
+        // Arrange - the real outbox over the context the handler saves.
+        var correlationId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        _dbContext.Products.Add(new Product
+        {
+            Id = productId,
+            Name = "P1",
+            Description = "D1",
+            CategoryName = "C1",
+            ImageUrl = "I1",
+            AvailableStock = 10
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new ReserveProductStock.Handler(_dbContext, new DbContextOutbox(_dbContext), _logger);
+        var command = new ReserveProductStock.Command
+        {
+            CorrelationId = correlationId,
+            Items = [new(productId, 4)]
+        };
+
+        // Act
+        await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        await using var check = new ProductDbContext(_options);
+        (await check.Products.SingleAsync(p => p.Id == productId)).AvailableStock.ShouldBe(6);
+        var row = await check.Set<OutboxMessage>().SingleAsync();
+        row.Deserialize().ShouldBeOfType<StockReservedEvent>().CorrelationId.ShouldBe(correlationId);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ProductMissing_Then_SavesFailedEventToOutbox()
+    {
+        // Arrange - the failure path changes no stock, so the handler must save the event itself.
+        var correlationId = Guid.NewGuid();
+        var handler = new ReserveProductStock.Handler(_dbContext, new DbContextOutbox(_dbContext), _logger);
+        var command = new ReserveProductStock.Command
+        {
+            CorrelationId = correlationId,
+            Items = [new(Guid.NewGuid(), 1)]
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeTrue();
+        await using var check = new ProductDbContext(_options);
+        var row = await check.Set<OutboxMessage>().SingleAsync();
+        row.Deserialize().ShouldBeOfType<StockReservationFailedEvent>().CorrelationId.ShouldBe(correlationId);
     }
 
     [Fact]
@@ -128,7 +199,7 @@ public class ReserveProductStockTests
         _dbContext.Products.Add(product);
         await _dbContext.SaveChangesAsync();
 
-        var handler = new ReserveProductStock.Handler(_dbContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(_dbContext, _outboxMock.Object, _logger);
         var command = new ReserveProductStock.Command
         {
             CorrelationId = correlationId,
@@ -148,7 +219,7 @@ public class ReserveProductStockTests
         var updatedProduct = await _dbContext.Products.FindAsync(productId);
         updatedProduct!.AvailableStock.ShouldBe(6);
 
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -169,7 +240,7 @@ public class ReserveProductStockTests
         _dbContext.Products.Add(product);
         await _dbContext.SaveChangesAsync();
 
-        var handler = new ReserveProductStock.Handler(_dbContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(_dbContext, _outboxMock.Object, _logger);
         var command = new ReserveProductStock.Command
         {
             CorrelationId = correlationId,
@@ -187,7 +258,7 @@ public class ReserveProductStockTests
         result.Data.ShouldBeFalse();
         result.IsError.ShouldBeTrue();
 
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -198,7 +269,7 @@ public class ReserveProductStockTests
         var productId = await SeedProductAsync(availableStock: 10);
         var interceptor = new ConflictingWriteInterceptor(conflicts: 1, () => TakeStockAsync(productId, 3));
         await using var handlerContext = CreateDbContext(interceptor);
-        var handler = new ReserveProductStock.Handler(handlerContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(handlerContext, new DbContextOutbox(handlerContext), _logger);
 
         // Act
         var result = await handler.HandleAsync(CreateCommand(correlationId, productId, 4), CancellationToken.None);
@@ -207,8 +278,9 @@ public class ReserveProductStockTests
         result.Data.ShouldBeTrue();
         interceptor.ConflictsRaised.ShouldBe(1);
         (await ReadStockAsync(productId)).ShouldBe(3); // 10 - 3 (concurrent) - 4 (ours), not 10 - 4
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
-        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<StockReservationFailedEvent>()), Times.Never);
+        // One event for the attempt that succeeded; the conflicting attempt left no outbox row.
+        var @event = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem();
+        @event.ShouldBeOfType<StockReservedEvent>().CorrelationId.ShouldBe(correlationId);
     }
 
     [Fact]
@@ -219,7 +291,7 @@ public class ReserveProductStockTests
         var productId = await SeedProductAsync(availableStock: 1);
         var interceptor = new ConflictingWriteInterceptor(conflicts: 1, () => TakeStockAsync(productId, 1));
         await using var handlerContext = CreateDbContext(interceptor);
-        var handler = new ReserveProductStock.Handler(handlerContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(handlerContext, new DbContextOutbox(handlerContext), _logger);
 
         // Act
         var result = await handler.HandleAsync(CreateCommand(correlationId, productId, 1), CancellationToken.None);
@@ -228,8 +300,8 @@ public class ReserveProductStockTests
         result.Data.ShouldBeFalse();
         result.IsError.ShouldBeTrue();
         (await ReadStockAsync(productId)).ShouldBe(0);
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
-        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<StockReservedEvent>()), Times.Never);
+        var @event = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem();
+        @event.ShouldBeOfType<StockReservationFailedEvent>().CorrelationId.ShouldBe(correlationId);
     }
 
     [Fact]
@@ -240,7 +312,7 @@ public class ReserveProductStockTests
         var productId = await SeedProductAsync(availableStock: 10);
         var interceptor = new ConflictingWriteInterceptor(conflicts: int.MaxValue);
         await using var handlerContext = CreateDbContext(interceptor);
-        var handler = new ReserveProductStock.Handler(handlerContext, _eventBusMock.Object, _logger);
+        var handler = new ReserveProductStock.Handler(handlerContext, new DbContextOutbox(handlerContext), _logger);
 
         // Act
         var result = await handler.HandleAsync(CreateCommand(correlationId, productId, 4), CancellationToken.None);
@@ -249,11 +321,12 @@ public class ReserveProductStockTests
         result.Data.ShouldBeFalse();
         result.IsError.ShouldBeTrue();
         interceptor.ConflictsRaised.ShouldBe(ReserveProductStock.Handler.MaxAttempts);
+        // The failure event is saved through this same context; a stale decrement left tracked here
+        // would be written with it (and, on Postgres, conflict again).
         (await ReadStockAsync(productId)).ShouldBe(10);
-        // IdentifiedBehavior saves this same context after the handler; a stale decrement left
-        // tracked here would be written then.
         handlerContext.ChangeTracker.HasChanges().ShouldBeFalse();
-        _eventBusMock.Verify(x => x.PublishAsync(It.Is<StockReservationFailedEvent>(e => e.CorrelationId == correlationId)), Times.Once);
-        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<StockReservedEvent>()), Times.Never);
+        // Exactly one event: the failure, written once after the last attempt.
+        var @event = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem();
+        @event.ShouldBeOfType<StockReservationFailedEvent>().CorrelationId.ShouldBe(correlationId);
     }
 }

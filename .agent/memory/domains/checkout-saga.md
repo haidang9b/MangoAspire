@@ -28,6 +28,31 @@ Correlation is carried by the saga `Id`, propagated as `CorrelationId` on every 
 
 Note the order: the order is created **before** stock is reserved.
 
+## Publishing (transactional outbox, REL-OUTBOX-001)
+
+- Every saga hop except Payments writes its message to `outbox_messages` through `IOutbox`
+  (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
+  `docs/EVENT_BUS.md`, section "Transactional outbox".
+- **Orchestrator ordering matters:** `await outbox.EnqueueAsync(cmd)` must come *before*
+  `sagaRepository.SaveAsync(saga)`. Enqueueing only adds to the change tracker; the repository's
+  `SaveChangesAsync` (same scoped `SagaDbContext`) writes state + command atomically. Enqueue after
+  the save and the command is silently never written.
+- Outbox PK = the event's own `Id`. `EnqueueAsync` skips an Id that is already tracked or stored,
+  so a replayed step that re-sends a deterministic command Id neither fails nor republishes — until
+  the row is pruned (1 day), after which a replay publishes it again.
+- **That only helps with deterministic command Ids + status guards (REL-SAGA-001).** With random
+  `Guid.NewGuid()` command Ids and no guards, a redelivered `OrderCreatedEvent`/`StockReservedEvent`
+  re-runs the step (stock reserved or payment charged twice). REL-OUTBOX-001 must merge after or
+  with REL-SAGA-001.
+- Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
+  follow-up.
+- Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
+  `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review), the
+  orchestrator does not.
+- Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
+  never marked Failed (a warning per attempt), except routing keys listed in
+  `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
+
 ## Compensation
 
 - Stock reservation fails → `CancelOrderCommand` → status `StockReservedFailed`.

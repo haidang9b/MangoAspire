@@ -15,4 +15,18 @@ public class EventBusOptions
     public required string DomainName { get; set; }
 
     public int RetryCount { get; set; } = 10;
+
+    /// <summary>
+    /// How long one publish attempt may take, counted from when it has the publish channel (waiting
+    /// for another publish does not count), before it is retried.
+    /// </summary>
+    public TimeSpan PublishAttemptTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Routing keys of events this service publishes that no service subscribes to. The broker
+    /// returns them as unroutable; these are logged and counted as published. Any other unroutable
+    /// event throws <see cref="EventBus.Abstractions.UnroutableEventException"/>, so the outbox retries it until a
+    /// consumer has bound its queue.
+    /// </summary>
+    public List<string> UnroutableEvents { get; set; } = [];
 }

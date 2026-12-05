@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../support/fixtures';
 import { env, storageStatePath } from '../support/env';
 
 // Regressions found while building CHECKOUT-HEALTH-001.
