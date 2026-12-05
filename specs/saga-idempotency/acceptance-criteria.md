@@ -66,13 +66,16 @@ sub-item, with each test or command in backticks:
     `OnStockReservedAsync_When_EverySaveConflicts_Then_ThrowsAfterMaxAttemptsAndSavesNothing`,
     `SaveAsync_When_ConcurrencyConflict_Then_ClearsTrackerSoNoEnqueuedCommandIsSavedLater`.
 - [x] AC-9: Given two deliveries of the same step racing on PostgreSQL, when the loser's outbox row
-  collides with the winner's on `pk_outbox_messages`, then the loser is handled as a lost race: it
-  returns normally, the saga moves once and one outbox row holds the command.
-  - Evidence: xUnit `SaveAsync_When_StepCommandIdAlreadyCommitted_Then_ThrowsConcurrencyExceptionAndClearsTracker`.
-    Scratch Postgres 16 run recorded in the ticket (Session Log, 2026-12-05 merge):
+  collides with the winner's on `pk_outbox_messages` (that constraint only, matched by the name in
+  the EF model), then the loser is handled as a lost race: it returns normally, the saga moves once
+  and one outbox row holds the command.
+  - Evidence: xUnit `SaveAsync_When_StepCommandIdAlreadyCommitted_Then_ThrowsConcurrencyExceptionAndClearsTracker`,
+    `ConstraintNames_When_ModelIsBuiltForPostgres_Then_MatchTheNamesPostgresReports`.
+    Scratch Postgres 16 runs recorded in the ticket: merge session,
     `RAW: DbUpdateException <- PostgresException: 23505: duplicate key value violates unique constraint "pk_outbox_messages"`,
-    then `ORCHESTRATOR: loser returned normally` and
-    `ORCHESTRATOR: saga status Completed, complete-order outbox rows 1`.
+    `ORCHESTRATOR: loser returned normally`, `ORCHESTRATOR: saga status Completed, complete-order outbox rows 1`;
+    review follow-up session, `1 RAW: DbUpdateException <- PostgresException 23505 constraint=pk_outbox_messages`,
+    `1 SAME-STEP RACE: loser returned normally`, `1 SAME-STEP RACE: saga Completed, complete-order rows 1`.
 - [x] AC-10: Given a saga and a step, when its command id is derived, then the same saga and step
   always give the same RFC 4122 version 5 id and different steps or sagas give different ids.
   - Evidence: xUnit `For_When_SameCorrelationAndStep_Then_ReturnsSameId`,
@@ -106,6 +109,35 @@ sub-item, with each test or command in backticks:
   - Not yet verified: run `pnpm --dir tests/e2e test` (`tests/e2e/tests/checkout-health.spec.ts`,
     "the saga records how far each checkout got") and read the orchestrator log in the Aspire
     dashboard.
+- [x] AC-15: Given a step save or a saga start that fails with a unique violation on any other
+  constraint (a saga primary key, a saga index during an update, an index added later, or no
+  constraint name), when the saga repository handles it, then it propagates unchanged and is not
+  retried as a lost race.
+  - Evidence: xUnit `SaveAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged` (4 cases),
+    `TryStartAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged` (3 cases). Scratch Postgres 16
+    (Session Log, review follow-ups): a failed saga moved back to active while its cart has an active
+    saga -> `3 OTHER VIOLATION: SaveAsync threw DbUpdateException <- PostgresException 23505 constraint=ix_checkout_saga_states_cart_id`.
+- [x] AC-16: Given a double submit whose second insert passes `TryStartAsync`'s pre-check but is
+  refused by one of the saga's unique indexes, when the repository handles it, then it returns
+  `false` and leaves nothing tracked, so neither the saga nor its enqueued command is written.
+  - Evidence: xUnit `TryStartAsync_When_RacingInsertHitsSagaUniqueIndex_Then_ReturnsFalseAndClearsTracker`
+    (2 cases). Scratch Postgres 16 (Session Log, review follow-ups): `2 START RACE: A started = True`,
+    `2 START RACE: B started = False, B tracked entries = 0`,
+    `2 RAW: DbUpdateException <- PostgresException 23505 constraint=ix_checkout_saga_states_cart_id`.
+- [x] AC-17: Given the real saga repository and outbox, when a step's first save loses to a
+  concurrent update, then the retry commits the new status and exactly one command with the step's id.
+  - Evidence: xUnit `OnOrderCreatedAsync_When_FirstSaveConflicts_Then_CommitsOneReserveStockWithStepId`.
+- [x] AC-18: Given a saga that was never started, when `SaveAsync` is called for it, then it throws
+  and inserts nothing: sagas are created only by `TryStartAsync`.
+  - Evidence: xUnit `SaveAsync_When_SagaWasNeverStarted_Then_ThrowsAndInsertsNothing`.
+- [x] AC-19: Given a database at master (`Init`, `AddOutbox`), when the orchestrator's migrations
+  are deployed as an idempotent script, then `AddSagaIdempotency` is applied; a delta script from
+  `AddOutbox` would skip it.
+  - Evidence: `dotnet ef migrations script 20261204181504_AddOutbox` -> a 3-byte file (BOM only).
+    `dotnet ef migrations script --idempotent` applied with `psql` to a master-state scratch
+    database -> history `20260206121627_Init`, `20261204172753_AddSagaIdempotency`,
+    `20261204181504_AddOutbox`; indexes `ix_checkout_saga_states_cart_id`,
+    `ix_checkout_saga_states_source_event_id` (Session Log, review follow-ups).
 
 ## Non-functional
 - [x] Security: no new endpoint or configuration, and user-typeable text can no longer make the
