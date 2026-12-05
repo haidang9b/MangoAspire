@@ -9,7 +9,7 @@ namespace Orders.API.Tests.Behaviours;
 
 public class TransactionBehaviorTests
 {
-    private const string PaymentToken = "tok_do-not-log-0123456789abcdef";
+    private const string PaymentToken = "tok_do-not-log-0001";
     private const string Email = "do-not-log@example.com";
 
     [Fact]
