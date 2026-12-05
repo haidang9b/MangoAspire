@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:23:17Z
-updatedUtc: 2026-12-05T07:11:28Z
+updatedUtc: 2026-12-05T07:27:14Z
 completedUtc: null
 tags: [chat-agent, rate-limiting, cost, guards, jwt]
 ---
@@ -178,8 +178,12 @@ Out:
         → `107 Warning(s)`, `0 Error(s)`, the same normalised list as before, and a
         `--no-incremental` ChatAgent rebuild → `0 Warning(s)`; `dotnet format --verify-no-changes
         --include <the 14 changed .cs files>` → exit 0; `sync-agent-harness.ps1 -Check` → OK
-  - [ ] Lead review and e2e (AC-15, AC-16), then ship: spec `shipped`, ticket `completed` —
-        implementation done; waiting on lead review + e2e
+  - [x] Lead code review — approved; round 1 findings applied (task above)
+  - [x] Lead e2e (AC-15, AC-16) — `pnpm --dir tests/e2e test` → `47 passed (1.2m)`, exit 0;
+        AC-15 ticked (concurrency case live through the gateway, window case by unit test);
+        AC-16 not verifiable on the lead's machine, see blk-1
+  - [ ] Ship: spec `shipped`, ticket `completed` — waits on AC-16 against a reachable Azure OpenAI
+        deployment (blk-1) and the lead's PR
 
 ## Links
 - Branch: `fix/SEC-CHAT-001-chat-limits` (from `origin/master` at `2237ea0`)
@@ -292,6 +296,17 @@ user for explicit confirmation.
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
+### blk-1 — AC-16 cannot be verified: the Azure OpenAI endpoint is unreachable (severity: low, opened: 2026-12-05, resolved: open)
+- Environment, not code. On the lead's machine every model call fails with
+  `HttpOperationException: No such host is known`: the configured AI endpoint's host does not
+  resolve. The turn returns the unverified-answer fallback, so the failure path ends in the
+  fallback text and not a blank stream.
+- To close: run against a reachable deployment and ask an ordinary and a full-menu question. Check
+  there is no `400`/`unsupported_parameter` for `max_completion_tokens` in the ChatAgent log and the
+  answer is complete. If the deployment rejects the parameter, set `AIAgent:MaxOutputTokens` to `0`.
+- The ticket stays `awaiting_approval` (lead's instruction); the request body itself is covered by
+  `ChatStreamingAsync_When_SentThroughTheAzureConnector_Then_RequestCarriesMaxCompletionTokensAndNoMaxTokens`.
+
 ## Session Log
 *Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
 
@@ -326,3 +341,17 @@ user for explicit confirmation.
   blanket approval), and a draft cut off at the output cap reached the customer blank or truncated.
   ChatAgent tests 224 → 256 → 274; build still 107 warnings, none in ChatAgent; spec lint OK with
   AC-17..AC-22 ticked.
+- Lead e2e on this branch (AppHost from this worktree, Duende): `pnpm --dir tests/e2e test` →
+  `47 passed (1.2m)`, exit 0.
+  - AC-15, live through the gateway (`POST https://localhost:7000/api/chat`, both callers on one
+    client IP): the seed customer's turn #1 in flight, then 3 s later the customer's turn #2 and
+    the seed admin's turn sent together → customer #1 `200`, customer #2 `429` in 13 ms, admin
+    `200`. The ChatAgent log shows
+    `Chat rate limit rejected a request from user:c2222222-2222-2222-2222-222222222222.` twice:
+    keyed by user, not IP. The window burst was not run live; the unit test against the real route
+    covers it. AC-15 ticked.
+  - AC-16 blocked on environment (blk-1): the configured Azure OpenAI host does not resolve, so
+    every model call fails and the turn returns the fallback text.
+  - No Duende signing-key churn in the worktree; `git status` clean before recording.
+- Status stays `awaiting_approval`: implementation, review and e2e done; AC-16 blocked on
+  environment.

@@ -38,7 +38,7 @@ stack.
 | AC-12 |      x       |             |            |        |
 | AC-13 |      x       |             |            |        |
 | AC-14 |      x       |             |            |        |
-| AC-15 |              |             |            |   x    |
+| AC-15 |      x       |             |            |   x    |
 | AC-16 |              |             |            |   x    |
 | AC-17 |      x       |             |            |        |
 | AC-18 |      x       |             |            |        |
@@ -69,4 +69,7 @@ stack.
   order (`UseAuthorization` before `UseRateLimiter`) is covered by reading the pipeline, not by a
   test.
 - Whether the live deployment accepts `max_completion_tokens` is only observable on the stack
-  (AC-16).
+  (AC-16). The lead's 2026-12-05 run could not check it: the configured Azure OpenAI endpoint does
+  not resolve from that machine (`No such host is known`), so AC-16 waits on a reachable deployment.
+- AC-15 was run live for the concurrency case only (two users on one client IP through the
+  gateway); its window case rests on the unit test against the real route metadata.

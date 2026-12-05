@@ -94,14 +94,25 @@ Suite run for the evidence below:
     `ChatPolicy_When_TheWindowRejects_Then_TheInFlightPermitIsReleased`.
 
 ## Running stack (lead e2e / manual)
-- [ ] AC-15: Given the running stack with a live model, when two signed-in customers chat through the gateway at the same time, then both receive answers; and when one sends more than `PermitLimit` messages within a minute, only that customer sees the "sending messages a bit fast" message.
-  - Evidence: pending lead e2e/manual — two browser sessions (two seed accounts) chatting through
-    the gateway at once both get answers; a burst of 13+ messages in a minute from one session gets
-    the `429` message there only; ChatAgent logs `Chat rate limit rejected a request from user:<id>`.
+- [x] AC-15: Given the running stack with a live model, when two signed-in customers chat through the gateway at the same time, then both receive answers; and when one sends more than `PermitLimit` messages within a minute, only that customer sees the "sending messages a bit fast" message.
+  - Evidence: lead e2e, 2026-12-05, AppHost from this branch (Duende): `pnpm --dir tests/e2e test` ->
+    `47 passed (1.2m)`, exit 0. Concurrency case verified live through the gateway
+    (`POST https://localhost:7000/api/chat`), both callers on one client IP: the seed customer's
+    turn #1 in flight, then 3 s later the customer's turn #2 and the seed admin's turn sent
+    together -> customer #1 `200`, customer #2 `429` in 13 ms, admin `200`; the ChatAgent log shows
+    `Chat rate limit rejected a request from user:c2222222-2222-2222-2222-222222222222.` (2
+    occurrences, keyed by user, not IP). The two `200` turns carried the unverified-answer fallback,
+    because the model endpoint is unreachable on that machine (see AC-16); the limiter behaviour is
+    what this AC checks. Window case (more than `PermitLimit` turns a minute) verified by unit test
+    `ChatRoute_When_OneUserExceedsThePermitLimit_Then_TheWindowLimitIsEnforced`, not live.
 - [ ] AC-16: Given the configured Azure OpenAI chat deployment, when a customer asks an ordinary menu question, then the draft call succeeds with `max_completion_tokens` (no `400` unsupported-parameter error in the ChatAgent log) and the answer is complete. (OQ-4)
-  - Evidence: pending lead manual check — ask "what's on the menu?" and a full-menu question; no
+  - Evidence: blocked: the configured Azure OpenAI endpoint is unreachable from the lead's machine
+    (`HttpOperationException: No such host is known` on every model call); verify against a
+    reachable deployment — ask "what's on the menu?" and a full-menu question; no
     `400`/`unsupported_parameter` in the ChatAgent log and the answer is not cut off. If the
-    deployment rejects the parameter, set `AIAgent:MaxOutputTokens` to `0`.
+    deployment rejects the parameter, set `AIAgent:MaxOutputTokens` to `0`. Seen meanwhile: the
+    failing call ended in the fallback text ("Sorry — I couldn't put together a reliable answer for
+    that…"), not a blank stream.
 
 ## Non-functional
 - [x] Security: no new unauthenticated surface; `POST /api/chat` still requires the `ApiScope` policy and carries exactly one rate-limiting policy.
