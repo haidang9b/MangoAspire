@@ -7,7 +7,7 @@ public interface ISagaRepository
     /// <summary>
     /// Saves the saga together with anything enqueued in the outbox since the last save. Throws
     /// <c>DbUpdateConcurrencyException</c> when a concurrent update got there first (a stale
-    /// <c>xmin</c>); the change tracker is then
+    /// <c>xmin</c>, or the same step's command Id already committed); the change tracker is then
     /// empty, so the next <see cref="GetAsync"/> reads the current row and nothing from this attempt
     /// is saved later.
     /// </summary>

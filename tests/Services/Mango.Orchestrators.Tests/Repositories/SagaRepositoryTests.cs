@@ -1,5 +1,6 @@
 ﻿using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 
 namespace Mango.Orchestrators.Tests.Repositories;
 
@@ -168,6 +169,52 @@ public class SagaRepositoryTests
         await _dbContext.SaveChangesAsync();
         (await _dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
         (await _repository.GetAsync(saga.Id)).StatusId.ShouldBe(OrderStatus.Started);
+    }
+
+    [Fact]
+    public async Task SaveAsync_When_StepCommandIdAlreadyCommitted_Then_ThrowsConcurrencyExceptionAndClearsTracker()
+    {
+        // Arrange: a concurrent delivery of the same step committed first; this save's outbox row
+        // has the same deterministic Id, so Postgres refuses it on the primary key.
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        var loaded = await _repository.GetAsync(saga.Id);
+        loaded.StatusId = OrderStatus.Completed;
+        await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
+        _failNextSave.Exception = new DbUpdateException(
+            "An error occurred while saving the entity changes.",
+            new PostgresException(
+                "duplicate key value violates unique constraint \"pk_outbox_messages\"",
+                "ERROR",
+                "ERROR",
+                PostgresErrorCodes.UniqueViolation));
+
+        // Act
+        var act = () => _repository.SaveAsync(loaded);
+
+        // Assert: reported like a stale xmin, so the orchestrator reloads and finds the replay.
+        var exception = await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
+        exception.InnerException.ShouldBeOfType<DbUpdateException>();
+        _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
+        (await _repository.GetAsync(saga.Id)).StatusId.ShouldBe(OrderStatus.Started);
+    }
+
+    [Fact]
+    public async Task SaveAsync_When_SaveFailsForAnotherReason_Then_RethrowsUnchanged()
+    {
+        // Arrange
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        var loaded = await _repository.GetAsync(saga.Id);
+        loaded.StatusId = OrderStatus.Completed;
+        var failure = new DbUpdateException("connection reset");
+        _failNextSave.Exception = failure;
+
+        // Act
+        var act = () => _repository.SaveAsync(loaded);
+
+        // Assert
+        (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
     }
 
     private static CompleteOrderCommand StepCommand(Guid sagaId) => new(sagaId, Guid.NewGuid())

@@ -42,6 +42,14 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             dbContext.ChangeTracker.Clear();
             throw;
         }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // A concurrent delivery of the same step committed first, outbox row included: this
+            // save's command has the same deterministic Id. That is a lost race, like a stale xmin.
+            dbContext.ChangeTracker.Clear();
+            throw new DbUpdateConcurrencyException(
+                $"Saga {saga.Id}: a concurrent update committed the same step first.", ex);
+        }
     }
 
     public async Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId)
@@ -73,11 +81,14 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             await dbContext.SaveChangesAsync();
             return true;
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // Another delivery of the same checkout inserted first; the unique indexes refused this row.
             dbContext.ChangeTracker.Clear();
             return false;
         }
     }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+        => ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }

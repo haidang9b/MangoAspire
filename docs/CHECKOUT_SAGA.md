@@ -229,7 +229,10 @@ The saga row carries an optimistic concurrency token (PostgreSQL `xmin`). When t
 the losing save fails and rolls back, its outbox rows included. `SagaRepository.SaveAsync` clears
 the change tracker, and the orchestrator reloads the saga and checks again, up to 3 attempts; a
 retried transition enqueues its commands again. The loser usually finds the new status and stops
-like a replay.
+like a replay. Two errors mean a lost race: a stale `xmin` (`DbUpdateConcurrencyException`), and,
+for two deliveries of the same step, the winner's outbox row with the same command id (a unique
+violation on `pk_outbox_messages`). `SaveAsync` rethrows the second as a
+`DbUpdateConcurrencyException`, so both take the retry path instead of dead-lettering the loser.
 
 ### Command ids
 
