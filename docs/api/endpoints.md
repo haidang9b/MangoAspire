@@ -95,7 +95,7 @@ services.AddMangoJwtAuthentication(configuration, ApiAudiences.Orders);
 Both identity providers put **every** API audience in a token granted the `mango` scope, so the SPA's and Mango.Web's tokens work at every API, through the gateway or directly:
 
 - **Duende** (`Identity.API`): one `ApiResource` per audience, each holding the `mango` scope, built from `ApiAudiences` in `IdentityServerExtensions`. Tokens also carry Duende's static `{issuer}/resources` audience, which no API accepts.
-- **OpenIddict** (`OpenIdentity.App`): `AuthorizationController` sets `ApiAudiences.All` as the token's resources on sign-in and on every code or refresh exchange. `DbInitializer` keeps the `mango` scope's resources equal to the same list, updating a database seeded before.
+- **OpenIddict** (`OpenIdentity.App`): `AuthorizationController` sets `ApiAudiences.All` as the token's resources when its scopes include `mango`, on sign-in and on every code or refresh exchange. A code exchange carries no `scope` parameter, so the exchange reads the scopes granted in the code or refresh token. `DbInitializer` keeps the `mango` scope's resources equal to the same list, updating a database seeded before.
 
 Service-to-service calls (ShoppingCart → Coupons, ChatAgent → ShoppingCart and Coupons) forward the user's token with `AddAuthToken()`, which works because that token names every API. Client-credentials tokens name no API audience, so no API accepts them. A new API needs a constant in `ApiAudiences` (and in `All`); both providers then issue it.
 

@@ -39,7 +39,7 @@ both identity providers, including calls through the gateway. A security reviewe
   and Mango.Orchestrators. The names are shared constants that both providers and the APIs use.
 - **Duende** (`Identity.API`): an `ApiResource` per audience, each holding the `mango` scope, so a
   token for the `mango` scope carries every API audience.
-- **OpenIddict** (`OpenIdentity.App`): user tokens carry every API audience. The `mango` scope's
+- **OpenIddict** (`OpenIdentity.App`): user tokens granted the `mango` scope carry every API audience. The `mango` scope's
   resources are seeded as the six audiences, and an existing (already seeded) database is updated
   on start.
 - `AddMangoJwtAuthentication()` takes the service's audience and sets `ValidateAudience = true`.

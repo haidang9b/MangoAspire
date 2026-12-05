@@ -1,4 +1,6 @@
-﻿using Mango.Core.Auth;
+﻿using System.Collections.Immutable;
+using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using OpenIdentity.App.Services;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -39,9 +41,7 @@ public class AuthorizationController(
         var principal = await CreatePrincipalAsync(user);
 
         principal.SetScopes(request.GetScopes());
-        // Every API's audience ("aud"). Each API accepts only tokens naming its own, and the SPA,
-        // Mango.Web and services forwarding the user's token call all of them.
-        principal.SetResources(ApiAudiences.All);
+        SetApiResources(principal, principal.GetScopes());
 
         // Include the ID context
         principal.SetDestinations(GetDestinations);
@@ -121,11 +121,15 @@ public class AuthorizationController(
             }
 
             var principal = await CreatePrincipalAsync(user);
-            principal.SetScopes(request.GetScopes());
-            // Set on every exchange, not derived from the scopes: a code exchange carries no scope
-            // parameter (OpenIddict restores the granted scopes only after this action returns),
-            // and a refresh of a token issued before the per-API audiences must gain them too.
-            principal.SetResources(ApiAudiences.All);
+            var requestedScopes = request.GetScopes();
+            principal.SetScopes(requestedScopes);
+            // A code exchange carries no scope parameter, and OpenIddict restores the granted scopes
+            // only after this action returns, so read them from the code or refresh token itself.
+            // Set on every exchange, so a refresh of a token issued before the per-API audiences
+            // gains them too.
+            SetApiResources(principal, requestedScopes.IsDefaultOrEmpty
+                ? authenticateResult.Principal?.GetScopes() ?? []
+                : requestedScopes);
             principal.SetDestinations(GetDestinations);
 
             return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
@@ -185,6 +189,19 @@ public class AuthorizationController(
         }
 
         return Ok(claims);
+    }
+
+    /// <summary>
+    /// Names every API in "aud" when the token carries the mango scope, as Duende does through its
+    /// API resources. Each API accepts only tokens naming its own audience, and the SPA, Mango.Web
+    /// and services forwarding the user's token call all of them.
+    /// </summary>
+    private static void SetApiResources(ClaimsPrincipal principal, ImmutableArray<string> scopes)
+    {
+        if (scopes.Contains(JwtAuthenticationExtensions.MangoScope))
+        {
+            principal.SetResources(ApiAudiences.All);
+        }
     }
 
     private static IEnumerable<string> GetDestinations(Claim claim)

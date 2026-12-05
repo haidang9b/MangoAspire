@@ -41,9 +41,11 @@ of them for a token with the `mango` scope, because the SPA, Mango.Web and servi
   `ApiAudiences` (not `sd.json`). `EmitStaticAudienceClaim` stays on; `{issuer}/resources` is accepted
   by no API.
 - **OpenIddict:** `AuthorizationController` sets `ApiAudiences.All` as resources on authorize and on
-  every code/refresh exchange, unconditionally. Do not derive them from `request.GetScopes()` in the
-  exchange: a code exchange carries no `scope` parameter, and OpenIddict restores the granted scopes
-  (and any resources the action left unset) only after the action returns (its RestoreInternalClaims sign-in handler).
+  every code/refresh exchange, when the token's scopes include `mango` (like Duende). In the exchange,
+  `request.GetScopes()` is empty for a code exchange (no `scope` parameter), and OpenIddict restores the
+  granted scopes (and any resources the action left unset) only after the action returns (its
+  RestoreInternalClaims sign-in handler). So read the granted scopes from `authenticateResult.Principal`
+  (the code or refresh token) when the request has none.
   `DbInitializer` keeps the `mango` scope's `Resources` equal to the list, updating an existing row
   (the shared dev volume), like `AddMissingPermissionAsync` does for permissions.
 - **Client credentials** get no resources, so no API accepts them (OQ-2: no service identity yet).
