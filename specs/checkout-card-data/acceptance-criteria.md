@@ -30,7 +30,7 @@ sub-item, with each test or command in backticks:
 - [x] AC-4: Given a `CartCheckedOutEvent`, when the orchestrator starts the saga, then the stored
   `context_data` holds the payment token and no card number, CVV or expiry; given an event queued
   before the change (with card fields), the saga still starts and its stored state holds no card data.
-  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 80, Failed: 0.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 83, Failed: 0.
     xUnit `StartAsync_When_CartCheckedOut_Then_StoresContextWithTokenAndNoCardData`,
     `StartAsync_When_PreTokenMessageArrives_Then_StartsSagaAndStoresNoCardData`.
 - [x] AC-5: Given a checkout event, when Orders.API creates the order, then the order keeps the
@@ -49,9 +49,9 @@ sub-item, with each test or command in backticks:
 - [x] AC-7: Given stock is reserved, when the orchestrator publishes `CreatePaymentCommand` and
   Payments.API turns it into `ProcessPayment.Command`, then both carry the payment token and the
   last four digits, and neither type has a card number, CVV or expiry field.
-  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 80, Failed: 0.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 83, Failed: 0.
     xUnit `OnStockReservedAsync_When_StockReserved_Then_PublishesPaymentCommandWithTokenAndLast4`.
-    `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 17, Failed: 0.
+    `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 21, Failed: 0.
     xUnit `HandleAsync_When_CommandReceived_Then_SendsProcessPaymentWithTokenAndLast4`,
     `CreatePaymentCommand_When_Inspected_Then_HasNoCardDataProperty`, `Command_When_Inspected_Then_HasNoCardDataProperty`.
 - [x] AC-8: Given ShoppingCart's checkout command (which still holds the card) or Orders'
@@ -68,21 +68,23 @@ sub-item, with each test or command in backticks:
   stock is reserved, then the orchestrator publishes no `CreatePaymentCommand`; it releases the
   stock, cancels the order with the reason `Saga started before SEC-PCI-001: no payment token` and
   saves `PaymentFailed`. Earlier steps of such a saga (stock reservation) still run without errors.
-  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 80, Failed: 0.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 83, Failed: 0.
     xUnit `OnStockReservedAsync_When_ContextPredatesPaymentToken_Then_CompensatesInsteadOfPaying`,
     `OnOrderCreatedAsync_When_ContextPredatesPaymentToken_Then_ReservesStockWithoutThrowing`,
     `OnPaymentFailedAsync_When_ContextPredatesPaymentToken_Then_ReleasesStockAndCancelsOrder`,
     `OnStockReservedAsync_When_PreTokenSagaDeliveredTwice_Then_CommitsCompensationOnceWithStepIds`,
     `OnStockReservedAsync_When_PreTokenSagaAlreadyCompensated_Then_EnqueuesNothing`,
-    `OnStockReservedAsync_When_PreTokenSagaSaveConflictsOnce_Then_EnqueuesCompensationAgainBeforeTheRetriedSave`.
+    `OnStockReservedAsync_When_PreTokenSagaSaveConflictsOnce_Then_EnqueuesCompensationAgainBeforeTheRetriedSave`,
+    `OnStockReservedAsync_When_PreTokenSagaEventIsOutOfOrder_Then_DoesNothing`.
 - [x] AC-10: Given a `CreatePaymentCommand` without a payment token (queued before the change, card
   fields included), when Payments.API handles it, then it passes validation, is never charged, and
   publishes `PaymentFailedEvent` with `Payment declined: no payment token`, even when payments are
   configured to succeed.
-  - Evidence: `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 17, Failed: 0.
+  - Evidence: `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 21, Failed: 0.
     xUnit `HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard`,
     `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`,
-    `HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed`.
+    `HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed`,
+    `HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge` (no "Charging order" log).
 - [ ] AC-11: Given a shopper on Mango.Web's checkout page, when they submit with the card number or
   the CVV empty, then the browser blocks the submit and no checkout request is sent.
   - Not yet verified: in Mango.Web, open Cart → Checkout, clear the card number (then, separately,
@@ -110,7 +112,10 @@ sub-item, with each test or command in backticks:
     (`AddSagaIdempotency`, `AddOutbox` applied), each with a pre-change and a clean saga row.
     `dotnet ef database update --connection …` -> "Applying migration '20261204172536_ScrubCardDataFromContext'.";
     `context_data::jsonb ?| ARRAY['CardNumber','CVV','ExpiryMonthYear']` t -> f; `CartId`, `OrderTotal`
-    (42.50) and the cart line kept; a second run of the `UPDATE` -> "UPDATE 0".
+    (42.50) and the cart line kept; a second run of the `UPDATE` -> "UPDATE 0". Re-run after the NUL fix
+    on a database at `bb6706f` with rows holding `\u0000`: the pre-change row with a NUL (e1) is scrubbed
+    (card keys t -> f, its typed `\\u0000` kept), the token row with a NUL (e2) and the clean row (e3) keep
+    their md5; second run -> "UPDATE 0".
 - [ ] AC-15: Given the full stack on a fresh database with every migration applied, when a customer
   checks out a cart through the gateway, then the saga reaches payment succeeded; and a checkout
   event in the new shape for more than the stock stops at stock reservation.
@@ -125,26 +130,37 @@ sub-item, with each test or command in backticks:
   checkout row still carries the `tok_…` token and the last four digits.
   - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 33, Failed: 0.
     xUnit `HandleAsync_When_CheckoutSucceeds_Then_OutboxRowHoldsNoCardData`.
-    `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 80, Failed: 0.
+    `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 83, Failed: 0.
     xUnit `StartAsync_When_PreTokenMessageArrives_Then_StartsSagaAndStoresNoCardData`.
 - [x] AC-17: Given `outbox_messages` rows written before the payment token, Pending or Failed
   (`CartCheckedOutEvent` in `shoppingcartdb`; `CreatePaymentCommand`, and `CreateOrderCommand` with the
   card in its nested `Event`, in `sagaorchestratorsdb`), when the `ScrubCardDataFromOutbox` migrations
   run, then no row holds a card number, CVV or expiry key or value, clean and NULL rows are unchanged,
   a second run changes nothing, and a scrubbed Pending row still deserialises into a message without a
-  token, which the saga compensates and Payments declines.
+  token, which the saga compensates and Payments declines. A row whose text holds a NUL escape
+  (`\u0000`) does not stop the migration: with card keys it is scrubbed, without them it stays
+  byte-identical, and an `"Event": null` row is left alone.
   - Evidence: same throwaway PostgreSQL, databases at master's schema with seeded rows.
     `dotnet ef database update --connection …` -> "Applying migration '20261205011543_ScrubCardDataFromOutbox'."
     (ShoppingCart) and "'20261205011549_ScrubCardDataFromOutbox'." (saga); card keys t -> f on the five
     pre-change rows, top level and nested; clean and NULL rows keep their md5; PAN/CVV/expiry value
     count 0; a second run of each `UPDATE` -> "UPDATE 0".
+    NUL case (second throwaway PostgreSQL, databases at master's schema): the committed SQL failed with
+    "unsupported Unicode escape sequence"; after the fix `dotnet ef database update --connection …` ->
+    "Applying migration '20261205011543_ScrubCardDataFromOutbox'." and, for the saga at `bb6706f`,
+    "'20261204172536_ScrubCardDataFromContext'." then "'20261205011549_ScrubCardDataFromOutbox'.". Rows
+    with a NUL and card keys (c1, c2, d1 nested, d2) scrubbed, NUL read as U+FFFD, a typed
+    `\\u0000` kept; NUL rows without card keys (c3, d4, d5), clean (c4), NULL (c5, d6) and
+    `"Event": null` (d3) rows keep their md5; second run of each `UPDATE` -> "UPDATE 0". The round-2
+    rows without NUL scrub to the same md5 as before.
     `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 33, Failed: 0.
     xUnit `Deserialize_When_PendingCheckoutEventWasScrubbed_Then_RelayRebuildsItWithoutTokenOrCard`.
-    `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 80, Failed: 0.
+    `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 83, Failed: 0.
     xUnit `Deserialize_When_PendingCreateOrderCommandWasScrubbed_Then_RelayRebuildsItWithoutTokenOrCard`,
     `Deserialize_When_PendingCreatePaymentCommandWasScrubbed_Then_RelayRebuildsItWithoutTokenOrCard`,
-    `Create_When_CommandsSerialised_Then_KeysArePascalCaseAsTheScrubSqlExpects`.
-    `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 17, Failed: 0.
+    `Create_When_CommandsSerialised_Then_KeysArePascalCaseAsTheScrubSqlExpects`,
+    `Create_When_TextHoldsNulOrBackslash_Then_EscapesThemAsTheScrubSqlExpects`.
+    `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 21, Failed: 0.
     xUnit `HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard` (scrubbed payload case).
 
 ## Non-functional

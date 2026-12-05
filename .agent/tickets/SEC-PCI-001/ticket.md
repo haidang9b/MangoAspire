@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-05T01:35:05Z
+updatedUtc: 2026-12-05T02:02:36Z
 completedUtc: null
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
@@ -220,6 +220,43 @@ Out:
       - "rows with a PAN, CVV or expiry value: 0" in every database. Second run of each outbox
         scrub `UPDATE` (and of the context scrub) → "UPDATE 0", md5 unchanged.
       - Empty databases: all migrations of the three contexts apply in Id order ("Done.").
+- [x] **Step 7 — PR #55 review round 3 (approved with findings; e2e passed on `2036e25`, 47 tests)**
+  - [x] I-1: scrubs no longer fail on a `\u0000` escape (`58d9f21`)
+  - [x] M-1 warning log, M-4 pre-token out-of-order theory (`e04cc30`); M-3 Payments log test
+        (`07fe57c`); M-5 docs (`58d9f21`); M-2 noted under Decisions
+  - [x] Out-of-scope findings listed under Open Questions → Follow-ups
+  - [x] AC-15 left unticked: the lead re-runs e2e after this push
+  - Evidence (2026-12-05, `07fe57c` plus this ticket/spec commit):
+    - `dotnet build MangoAspire.sln --no-incremental` → "107 Warning(s)", "0 Error(s)"; unique
+      warnings identical to round 2 (master `bb6706f` minus Mango.Web's CS0168).
+    - `dotnet test MangoAspire.sln` → exit 0, 537 passed: Payments 21, Orchestrators 83, Coupons 43,
+      Orders 20, ShoppingCart 33, Mango.Infrastructure 35, Products 74, ChatAgent 217,
+      EventBus.RabbitMQ 11.
+    - `dotnet format MangoAspire.sln --verify-no-changes --include <the 7 changed .cs files>` →
+      `format-verify exit=0`.
+    - `has-pending-model-changes` (ShoppingCart, Orders, saga) → "No changes have been made to the
+      model since the last migration." each. Card-field grep → `grep exit=1`.
+      `sync-agent-harness.ps1 -Check` → "harness check: OK". gitleaks emulation → "total FINDING: 0".
+    - Red first: the committed scrub SQL on the seeded databases → "ERROR: unsupported Unicode escape
+      sequence … DETAIL: \u0000 cannot be converted to text." (ShoppingCart outbox, saga outbox, saga
+      context). `HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge` against the
+      pre-`a2d3996` order → 3 failures ("should not contain an element satisfying the condition").
+    - PostgreSQL (`pgvector/pgvector:pg18`, container `pci-nul-check-6ced5b0d` on a random 127.0.0.1
+      port, removed afterwards; port 5435 and `mango-*` untouched). `shoppingcartdb` at master's
+      schema, saga database at `bb6706f`'s, seeded; `dotnet ef database update --connection …` →
+      "Applying migration '20261205011543_ScrubCardDataFromOutbox'." / "'20261204172536_ScrubCardDataFromContext'."
+      + "'20261205011549_ScrubCardDataFromOutbox'.", "Done.":
+      - c1 (Pending, card + NUL in FirstName) and c2 (Failed, card + NUL in Phone + typed
+        `\\u0000` in LastName): card keys t → f, NUL → U+FFFD, c2's LastName still `x\\u0000y`.
+        c3 (NUL, token, no card) md5 `06923be3…`, c4 (clean) `199a02d8…`, c5 (NULL) unchanged.
+      - d1 (CreateOrderCommand, card + NUL nested in `Event`) and d2 (CreatePaymentCommand, card + NUL
+        in Email): scrubbed. d3 (`"Event": null`) `e7e3365e…`, d4 (NUL, token, nested) `bcab6892…`,
+        d5 (CancelOrderCommand, NUL + typed `\\u0000`) `38d20ab6…`, d6 (NULL) unchanged.
+      - `checkout_saga_states`: e1 (card + NUL + typed `\\u0000`) scrubbed, LastName kept; e2 (NUL,
+        token) `1fc56385…` and e3 (clean) `c62d8a19…` unchanged.
+      - Second run of each of the three `UPDATE`s → "UPDATE 0", every md5 unchanged.
+      - Round-2 seeds (no NUL) on fresh master-state databases with the new SQL → the same md5s as
+        round 2 (a1 `5ef5797a…`, b1 `5daa77f7…`, b2 `fcad885a…`, b3 `2c8e15c3…`).
 
 ## Links
 - Branch: `fix/SEC-PCI-001-stop-storing-card-data` (from `origin/master` at `194aba7`)
@@ -233,7 +270,11 @@ Out:
   the "events carry card data" notes; `701ea3e` ticket/spec. Review round 2: `a62a9d3`
   fix(checkout): scrub card data from pre-token outbox rows; `c18fddc` test(orders): low-entropy
   log-test token; `4104ba4` merge of `origin/master` (REL-SAGA-001); `a2d3996` fix(payments):
-  decline a token-less payment before the simulated charge; then the ticket/spec commit
+  decline a token-less payment before the simulated charge; `2036e25` ticket/spec. Review round 3:
+  `58d9f21` fix(checkout): keep the card-data scrubs from failing on a NUL escape; `e04cc30`
+  fix(checkout-saga): warn when a token-less saga compensates; test its guard; `07fe57c`
+  test(payments): pin that a token-less payment is declined before the charge; then the ticket/spec
+  commit
 - PRs: PR #55
 - Files:
   - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
@@ -469,6 +510,34 @@ Merge with master (`bb6706f`, REL-SAGA-001):
 - **Docs and memory**: master's Idempotency section, then Payment Data; the state-guard table gains
   the pre-token row.
 
+Review round 3 (PR #55 approved with findings at `2036e25`; the lead listed the fixes):
+- **I-1: a `\u0000` escape no longer stops the scrubs.** System.Text.Json writes a NUL as `\u0000`,
+  `jsonb` rejects it, and checkout fields reach the events unfiltered, so one checkout with a NUL in a
+  name made `content::jsonb` / `context_data::jsonb` fail and the services crash-loop at startup.
+  All three JSON scrubs (Ids kept) now (1) parse only rows whose text holds a card key — a LIKE on the
+  quoted property name, which never occurs unescaped inside a JSON string — so rows without card
+  keys are never cast or rewritten; (2) before the cast set escaped backslashes aside as `chr(1)`,
+  turn each `\u0000` into U+FFFD (`chr(65533)`) and put the backslashes back; (3) compute the parsed
+  document once in an `UPDATE … FROM (SELECT …)` so SET and WHERE share it. Chosen over the
+  reviewer's `replace(content, '\u0000', …)` because that turns a typed backslash-u0000 (stored as
+  `\\u0000`) into `\` + U+FFFD, an invalid escape: the cast fails again (shown on PostgreSQL). `E''`
+  strings and `chr()` keep the SQL independent of `standard_conforming_strings` and keep raw control
+  characters out of the C# source. `chr(1)` is safe as a placeholder because valid JSON text never
+  holds a raw control character. Rejected: a per-row `DO` block catching SQLSTATE 22P05 — a caught
+  row either keeps its card data (PCI) or needs the same rewrite anyway, and errors swallowed in a
+  migration hide problems. Scrubbed NUL rows hold U+FFFD where the NUL was; the relay deserialises
+  them like any other.
+- **M-1:** the token-less step logs `Saga {SagaId}: no payment token (started before SEC-PCI-001);
+  compensating` inside its enqueue, so once per transition attempt and never on a replay; saga id
+  only.
+- **M-2 (no change):** `chooseStep` deserialises `ContextData` before the status guard on every
+  attempt, also for an event the guard then ignores. Cost: one JSON parse per message; a corrupt
+  context would throw for a stale event too, where master's code ignored it first. Accepted: context
+  is written once at start by the orchestrator itself.
+- **M-3, M-4:** `HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge` (plus a
+  positive counterpart) and `OnStockReservedAsync_When_PreTokenSagaEventIsOutOfOrder_Then_DoesNothing`.
+- **M-5:** the operator clean-up says to re-run the migration's `UPDATE` when the check is not 0.
+
 ## Gotchas
 - The shared scratchpad is used by parallel agents: the first baseline build log was overwritten
   by another worktree's build (its paths named `agent-a4a3a1878ba365821`). The baseline counts
@@ -495,9 +564,18 @@ Merge with master (`bb6706f`, REL-SAGA-001):
   `SELECT … FROM "__EFMigrationsHistory"`: EF probes the history table before creating it. Benign.
 - Shouldly's string `ShouldContain` / `ShouldNotContain` ignore case unless `Case.Sensitive` is
   passed; the key-casing test passes it.
+- The Bash tool halves doubled backslashes in heredocs (`\\` arrives as `\`). SQL and C# with
+  backslashes were written with the file tools, or built with `chr(92)`.
 - `git show origin/master:path` in Git Bash needs `MSYS_NO_PATHCONV=1`, or the path is mangled.
 
 ## Open Questions
+- Follow-ups (from the round-3 review; not in this ticket):
+  - `CheckoutRequestValidator` accepts control characters in names and phone. A raw NUL then fails
+    the Orders insert (PostgreSQL text cannot hold it), so the saga stays in `Started`. Reject or
+    strip control characters at checkout.
+  - Master's `20261204181504_AddOutbox` Designer model (REL-OUTBOX-001) lacks REL-SAGA-001's saga
+    idempotency fields. Harmless for applying migrations; the newest Designer
+    (`ScrubCardDataFromOutbox`) and the snapshot carry the full model.
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
@@ -568,3 +646,8 @@ Merge with master (`bb6706f`, REL-SAGA-001):
   `TransitionAsync`; Payments now declines before the simulated charge. Re-verified (Step 6).
   AC-13/AC-14 ticked with the Postgres evidence, AC-17 added; AC-15 waits for the lead's e2e run.
   Pushed without force. Status stays `awaiting_approval`.
+- Review round 3 (approved with findings; the lead's e2e run on `2036e25`: 47 passed). Fixed I-1 in
+  all three JSON scrubs and proved it on a throwaway PostgreSQL through `dotnet ef database update`
+  (red with the committed SQL first); M-1, M-3, M-4, M-5 done, M-2 recorded; two follow-ups listed
+  under Open Questions. Re-verified (Step 7). AC-15 left for the lead's e2e re-run. Pushed without
+  force. Status stays `awaiting_approval`.
