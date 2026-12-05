@@ -85,7 +85,8 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   `DbUpdateConcurrencyException`; the orchestrator reloads, re-checks and re-enqueues, at most
   `MaxTransitionAttempts` (3). A race on the *same* step surfaces in Postgres as 23505 on
   `pk_outbox_messages` (same deterministic command Id), not as a concurrency exception; `SaveAsync`
-  translates it (verified on a scratch Postgres 16).
+  translates only that constraint (name read from the EF model) and `TryStartAsync` only the saga's
+  two unique indexes; any other unique violation propagates (verified on a scratch Postgres 16).
 - **Command ids:** UUID v5 of `CorrelationId` + step name. `IntegrationEvent.Id` has a public
   setter, so commands are built with `{ Id = SagaCommandId.For(...) }`. Never rename a step.
   Orders.API keys `CompleteOrderCommand` on the `OrderId`, not the command id.
