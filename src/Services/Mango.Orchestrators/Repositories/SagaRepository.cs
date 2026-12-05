@@ -107,7 +107,7 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             .FirstOrDefaultAsync();
     }
 
-    public async Task<UnsentCommand> DiscardUnsentCommandAsync(Guid commandId)
+    public async Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId)
     {
         var row = await dbContext.Set<OutboxMessage>().FirstOrDefaultAsync(m => m.Id == commandId);
 
@@ -116,11 +116,13 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             case OutboxMessageState.Pending or OutboxMessageState.Failed:
                 // Deleted by the caller's SaveAsync, in the same transaction as the compensation.
                 dbContext.Remove(row);
-                return UnsentCommand.Discarded;
+                return row.Attempts > 0
+                    ? new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, row.Attempts, row.LastError)
+                    : new UnsentCommandResult(UnsentCommand.Discarded);
             case OutboxMessageState.InProgress:
-                return UnsentCommand.BeingPublished;
+                return new UnsentCommandResult(UnsentCommand.BeingPublished, row.Attempts, row.LastError);
             default:
-                return UnsentCommand.AlreadySent;
+                return new UnsentCommandResult(UnsentCommand.AlreadySent);
         }
     }
 

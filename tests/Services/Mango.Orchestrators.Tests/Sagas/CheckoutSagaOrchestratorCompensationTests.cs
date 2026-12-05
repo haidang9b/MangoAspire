@@ -463,7 +463,8 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Arrange
         var databaseName = Guid.NewGuid().ToString();
         var (sagaId, _) = await SeedSagaAsync(databaseName, OrderStatus.StockReserved, updatedDate: StuckSince.AddHours(-1));
-        var commandId = await SeedCommandAsync(databaseName, sagaId, SagaCommandId.CreatePayment, OutboxMessageState.Failed);
+        var commandId = await SeedCommandAsync(databaseName, sagaId, SagaCommandId.CreatePayment, OutboxMessageState.Failed,
+            attempts: 20, lastError: "Broker unreachable");
 
         // Act
         await using (var scope = CreateInMemoryDbContext(databaseName))
@@ -506,8 +507,8 @@ public class CheckoutSagaOrchestratorCompensationTests
         // save fails and rolls back; the re-check finds the command being published.
         var saga = CreateSaga(OrderStatus.StockReserved);
         _sagaRepositoryMock.SetupSequence(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)))
-            .ReturnsAsync(UnsentCommand.Discarded)
-            .ReturnsAsync(UnsentCommand.BeingPublished);
+            .ReturnsAsync(new UnsentCommandResult(UnsentCommand.Discarded))
+            .ReturnsAsync(new UnsentCommandResult(UnsentCommand.BeingPublished));
         _sagaRepositoryMock.SetupSequence(r => r.GetAsync(saga.Id))
             .ReturnsAsync(saga)
             .ReturnsAsync(CopyOf(saga, OrderStatus.StockReserved));
@@ -539,9 +540,10 @@ public class CheckoutSagaOrchestratorCompensationTests
     [Fact]
     public async Task TimeOutAsync_When_PaymentCommandWasNeverSent_Then_LogsAWarningNotAnError()
     {
-        // Arrange - discarded unsent: no charge can have happened.
+        // Arrange - Pending and never attempted, then discarded: no charge can have happened.
         var saga = CreateSaga(OrderStatus.StockReserved);
-        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(It.IsAny<Guid>())).ReturnsAsync(UnsentCommand.Discarded);
+        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(It.IsAny<Guid>()))
+            .ReturnsAsync(new UnsentCommandResult(UnsentCommand.Discarded));
 
         // Act
         await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
@@ -549,6 +551,48 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Assert
         VerifyLogged(LogLevel.Error, saga.Id.ToString(), Times.Never());
         VerifyLogged(LogLevel.Warning, "unsent, discarded", Times.Once());
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_PaymentCommandWasAttemptedThenDiscarded_Then_LogsTheAttemptsAndPaymentOutcomeUnknown()
+    {
+        // Arrange (review I2): e.g. the broker took the message but the confirm was lost, so the row
+        // went back to Pending; deleting it stops further publishes, not the one that got through.
+        var saga = CreateSaga(OrderStatus.StockReserved);
+        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)))
+            .ReturnsAsync(new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, 3, "The broker did not confirm CreatePaymentCommand"));
+
+        // Act
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+
+        // Assert
+        compensated.ShouldBeTrue();
+        _savedStatuses.ShouldBe([OrderStatus.TimedOut]);
+        VerifyLogged(LogLevel.Warning, "after 3 publish attempt(s)", Times.Once());
+        VerifyLogged(LogLevel.Warning, "The broker did not confirm CreatePaymentCommand", Times.Once());
+        VerifyLogged(LogLevel.Error, "payment outcome unknown", Times.Once());
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_AwaitedCommandWasAttemptedButIsStillPending_Then_DeletesItWithTheCompensation()
+    {
+        // Arrange - Pending with attempts: a failed publish (e.g. a lost confirm) put it back.
+        var databaseName = Guid.NewGuid().ToString();
+        var (sagaId, _) = await SeedSagaAsync(databaseName, OrderStatus.StockReserved, updatedDate: StuckSince.AddHours(-1));
+        var commandId = await SeedCommandAsync(databaseName, sagaId, SagaCommandId.CreatePayment, attempts: 2, lastError: "Timed out waiting for the confirm");
+
+        // Act
+        bool compensated;
+        await using (var scope = CreateInMemoryDbContext(databaseName))
+        {
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+        }
+
+        // Assert
+        compensated.ShouldBeTrue();
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.TimedOut);
     }
 
     #endregion
@@ -807,7 +851,8 @@ public class CheckoutSagaOrchestratorCompensationTests
 
     /// <summary>Stores a step command in the outbox, as the saga's step did, in the given state.</summary>
     private static async Task<Guid> SeedCommandAsync(
-        string databaseName, Guid sagaId, string step, OutboxMessageState state = OutboxMessageState.Pending)
+        string databaseName, Guid sagaId, string step, OutboxMessageState state = OutboxMessageState.Pending,
+        int attempts = 0, string? lastError = null)
     {
         await using var dbContext = CreateInMemoryDbContext(databaseName);
         IntegrationEvent command = step switch
@@ -820,11 +865,13 @@ public class CheckoutSagaOrchestratorCompensationTests
         await new DbContextOutbox(dbContext).EnqueueAsync(command);
         await dbContext.SaveChangesAsync();
 
-        if (state != OutboxMessageState.Pending)
+        if (state != OutboxMessageState.Pending || attempts > 0)
         {
-            // The relay's own transitions are internal to the outbox; set the state as it would.
+            // The relay's own transitions are internal to the outbox; set the row as it would.
             var row = await dbContext.Set<OutboxMessage>().SingleAsync(m => m.Id == command.Id);
             dbContext.Entry(row).Property(m => m.State).CurrentValue = state;
+            dbContext.Entry(row).Property(m => m.Attempts).CurrentValue = attempts;
+            dbContext.Entry(row).Property(m => m.LastError).CurrentValue = lastError;
             await dbContext.SaveChangesAsync();
         }
 

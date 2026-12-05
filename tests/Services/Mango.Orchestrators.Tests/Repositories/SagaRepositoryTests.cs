@@ -377,7 +377,6 @@ public class SagaRepositoryTests
 
     [Theory]
     [InlineData(OutboxMessageState.Pending)]
-    [InlineData(OutboxMessageState.Failed)]
     public async Task DiscardUnsentCommandAsync_When_CommandNeverLeftTheOutbox_Then_TheNextSaveDeletesIt(OutboxMessageState state)
     {
         // Arrange
@@ -393,10 +392,32 @@ public class SagaRepositoryTests
         await repository.SaveAsync(saga);
 
         // Assert
-        result.ShouldBe(UnsentCommand.Discarded);
+        result.Outcome.ShouldBe(UnsentCommand.Discarded);
         await using var check = SharedContext(root, databaseName);
         (await check.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
         (await check.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.TimedOut);
+    }
+
+    [Theory]
+    [InlineData(OutboxMessageState.Pending, 2)]   // a failed attempt, e.g. a lost confirm, put it back
+    [InlineData(OutboxMessageState.Failed, 20)]   // gave up after MaxAttempts
+    public async Task DiscardUnsentCommandAsync_When_CommandWasAttempted_Then_DeletesItButReportsItMayHaveGoneOut(OutboxMessageState state, int attempts)
+    {
+        // Arrange (review I2)
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, state, attempts, "Broker unreachable");
+        await using var dbContext = SharedContext(root, databaseName);
+        var repository = new SagaRepository(dbContext);
+        var saga = await repository.GetAsync(sagaId);
+
+        // Act
+        var result = await repository.DiscardUnsentCommandAsync(commandId);
+        await repository.SaveAsync(saga);
+
+        // Assert
+        result.ShouldBe(new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, attempts, "Broker unreachable"));
+        await using var check = SharedContext(root, databaseName);
+        (await check.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
     }
 
     [Fact]
@@ -412,7 +433,7 @@ public class SagaRepositoryTests
         await dbContext.SaveChangesAsync();
 
         // Assert
-        result.ShouldBe(UnsentCommand.BeingPublished);
+        result.Outcome.ShouldBe(UnsentCommand.BeingPublished);
         await using var check = SharedContext(root, databaseName);
         (await check.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeTrue();
     }
@@ -431,7 +452,7 @@ public class SagaRepositoryTests
         var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(stored ? commandId : Guid.NewGuid());
 
         // Assert
-        result.ShouldBe(UnsentCommand.AlreadySent);
+        result.Outcome.ShouldBe(UnsentCommand.AlreadySent);
         dbContext.ChangeTracker.Entries<OutboxMessage>().ShouldAllBe(e => e.State != EntityState.Deleted);
     }
 
@@ -490,7 +511,7 @@ public class SagaRepositoryTests
 
     /// <summary>A saga in StockReserved and its create-payment command, stored in the given outbox state.</summary>
     private static async Task<(Guid SagaId, Guid CommandId)> SeedSagaWithCommandAsync(
-        InMemoryDatabaseRoot root, string databaseName, OutboxMessageState state)
+        InMemoryDatabaseRoot root, string databaseName, OutboxMessageState state, int attempts = 0, string? lastError = null)
     {
         await using var dbContext = SharedContext(root, databaseName);
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid(), OrderStatus.StockReserved);
@@ -502,10 +523,12 @@ public class SagaRepositoryTests
         await new DbContextOutbox(dbContext).EnqueueAsync(command);
         await dbContext.SaveChangesAsync();
 
-        if (state != OutboxMessageState.Pending)
+        if (state != OutboxMessageState.Pending || attempts > 0)
         {
             var row = await dbContext.Set<OutboxMessage>().SingleAsync();
             dbContext.Entry(row).Property(m => m.State).CurrentValue = state;
+            dbContext.Entry(row).Property(m => m.Attempts).CurrentValue = attempts;
+            dbContext.Entry(row).Property(m => m.LastError).CurrentValue = lastError;
             await dbContext.SaveChangesAsync();
         }
 

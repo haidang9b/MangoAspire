@@ -342,17 +342,25 @@ public class CheckoutSagaOrchestrator(
             var awaitedCommand = UnsentCommand.AlreadySent;
             if (stuckIn != OrderStatus.CompletingOrder)
             {
-                // The command the saga waits on. If it never left the outbox (a broker outage, a row
-                // that ended Failed), delete it with the compensation: the relay publishes oldest
+                // The command the saga waits on. If it is not confirmed published (a broker outage, a
+                // row that ended Failed), delete it with the compensation: the relay publishes oldest
                 // first, so it would otherwise go out before the compensation and, say, charge a saga
                 // already compensated. While a relay is publishing it, wait for the next sweep.
-                awaitedCommand = await sagaRepository.DiscardUnsentCommandAsync(
-                    SagaCommandId.For(saga.Id, AwaitedStep(stuckIn)));
+                var step = AwaitedStep(stuckIn);
+                var discard = await sagaRepository.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, step));
+                awaitedCommand = discard.Outcome;
                 if (awaitedCommand == UnsentCommand.BeingPublished)
                 {
                     logger.LogInformation("Saga {SagaId}: the command it waits on in {Status} is being published; timeout left for the next sweep",
                         saga.Id, stuckIn);
                     return false;
+                }
+
+                if (awaitedCommand == UnsentCommand.DiscardedAfterAttempts)
+                {
+                    // Deleting stops further publishes, but an earlier attempt may have got through.
+                    logger.LogWarning("Saga {SagaId}: discarding its {Step} command after {Attempts} publish attempt(s), last error: {LastError}; an attempt may have reached its consumer",
+                        saga.Id, step, discard.Attempts, discard.LastError);
                 }
 
                 saga.StatusId = OrderStatus.TimedOut;
@@ -380,17 +388,23 @@ public class CheckoutSagaOrchestrator(
                 return false;
             }
 
-            if (stuckIn == OrderStatus.StockReserved && awaitedCommand == UnsentCommand.AlreadySent)
+            if (stuckIn == OrderStatus.StockReserved
+                && awaitedCommand is UnsentCommand.AlreadySent or UnsentCommand.DiscardedAfterAttempts)
             {
-                // CreatePaymentCommand went out but no outcome came back: Payments may have charged and
-                // lost its reply. The order is cancelled and the stock released regardless.
+                // CreatePaymentCommand went out, or may have, but no outcome came back: Payments may
+                // have charged and lost its reply. The order is cancelled and the stock released regardless.
                 logger.LogError("Saga {SagaId}: timed out waiting for payment; payment outcome unknown, check Payments for correlation id {CorrelationId}. Order {OrderId} cancelled, stock released",
                     saga.Id, saga.Id, saga.OrderId);
                 return true;
             }
 
             logger.LogWarning("Saga {SagaId}: timed out in {Status}; compensated ({AwaitedCommand} command)",
-                saga.Id, stuckIn, awaitedCommand == UnsentCommand.Discarded ? "unsent, discarded" : "sent");
+                saga.Id, stuckIn, awaitedCommand switch
+                {
+                    UnsentCommand.Discarded => "unsent, discarded",
+                    UnsentCommand.DiscardedAfterAttempts => "attempted, discarded",
+                    _ => "sent",
+                });
             return true;
         }
     }
