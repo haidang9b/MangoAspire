@@ -88,6 +88,32 @@ public class ScrubCardDataFromOutboxTests
         paymentContent.ShouldContain("\"CardLast4\":\"1111\"", Case.Sensitive);
     }
 
+    [Fact]
+    public void Create_When_TextHoldsNulOrBackslash_Then_EscapesThemAsTheScrubSqlExpects()
+    {
+        // Arrange - jsonb rejects \u0000, so the scrub SQL rewrites that escape before parsing and
+        // must tell it apart from a typed backslash followed by "u0000", which is written \\u0000.
+        // It sets escaped backslashes aside as chr(1), which never appears raw: control characters
+        // are escaped too.
+        var createOrder = new CreateOrderCommand(Guid.NewGuid(), Guid.NewGuid(), new CartCheckedOutEvent
+        {
+            UserId = "user-1",
+            CouponCode = "",
+            FirstName = "a\0b\u0001c",
+            LastName = "x\\u0000y",
+            Email = "user@example.com",
+        });
+
+        // Act
+        var content = OutboxMessage.Create(createOrder, null, DateTime.UtcNow).Content;
+
+        // Assert
+        content.ShouldNotBeNull();
+        content.ShouldContain("\"FirstName\":\"a\\u0000b\\u0001c\"", Case.Sensitive);
+        content.ShouldContain("\"LastName\":\"x\\\\u0000y\"", Case.Sensitive);
+        content.ShouldNotContain("\u0001", Case.Sensitive);
+    }
+
     /// <summary>
     /// Writes a row of the template's type with the scrubbed payload, then loads it in a new
     /// context, as the relay does.

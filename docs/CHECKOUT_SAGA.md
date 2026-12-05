@@ -346,6 +346,10 @@ row keeps its payload for `Outbox:FailedContentRetention` (7 days), and a Pendin
 unroutable message is never pruned. A scrubbed Pending row is still published, as a message without
 a token.
 
+The three JSON scrubs parse only rows whose text holds a card key, and they read a NUL character (written
+`\u0000`, which PostgreSQL's `jsonb` rejects) as U+FFFD, so one such row cannot stop a service from
+starting. Rows without card keys are never rewritten.
+
 Sagas and messages from that time have no `PaymentToken`, so they cannot pay, but they never strand
 stock:
 
@@ -383,6 +387,11 @@ dead-lettered after it, card data included, so purging earlier is not enough.
    SELECT count(*) FROM outbox_messages
    WHERE content LIKE '%"CardNumber"%' OR content LIKE '%"CVV"%' OR content LIKE '%"ExpiryMonthYear"%';
    ```
+
+   If it is not 0, an old instance wrote those rows after the migration ran. Run the `UPDATE` from
+   that service's `ScrubCardDataFromOutbox` migration again (it touches only rows that still hold a
+   card key, so a repeat is safe), then check again. `dotnet ef migrations script
+   <previous migration> <ScrubCardDataFromOutbox migration>` prints it.
 
 3. Optional: rewrite the tables so old row versions are gone now rather than after autovacuum.
    `VACUUM FULL` locks the table while it runs.

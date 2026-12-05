@@ -80,6 +80,10 @@ Note the order: the order is created **before** stock is reserved.
   `CreateOrderCommand`'s nested `Event`). The relay alone would not: Failed rows keep `content` 7
   days and unroutable Pending rows are never pruned. Keys are PascalCase (outbox uses default
   `System.Text.Json` options); a scrubbed Pending row is published as a token-less message.
+- **`jsonb` rejects `\u0000`** (System.Text.Json's escape for a NUL, which a checkout field can
+  carry). Any SQL that casts these JSON text columns must not hit such a row: the three scrubs parse
+  only rows whose text holds a card key (LIKE) and turn `\u0000` into U+FFFD first, setting
+  escaped backslashes aside as chr(1) so a typed `\\u0000` survives.
 - Migration order: `ReplaceCardDataWithLast4` / `ScrubCardDataFromContext` (`20261204172…`) sort
   before REL-SAGA-001's `…172753` and REL-OUTBOX-001's `…181…` and were kept that way. They touch
   other tables, and EF applies every unapplied migration in Id order, so a database already at
