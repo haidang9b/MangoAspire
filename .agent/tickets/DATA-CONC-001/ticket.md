@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-05T00:59:49Z
+updatedUtc: 2026-12-05T01:41:21Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -57,7 +57,9 @@ continued without an approval pause (see Session Log).*
      `StockReservationFailedEvent`, and the saga compensates. *Since the master merge
      (REL-OUTBOX-001):* the stock change is saved on its own, then `StockReservedEvent` is built,
      enqueued to the outbox and saved, in the same `TxBehavior` transaction; failure paths enqueue
-     and save `StockReservationFailedEvent` (see Decisions → Merge with master).
+     and save `StockReservationFailedEvent` (see Decisions → Merge with master). Each attempt's
+     stock save runs after an explicit savepoint, rolled back on a conflict (Decisions →
+     Merge-review fixes).
    - `ReleaseProductStock`: one atomic `ExecuteUpdateAsync` (`available_stock = available_stock + n`)
      per product, in product-id order. It cannot conflict, so it has no retry and no dead-letter
      path.
@@ -141,7 +143,8 @@ results are under Session Log.
   30 parallel reservations on stock 10 sold all 10 with 0 exhausted, but in 40-way mixed traffic
   (20 releases + 20 reservations of one product) 2–3 of 20 reservations exhausted their 5 attempts
   with stock available. Those orders are cancelled through `StockReservationFailedEvent`; nothing is
-  oversold or lost. If that matters, see the follow-up on an atomic conditional decrement.
+  oversold or lost. On the merged code (outbox, in-transaction `IdentifiedBehavior`): 2–6 of 20
+  across 10 warm runs. If that matters, see the follow-up on an atomic conditional decrement.
 - ~~**SPA shows a generic error on a stale-form refusal.**~~ Resolved by the master merge:
   SEC-XSS-001's `catch` shows the 400's `errorMessage`, so the stale-form message reaches the admin
   (spec AC-17, manual check still pending).
@@ -160,8 +163,18 @@ results are under Session Log.
   by REL-OUTBOX-001 (typed default result).
 - ~~`StockReservedEvent` is published before the transaction commits~~ — fixed on master by
   REL-OUTBOX-001 (outbox); adopted here at the merge.
-- Re-run the race harness on the merged code (outbox and in-transaction `IdentifiedBehavior` in
-  the loop): spec AC-2, AC-7, AC-9, AC-10 and the first Performance item are unticked until then.
+- ~~Re-run the race harness on the merged code~~ — done 2026-12-05 (Session Log); the ACs are
+  re-ticked.
+- Recorded at the merge review, not fixed here (lead's call):
+  - `ReleaseProductStock` has no automated test (EF InMemory cannot run `ExecuteUpdateAsync`) —
+    TEST-INT-001.
+  - Outbox de-duplication by event Id: `StockReservedEvent`/`StockReservationFailedEvent` get a
+    fresh Id per handler run, so `EnqueueAsync`'s stored-Id check never fires for them — master's
+    design (REL-OUTBOX-001 / REL-SAGA-001).
+  - `.claude/rules/backend.md` behaviour order wording — not this ticket's.
+  - `UpsertCart` also relies on EF's automatic savepoint to keep the transaction usable after the
+    unique violation; it is a single-row insert (nothing else to undo), so no explicit savepoint was
+    added there.
 - TEST-INT-001: commit the Postgres race harness (scratch, see Session Log) as integration tests:
   reserve race, release contention and replay, version round-trip, cart migration merge, and
   concurrent first add-to-cart.
@@ -183,7 +196,7 @@ results are under Session Log.
 - [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — after the review fixes:
         `dotnet test MangoAspire.sln` 357 passed, 0 failed; `pnpm --dir src/UI/mango-ui lint` and
-        `build` exit 0 (Session Log); after the master merge: 438 passed, 0 failed
+        `build` exit 0 (Session Log); after the master merge: 438 passed, 0 failed; after the merge-review fixes: 494 passed, 0 failed
   - [x] Zero compiler warnings (fix-warnings) — no new warnings: 108 total, per-project counts
         identical to the baseline
 - [x] **Step 4 — Documentation, memory and completion**
@@ -202,7 +215,11 @@ results are under Session Log.
   commit after it
 - PRs: PR #54
 - Merge with master (`3f28b2b`): merge commit `2f1e5ee`; follow-ups `2a968d2` docs(memory),
-  `67b1afe` docs(specs), and the ticket commit after it
+  `67b1afe` docs(specs), `e02fa89` docs(ticket)
+- Merge-review fixes and master `bb6706f` (REL-SAGA-001): merge `51d248f`, `5792fec`
+  test(eventbus) flaky span test, `28b2044` fix(products) explicit savepoint, `aa0093d`
+  fix(shopping-cart) targeted detach, `5a48f64` docs(memory), `322bd3d` docs(specs), and the
+  ticket commit after it
 - Files:
   - Products.API: `Entities/Product.cs`, `Dtos/ProductDto.cs`,
     `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
@@ -361,6 +378,47 @@ tests. The lead asked for both designs to hold; choices below were mine.
   re-run: AC-2, AC-7, AC-9, AC-10 and the first Performance item. AC-6 waits for e2e on the merged
   branch. AC-8 now cites master's `IdentifiedBehavior` tests. AC-17 is reworded to the API message
   and is still open. A new data-integrity item covers migration order.
+
+### Merge-review fixes (review of `e02fa89` approved with findings; lead decided the scope, 2026-12-05)
+- **Second master merge (`bb6706f`, REL-SAGA-001):** only `.agent/memory/domains/checkout-saga.md`
+  conflicted (both added a section after Compensation); kept REL-SAGA-001's Idempotency section,
+  then Stock concurrency. Build and all tests green before committing the merge (`51d248f`).
+- **Flaky `RabbitMQEventBusTests.OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData`
+  (master's test):** its `ActivityListener` recorded every span of the process-wide
+  `EventBusRabbitMQ` source into a plain `List`, and `RabbitMQEventBusPublishTests` runs in parallel
+  emitting `"{routingKey} publish"` spans. Chosen: keep only `CardPaymentRequestedTestEvent receive`
+  (the receive span of the file's own test event) and add under a lock. Rejected: a shared
+  `[Collection("RabbitMQTelemetry")]`. It only protects against classes someone remembers to put
+  in the collection, and it serialises the slow publish tests. It is the only span listener in
+  `tests/`. Not reproduced in 20 local runs before the fix; a deterministic check (a foreign
+  `"StockReservedTestEvent publish"` span emitted during the test) fails the old listener and passes
+  the new one.
+- **Explicit savepoint around the reservation's stock save.** With several products, one `UPDATE`
+  can match while another's `xmin` misses. Only a savepoint rollback undoes the matched decrement
+  (and releases its row lock); otherwise the retry re-reads its own uncommitted decrement. This
+  held only through EF's automatic savepoint. The handler now calls
+  `CurrentTransaction.CreateSavepointAsync("reserve_product_stock")` before each attempt's save and
+  `RollbackToSavepointAsync` on `DbUpdateConcurrencyException`, when a transaction that supports
+  savepoints is open. Without one (EF InMemory) `SaveChanges` is atomic on its own.
+  - Clean with `TxBehavior`: its transaction is the one used; an execution-strategy retry discards
+    it with all savepoints.
+  - Clean with EF's own savepoint: EF nests `__EFSavePoint` inside ours and rolls back to it first;
+    ours then rolls back to the same state.
+  - The savepoint is not released after success: Postgres frees it at commit, and a `RELEASE` would
+    add a round trip while the row lock is held.
+  - Rejected: a comment only. The behaviour would still hang on a context option nobody sets
+    explicitly.
+  - Proven on Postgres. Before (no explicit savepoint, EF auto-savepoints off):
+    `A=8 (expect 9)` in 5/5 rounds. After: `A=9, B=8` in 5/5 rounds, with auto-savepoints on and off.
+- **Comments:** the handler and the re-run test now say the two saves rely on `TxBehavior`'s
+  transaction (rollback and a cleared tracker on retry), and the `Product` detach is extra defence.
+- **`UpsertCart`:** `ChangeTracker.Clear()` → detach only `CartHeader` and `CartDetails` entries.
+  Since master added an outbox to ShoppingCart, a blanket clear would drop any pending outbox
+  message on the context. New unit test is red with the old clear.
+- **Measured contention on the merged code:** mixed 20+20 load exhausted 2–6 of 20 reservations
+  across 10 warm runs, the same range as the pre-fix handler on a warm container (2–5) and close to
+  pre-merge (2–3). The first cold run on a fresh container gave 14–16; I treat it as start-up noise,
+  not a regression. Nothing was oversold or lost in any run.
 
 ## Gotchas
 - *(Before the master merge; REL-OUTBOX-001 moved `IdentifiedBehavior` inside the transaction, before
@@ -561,3 +619,58 @@ tests. The lead asked for both designs to hold; choices below were mine.
   - Not run (per the lead): the race harness (needs Docker), the AppHost and e2e. The lead runs e2e
     on this branch afterwards (spec AC-6). The harness ACs are listed under Decisions → Merge with
     master → Spec ACs.
+- **Merge-review fixes** (review of `e02fa89` approved with findings; master moved to `bb6706f`).
+  - `git merge origin/master` → conflict only in `.agent/memory/domains/checkout-saga.md`, resolved
+    to both sections. `dotnet build` 0 errors; `dotnet test` all `Passed!` (Orchestrators now 68).
+    Merge `51d248f`.
+  - Flaky span test: 20 runs of `dotnet test tests/EventBus.RabbitMQ.Tests/...` before the fix →
+    `BEFORE FIX: runs=20 passed=20 failed=0` (not reproduced locally). Deterministic check with a
+    foreign publish span: old listener → `should have single item but had` / `Failed: 1`; new →
+    `Passed: 1`. After the fix → `AFTER FIX: runs=20 passed=20 failed=0`. Commit `5792fec`.
+  - `UpsertCart` targeted detach: `HandleAsync_When_CartCreatedConcurrently_Then_KeepsOtherPendingChanges`
+    red with `ChangeTracker.Clear()` (`System.InvalidOperationException : Sequence contains no elements`,
+    `Failed: 1, Passed: 6`), green after (`Passed: 7`). Commit `aa0093d`.
+  - Real PostgreSQL: throwaway container `dataconc-check-29384616` (`pgvector/pgvector:pg18`) on
+    127.0.0.1:50940, removed afterwards (`docker ps -a --filter name=dataconc-check` → none). The
+    AppHost, port 5435, `mango-*` containers and volumes were not touched. The old scratch `racecheck`
+    project had been overwritten by another task, so I rebuilt a harness: scratch project
+    `dataconc-racecheck-merged`, not committed. It drives the real handlers through each service's
+    own `AddServices` pipeline and counts events as `outbox_messages` rows. Command:
+    `RACE_PG_PORT=50940 dotnet run --no-build`.
+    - Before (handler without the explicit savepoint), two products, the second changed between
+      read and save. EF auto-savepoints on → `[PASS] no double decrement: A=9, B=8, one
+      StockReservedEvent in 5/5 rounds`. Auto-savepoints off → `round 1: conflictsRaised=1
+      result=reserved A=8 (expect 9) B=8 (expect 8: 1 competing + 1 ours) StockReservedEvent rows=1`
+      → `[FAIL] no double decrement: A=9, B=8, one StockReservedEvent in 0/5 rounds`. Reproduced
+      twice.
+    - After (`28b2044` + `aa0093d`), final run → `ALL CHECKS PASSED`:
+      - Race 1: `[PASS] exactly one of two succeeded, stock 0, one StockReserved + one StockReservationFailed outbox row in 25/25 rounds`.
+      - Race 2: `successes=10 finalStock=0 conflictsRetried=76 exhausted=0 reservedRows=10 failedRows=20`.
+      - Releases: `errors=0 stock=30 processedMessagesRecorded=30`.
+      - Replay: `stock=2; first delivery Data=True; second delivery: returned Data=False IsError=False`.
+      - Mixed, five runs: `reserved=18 stock=12 exhausted=2`, `reserved=14 stock=16 exhausted=6`,
+        `reserved=15 stock=15 exhausted=5`, `reserved=17 stock=13 exhausted=3` twice, all `[PASS]`.
+      - Multi-product releases: `errors=0 stocks=[20,20] deadlocksLogged=0`.
+      - Two products: `[PASS] no double decrement: A=9, B=8, one StockReservedEvent in 5/5 rounds`
+        with auto-savepoints on and off.
+      - Carts: `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`,
+        `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`.
+      - Migration order on a database at master: `products pending at master:
+        20261204174616_AddProductRowVersion`, `shoppingcart pending at master:
+        20261204172822_AddUniqueCartUserIndex` (then `duplicate-cart user carts=1 total=5; CREATE
+        UNIQUE INDEX ix_cart_headers_user_id …`), `orders pending at master:
+        20261204172944_AddOrderHeaderUserIdIndex`, each `[PASS]`.
+      - The 200 error log lines are all the expected cart unique violations: `100 x
+        Microsoft.EntityFrameworkCore.Update: DbUpdateException` plus their failed commands.
+  - Verification on `aa0093d`:
+    - `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`, per project
+      unchanged (Identity.API 82, Mango.Web 16, Products.API.Tests 5, Products.API 2,
+      ShoppingCart.API 1, ShoppingCart.API.Tests 1, Orders.API.Tests 1).
+    - `dotnet test MangoAspire.sln` → all `Passed!`: Products 83, ShoppingCart 24, Orders 11,
+      Mango.Infrastructure 35, EventBus.RabbitMQ 11, Orchestrators 68, Coupons 43, ChatAgent 217,
+      Payments 2. Total 494, 0 failed.
+    - `dotnet format --verify-no-changes --include <the 5 changed .cs files>` → exit 0.
+    - `has-pending-model-changes` (Products.API, ShoppingCart.API, Orders.API) → `No changes have
+      been made to the model since the last migration.` each.
+    - `pnpm --dir src/UI/mango-ui lint` → exit 0; `build` → `✓ built in 264ms`.
+    - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`.
