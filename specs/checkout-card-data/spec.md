@@ -1,6 +1,6 @@
 # Checkout card data: a payment token instead of the card
 
-**Status:** in-review
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-05
 

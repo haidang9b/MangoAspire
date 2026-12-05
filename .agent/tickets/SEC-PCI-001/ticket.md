@@ -1,11 +1,11 @@
 ---
 id: SEC-PCI-001
 kind: security
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-05T02:02:36Z
-completedUtc: null
+updatedUtc: 2026-12-05T03:45:09Z
+completedUtc: 2026-12-05T02:58:57Z
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
 
@@ -275,7 +275,7 @@ Out:
   fix(checkout-saga): warn when a token-less saga compensates; test its guard; `07fe57c`
   test(payments): pin that a token-less payment is declined before the charge; then the ticket/spec
   commit
-- PRs: PR #55
+- PRs: PR #55 (squash-merged as `86567e7`)
 - Files:
   - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
   - ShoppingCart: `Features/Carts/Checkout/CheckoutHandler.cs`, `CheckoutRequestValidator.cs`,
@@ -651,3 +651,7 @@ Review round 3 (PR #55 approved with findings at `2036e25`; the lead listed the 
   (red with the committed SQL first); M-1, M-3, M-4, M-5 done, M-2 recorded; two follow-ups listed
   under Open Questions. Re-verified (Step 7). AC-15 left for the lead's e2e re-run. Pushed without
   force. Status stays `awaiting_approval`.
+- 2026-12-05 (lead): PR #55 merged into master as `86567e7`. Status completed, spec
+  `specs/checkout-card-data/` shipped. Still open: AC-11 and AC-12 (manual Mango.Web checks). The
+  follow-ups under Open Questions and "Manual follow-ups (operator)" stand, and are also listed in
+  the audit backlog's follow-ups section.

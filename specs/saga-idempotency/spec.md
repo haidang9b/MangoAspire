@@ -1,6 +1,6 @@
 # Idempotent checkout saga
 
-**Status:** in-review
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-05 (review follow-ups)
 
