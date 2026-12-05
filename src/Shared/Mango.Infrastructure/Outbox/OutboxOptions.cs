@@ -34,7 +34,7 @@ public class OutboxOptions
     public TimeSpan RetryMaxDelay { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// How long Published rows are kept. Short on purpose: some payloads carry personal or card data.
+    /// How long Published rows are kept. Short on purpose: some payloads carry personal data.
     /// </summary>
     public TimeSpan PublishedRetention { get; set; } = TimeSpan.FromDays(1);
 

@@ -170,7 +170,7 @@ public sealed class OutboxProcessor<TDbContext>(
                 : $"{ex.GetType().Name}: {ex.Message}";
             message.MarkAttemptFailed(UtcNow(), error, _options.MaxAttempts, _options.RetryDelay);
 
-            // Never log the payload: some events carry card data.
+            // Never log the payload: some events carry personal data.
             if (message.State == OutboxMessageState.Failed)
             {
                 logger.LogError(ex, "Outbox message {MessageId} ({EventType}) failed {Attempts} times and will not be retried",

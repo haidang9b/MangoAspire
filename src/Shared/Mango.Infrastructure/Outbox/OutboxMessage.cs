@@ -11,8 +11,8 @@ namespace Mango.Infrastructure.Outbox;
 /// The row's <see cref="Id"/> is the event's own <see cref="IntegrationEvent.Id"/>, so a relay
 /// retry republishes the same Id and consumers' processed-message de-duplication still applies.
 /// <para>
-/// <see cref="Content"/> is the full event payload. Never log it: some events carry personal or
-/// card data. It is cleared on Failed rows after <see cref="OutboxOptions.FailedContentRetention"/>.
+/// <see cref="Content"/> is the full event payload. Never log it: some events carry personal data.
+/// It is cleared on Failed rows after <see cref="OutboxOptions.FailedContentRetention"/>.
 /// </para>
 /// </remarks>
 public class OutboxMessage
