@@ -10,8 +10,11 @@ public static class OrderEndpoints
     {
         public RouteGroupBuilder MapOrdersApi()
         {
+            // ApiScope on the group, so a route added later is protected too. The default policy
+            // used before accepted any signed-in token, with or without the mango scope.
             var group = routeGroupBuilder.MapGroup("/api/orders")
-                .WithTags("Orders");
+                .WithTags("Orders")
+                .RequireAuthorization(AuthPolicies.ApiScope);
 
             group.MapGet("/", async (
                 int pageIndex,
@@ -28,8 +31,7 @@ public static class OrderEndpoints
                 });
                 return Results.Ok(result);
             })
-            .WithName("GetUserOrders")
-            .RequireAuthorization();
+            .WithName("GetUserOrders");
 
 
             group.MapGet("/{id:guid}", async (
@@ -45,8 +47,7 @@ public static class OrderEndpoints
                 });
                 return Results.Ok(result);
             })
-            .WithName("GetOrderById")
-            .RequireAuthorization();
+            .WithName("GetOrderById");
 
             return group;
         }

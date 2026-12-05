@@ -32,4 +32,9 @@
     <ProjectReference Include="..\..\..\src\Services\Orders.API\Orders.API.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Mints tokens and runs the real auth middleware; shared with Mango.Infrastructure.Tests. -->
+    <Compile Include="..\..\Mango.Infrastructure.Tests\Auth\JwtTestPipeline.cs" Link="Routes\JwtTestPipeline.cs" />
+  </ItemGroup>
+
 </Project>
