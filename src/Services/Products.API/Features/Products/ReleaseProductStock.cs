@@ -35,7 +35,7 @@ public class ReleaseProductStock
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsDict = request.Items.ToDictionary(i => i.ProductId, i => i.Quantity);
+            var itemsDict = SumByProduct(request.Items);
 
             logger.LogInformation("Releasing stock for {Count} products", itemsDict.Count);
 
@@ -70,5 +70,15 @@ public class ReleaseProductStock
 
             return ResultModel<bool>.Create(true);
         }
+
+        /// <summary>
+        /// The quantity to give back per product. A product listed twice (two cart lines for it,
+        /// which a reservation now accepts and sums) is released once for both, instead of a
+        /// duplicate key that throws, dead-letters the release and strands the reserved stock.
+        /// </summary>
+        internal static Dictionary<Guid, int> SumByProduct(IEnumerable<Command.StockItem> items)
+            => items
+                .GroupBy(i => i.ProductId)
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
     }
 }

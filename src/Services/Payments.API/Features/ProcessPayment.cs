@@ -23,11 +23,11 @@ public class ProcessPayment
     {
         public Validator()
         {
+            // The one rule left: without a CorrelationId there is no saga to tell. Anything else a
+            // payment cannot go ahead with (no token, no order, a total of zero or less) is declined
+            // by the handler, because a validation failure dead-letters the message and strands
+            // the saga with the stock reserved.
             RuleFor(x => x.CorrelationId).NotEmpty();
-            RuleFor(x => x.OrderId).NotEmpty();
-            RuleFor(x => x.OrderTotal).GreaterThan(0);
-            // No rule for PaymentToken: a validation failure dead-letters the message and strands
-            // the saga, so the handler declines a missing token instead.
         }
     }
 
@@ -38,6 +38,8 @@ public class ProcessPayment
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
         internal const string MissingPaymentTokenReason = "Payment declined: no payment token";
+        internal const string NonPositiveTotalReason = "Payment declined: the order total must be greater than zero";
+        internal const string MissingOrderReason = "Payment declined: no order id";
 
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
@@ -50,11 +52,11 @@ public class ProcessPayment
             publishTimeout.CancelAfter(TimeSpan.FromSeconds(60));
 
             // Declined, not rejected: PaymentFailedEvent lets the saga release stock and cancel.
-            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            if (GetDeclineReason(request) is { } declineReason)
             {
-                logger.LogWarning("Payment declined for order {OrderId}: no payment token", request.OrderId);
-                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, MissingPaymentTokenReason), publishTimeout.Token);
-                return ResultModel<bool>.Create(false, true, MissingPaymentTokenReason);
+                logger.LogWarning("Payment declined for order {OrderId}: {Reason}", request.OrderId, declineReason);
+                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, declineReason), publishTimeout.Token);
+                return ResultModel<bool>.Create(false, true, declineReason);
             }
 
             // Simulated provider call. The saga's CorrelationId is the idempotency key (one charge per
@@ -79,6 +81,22 @@ public class ProcessPayment
                 await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, "Payment declined"), publishTimeout.Token);
                 return ResultModel<bool>.Create(false, true, "Payment declined");
             }
+        }
+
+        /// <summary>Why the payment cannot go ahead at all, or null when it can be charged.</summary>
+        private static string? GetDeclineReason(Command request)
+        {
+            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            {
+                return MissingPaymentTokenReason;
+            }
+
+            if (request.OrderTotal <= 0)
+            {
+                return NonPositiveTotalReason;
+            }
+
+            return request.OrderId == Guid.Empty ? MissingOrderReason : null;
         }
     }
 }

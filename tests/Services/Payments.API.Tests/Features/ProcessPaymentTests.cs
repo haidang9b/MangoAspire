@@ -161,10 +161,12 @@ public class ProcessPaymentTests
     [Theory]
     [InlineData("tok_test_0001", 100, true)]
     [InlineData(null, 100, true)]
-    [InlineData("tok_test_0001", 0, false)]
-    public void Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
+    [InlineData("tok_test_0001", 0, true)]
+    [InlineData("tok_test_0001", -5, true)]
+    public void Validate_When_CommandHasCorrelationId_Then_LeavesTokenAndTotalToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
     {
-        // Arrange
+        // Arrange - a validation failure dead-letters the command and strands the saga, so only a
+        // missing CorrelationId (nobody to tell) is a validation error.
         var validator = new ProcessPayment.Validator();
         var command = new ProcessPayment.Command
         {
@@ -180,6 +182,90 @@ public class ProcessPaymentTests
 
         // Assert
         result.IsValid.ShouldBe(expectedValid);
+    }
+
+    [Fact]
+    public void Validate_When_CorrelationIdMissing_Then_IsInvalid()
+    {
+        // Arrange
+        var validator = new ProcessPayment.Validator();
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = Guid.Empty,
+            OrderId = Guid.NewGuid(),
+            OrderTotal = 100,
+            PaymentToken = "tok_test_0001",
+            Email = "test@test.com"
+        };
+
+        // Act
+        var result = validator.Validate(command);
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-0.01)]
+    public async Task HandleAsync_When_OrderTotalNotPositive_Then_PublishesFailedEventWithoutCharging(decimal orderTotal)
+    {
+        // Arrange - a zero-total checkout (a coupon worth the whole cart) used to fail validation
+        // here, dead-letter, and leave the saga holding the reserved stock.
+        var correlationId = Guid.NewGuid();
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, logger);
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = correlationId,
+            OrderId = Guid.NewGuid(),
+            OrderTotal = orderTotal,
+            PaymentToken = "tok_test_0001",
+            Email = "test@test.com"
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert - declined, so the saga releases the stock and cancels the order.
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe(ProcessPayment.Handler.NonPositiveTotalReason);
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e =>
+            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.NonPositiveTotalReason),
+            It.Is<CancellationToken>(t => t.CanBeCanceled)), Times.Once);
+        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        logger.Entries.ShouldNotContain(e => e.Contains("Charging order"));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_OrderIdMissing_Then_PublishesFailedEventWithoutCharging()
+    {
+        // Arrange
+        var correlationId = Guid.NewGuid();
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+
+        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, _logger);
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = correlationId,
+            OrderId = Guid.Empty,
+            OrderTotal = 100,
+            PaymentToken = "tok_test_0001",
+            Email = "test@test.com"
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingOrderReason);
+        _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e =>
+            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.MissingOrderReason),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
