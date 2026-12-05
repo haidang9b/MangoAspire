@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-05T01:41:21Z
+updatedUtc: 2026-12-05T01:59:38Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -172,9 +172,20 @@ results are under Session Log.
     fresh Id per handler run, so `EnqueueAsync`'s stored-Id check never fires for them — master's
     design (REL-OUTBOX-001 / REL-SAGA-001).
   - `.claude/rules/backend.md` behaviour order wording — not this ticket's.
-  - `UpsertCart` also relies on EF's automatic savepoint to keep the transaction usable after the
-    unique violation; it is a single-row insert (nothing else to undo), so no explicit savepoint was
-    added there.
+  - ~~`UpsertCart` relies on EF's automatic savepoint after the unique violation; "a single-row
+    insert, nothing else to undo"~~ — that reason was wrong. The failed batch carries the header,
+    the line and any pending outbox row, and the real issue is that Postgres aborts the transaction
+    on the violation. With `AutoSavepointsEnabled` off, the recovery's read failed with 25P02 and
+    every concurrent first add-to-cart returned 500. Fixed in `5c408b0` (Decisions → Second review
+    fixes).
+- Recorded at the second review (`d05690a`), not fixed here:
+  - Minor 2: no committed test exercises the savepoint branches, because EF InMemory has no
+    transaction. TEST-INT-001 should run the two-product conflict (spec AC-22) and the cart race
+    (AC-23) with `AutoSavepointsEnabled = false`.
+  - `ReserveProductStock` builds `ToDictionary` over the items, so a command listing the same
+    product twice throws, and the validator rejects neither duplicates nor quantities <= 0. The saga
+    then never gets a stock event. This exists on master; it belongs with the cart-lines follow-up
+    (`UpsertCart.AddOrIncrementLineAsync`).
 - TEST-INT-001: commit the Postgres race harness (scratch, see Session Log) as integration tests:
   reserve race, release contention and replay, version round-trip, cart migration merge, and
   concurrent first add-to-cart.
@@ -218,8 +229,11 @@ results are under Session Log.
   `67b1afe` docs(specs), `e02fa89` docs(ticket)
 - Merge-review fixes and master `bb6706f` (REL-SAGA-001): merge `51d248f`, `5792fec`
   test(eventbus) flaky span test, `28b2044` fix(products) explicit savepoint, `aa0093d`
-  fix(shopping-cart) targeted detach, `5a48f64` docs(memory), `322bd3d` docs(specs), and the
-  ticket commit after it
+  fix(shopping-cart) targeted detach, `5a48f64` docs(memory), `322bd3d` docs(specs), `d05690a`
+  docs(ticket)
+- Second review (`d05690a` approved, no Critical/Important): `5c408b0` fix(shopping-cart) first-cart
+  savepoint, `75fe29c` refactor(products) pattern variable + routing key, `bc7635e` docs(memory),
+  `53cd01e` docs(specs), and the ticket commit after it
 - Files:
   - Products.API: `Entities/Product.cs`, `Dtos/ProductDto.cs`,
     `Data/EntityTypeConfigurations/ProductConfiguration.cs`,
@@ -419,6 +433,28 @@ tests. The lead asked for both designs to hold; choices below were mine.
   across 10 warm runs, the same range as the pre-fix handler on a warm container (2–5) and close to
   pre-merge (2–3). The first cold run on a fresh container gave 14–16; I treat it as start-up noise,
   not a regression. Nothing was oversold or lost in any run.
+
+### Second review fixes (review of `d05690a` approved with no Critical/Important findings, 2026-12-05)
+- **Minor 1, `UpsertCart` explicit savepoint.** I used the same pattern as `ReserveProductStock`: when
+  `CurrentTransaction` supports savepoints, create `upsert_cart_first_cart` before the first-cart
+  save. In the `ix_cart_headers_user_id` catch, roll back to it before detaching and re-reading.
+  Postgres aborts the transaction on the unique violation, and only a savepoint rollback makes it
+  usable again. Previously only EF's automatic savepoint did that.
+  - Proven on Postgres with auto-savepoints off. Before, 25P02 and 0/10 rounds for both cart races.
+    After, 10/10 rounds on and off.
+- **Exact detach:** `UpsertCart` detaches exactly the two rejected instances
+  (`dbContext.Entry(newDetails)`, `dbContext.Entry(cartHeader)`), so the code matches its comment.
+  The every-cart-entity helper is removed.
+  `HandleAsync_When_CartCreatedConcurrently_Then_KeepsOtherPendingChanges` stays green.
+- **Pattern variable:** `savepointTx = CurrentTransaction is { SupportsSavepoints: true } tx ? tx : null`
+  replaces the bool plus `!` in both handlers.
+- **Savepoint comment:** `ReserveProductStock` now notes that each conflicting attempt nests another
+  savepoint with the same name, which is harmless: Postgres uses the newest, and commit drops them
+  all.
+- **Routing key:** `RabbitMQEventBusTests` builds the delivery's routing key from
+  `nameof(CardPaymentRequestedTestEvent)`, the same name as its span filter.
+- **Spec:** new AC-23 covers the cart race with auto-savepoints off. AC-6 is not ticked; the lead
+  re-runs e2e after this push.
 
 ## Gotchas
 - *(Before the master merge; REL-OUTBOX-001 moved `IdentifiedBehavior` inside the transaction, before
@@ -673,4 +709,40 @@ tests. The lead asked for both designs to hold; choices below were mine.
     - `has-pending-model-changes` (Products.API, ShoppingCart.API, Orders.API) → `No changes have
       been made to the model since the last migration.` each.
     - `pnpm --dir src/UI/mango-ui lint` → exit 0; `build` → `✓ built in 264ms`.
+    - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`.
+- **Second review fixes** (review of `d05690a` approved; the lead's e2e on `d05690a` → 47 passed,
+  both saga checkout tests included).
+  - Real PostgreSQL: throwaway container `dataconc-check-343918188` (`pgvector/pgvector:pg18`) on
+    127.0.0.1:42779, removed afterwards (`docker ps -a --filter name=dataconc-check` → none). Port
+    5435, the `mango-*` containers and their volumes, and the AppHost were not touched. The scratch
+    harness `dataconc-racecheck-merged` was extended with the cart races at EF auto-savepoints on and
+    off, plus a `cart` mode.
+    - Before (`UpsertCart` at `d05690a`), `RACE_PG_PORT=42779 dotnet run --no-build -- cart`:
+      - Auto-savepoints on: Race 3 `[PASS] … 10/10 rounds`, Race 4 `[PASS] … 10/10 rounds`.
+      - Auto-savepoints off, Race 3: `round 1: errors=9 carts=1 lines=1`, `errors: 90; first:
+        PostgresException SqlState=25P02: 25P02: current transaction is aborted, commands ignored
+        until end of transaction block` → `[FAIL] all 10 requests succeeded, one cart, 10 lines in
+        0/10 rounds`.
+      - Auto-savepoints off, Race 4: `errors: 10; first: PostgresException SqlState=25P02` →
+        `[FAIL] both requests succeeded, one cart, total count 2 in 0/10 rounds`.
+    - After (`5c408b0` + `75fe29c`), full run `RACE_PG_PORT=42779 dotnet run --no-build` →
+      `ALL CHECKS PASSED`:
+      - Both cart races `[PASS] … 10/10 rounds` with auto-savepoints on and off.
+      - Two-product reservation `[PASS] no double decrement: A=9, B=8, one StockReservedEvent in 5/5
+        rounds`, on and off.
+      - Race 1 25/25; Race 2 `successes=10 finalStock=0 conflictsRetried=81 exhausted=0`.
+      - Releases `errors=0 stock=30 processedMessagesRecorded=30`; replay `stock=2`.
+      - Mixed `exhausted` 3, 5, 6, 4, 4 of 20, all `[PASS]`; multi-product
+        `errors=0 stocks=[20,20] deadlocksLogged=0`.
+      - Migration order `[PASS]` for all three services.
+      - 400 error log lines: `200 x Microsoft.EntityFrameworkCore.Update: DbUpdateException` plus their
+        failed commands, all expected cart unique violations, now over two cart passes.
+  - Verification on `75fe29c`:
+    - `dotnet build MangoAspire.sln --no-incremental` → `108 Warning(s)`, `0 Error(s)`, per project
+      unchanged (Identity.API 82, Mango.Web 16, Products.API.Tests 5, Products.API 2,
+      ShoppingCart.API 1, ShoppingCart.API.Tests 1, Orders.API.Tests 1).
+    - `dotnet test MangoAspire.sln` → all `Passed!`: Products 83, ShoppingCart 24, Orders 11,
+      Mango.Infrastructure 35, EventBus.RabbitMQ 11, Orchestrators 68, Coupons 43, ChatAgent 217,
+      Payments 2. Total 494, 0 failed.
+    - `dotnet format --verify-no-changes --include <the 3 changed .cs files>` → exit 0.
     - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`.
