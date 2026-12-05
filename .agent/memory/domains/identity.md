@@ -50,6 +50,10 @@ OpenIddict's own userinfo endpoint (Duende cannot revoke JWT access tokens at al
 - **Duende:** `connect/revocation` is on by default and CORS comes from the client's
   `AllowedCorsOrigins`, so no change was needed. Duende 7 defaults `RefreshTokenUsage` to `ReUse`:
   `mango-spa` refresh tokens are **not** rotated there (open question in SEC-SPA-001).
+- **Sign-out pages differ.** Duende skips its logout prompt when the `id_token_hint` is valid, then
+  stops on its signed-out page: `AutomaticRedirectAfterSignOut` is `false`, so despite the
+  "Redirecting you back" text the user clicks "Return to mango-spa". OpenIdentity.App always asks
+  "Do you want to end your session?", then redirects. `tests/e2e/tests/auth-logout.spec.ts` covers both.
 
 ## Frontends
 
@@ -61,3 +65,29 @@ configuration:
 
 The gateway (YARP) required no change: it proxies the business APIs, and both frontends reach the
 identity provider directly.
+
+## Package versions, licence and vendor advisories (SEC-DEPS-003)
+
+- **Vendor advisories bypass NuGet audit.** Duende and OpenIddict publish GitHub *repository*
+  advisories, often without a CVE, that never reach the global advisory database. In December 2026,
+  `dotnet list package --vulnerable` reported the solution clean while 10 affected the installed
+  versions (2 critical).
+  Read `github.com/DuendeSoftware/products/security/advisories` and
+  `github.com/openiddict/openiddict-core/security/advisories` when auditing these packages.
+- **Duende 7.4.15.** Duende marks every superseded patch "CriticalBugs" on NuGet, so a
+  `--deprecated` hit on `Duende.*` just means a newer patch exists; check its advisories.
+- **Duende licence: none configured, deliberately** (OQ-2 in `specs/dependency-updates-2026-12/`).
+  Keyless use is allowed for development, testing and personal projects; v7 logs trial-mode warnings
+  and errors past 500 protocol requests but keeps serving. Production needs a key (Community Edition
+  if eligible) or `IdentityType=OpenIddict`. IdentityServer 7 does not bind the key from
+  `IConfiguration` itself (v8 does): set the LicenseKey option inside `AddIdentityServer` from a
+  secret, or place an uncommitted `Duende_License.key` in the content root.
+- **OpenIddict 7.6.0: accepted residual until SEC-DEPS-004.** Fixed only in 7.10.1, which needs
+  EF Core 11 and Quartz 4 (`.agent/memory/stack.md`). Exposure as configured (Core + Server +
+  Validation, no client stack):
+  - GHSA-46m5-h4wg-43f6 and GHSA-7rcv-637m-gmc3 (medium, refresh-token and token-invalidation races)
+    apply, but need a request timed against the legitimate client's own.
+  - GHSA-9g9r-8cxh-q5wq (high, RCE in OpenIddict's client system-integration package) is in the
+    package graph only; the client stack is never registered.
+  - GHSA-cxgj-hwwh-855g (needs authorization-entry validation, which is off) and
+    GHSA-925x-4h4v-2792 (client assertions across several servers) do not apply.

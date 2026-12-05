@@ -45,6 +45,14 @@ Two consequences worth knowing when switching providers:
 - **Scope claim format differs.** Duende emits one `scope` claim per scope; OpenIddict emits a single space-delimited `scope` claim. Authorization policies split on whitespace so both formats satisfy the same policy — see [API & Endpoints](../api/endpoints.md).
 - **Seed user IDs must match.** Both providers bind the shared `Mango.Core.Options.SeedUsersOptions` section, and each seed account carries a fixed `Id` that is issued as the OIDC `sub` claim. Carts and orders are keyed by that subject, so a mismatch between the two providers' configured IDs orphans existing user data across a toggle. `SeedUserOptions.Validate` fails fast on missing `Id`, `UserName`, `Password`, or `Role`.
 
+### Licensing
+
+The licence position below was settled in SEC-DEPS-003.
+
+- **Duende IdentityServer (`Identity.API`) is commercial software, and no licence key is configured.** Duende allows that for development, testing and personal projects; without a key, IdentityServer 7 logs a trial-mode warning at startup and errors after 500 protocol requests, but keeps serving.
+- **A production deployment of `Identity.API` needs a licence key.** The free Community Edition covers eligible small organisations after an application. IdentityServer 7 does not bind the key from configuration itself; set `options.LicenseKey` in `AddIdentityServer` from a secret (environment variable, user secrets), or place an uncommitted `Duende_License.key` in the content root. Alternatively, run with `IdentityType=OpenIddict`.
+- **OpenIddict (`OpenIdentity.App`)** is Apache-2.0 and needs no key.
+
 ## Caching
 
 A shared `ICacheManager` abstraction (`Mango.Core.Caching`) backed by .NET `HybridCache` provides a single caching entry point across services. Registered with `services.AddCacheManager()`, it is an in-process (L1) cache today; registering an `IDistributedCache` such as Redis adds the L2 tier with no change to calling code. See [Backend Services](../backend/services.md#caching) for the contract and current consumers.
