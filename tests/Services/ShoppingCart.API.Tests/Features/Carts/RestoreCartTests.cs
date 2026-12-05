@@ -1,8 +1,11 @@
 ﻿using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Abstractions;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,6 +18,8 @@ namespace ShoppingCart.API.Tests.Features.Carts;
 public class RestoreCartTests
 {
     private const string UserId = "user-1";
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
 
     private readonly ShoppingCartDbContext _dbContext;
 
@@ -89,7 +94,7 @@ public class RestoreCartTests
         await HandleAsync(Command(null, Line(product, 30)));
 
         // Assert
-        (await LoadCartAsync()).CartDetails.Single().Count.ShouldBe(UpsertCart.MaxLineQuantity);
+        (await LoadCartAsync()).CartDetails.Single().Count.ShouldBe(CartDetails.MaxCount);
     }
 
     [Fact]
@@ -106,7 +111,7 @@ public class RestoreCartTests
         // Assert
         var line = (await LoadCartAsync()).CartDetails.ShouldHaveSingleItem();
         line.ProductId.ShouldBe(large);
-        line.Count.ShouldBe(UpsertCart.MaxLineQuantity);
+        line.Count.ShouldBe(CartDetails.MaxCount);
     }
 
     [Fact]
@@ -150,6 +155,84 @@ public class RestoreCartTests
         (await LoadCartAsync()).CartDetails.ShouldHaveSingleItem().Count.ShouldBe(5);
     }
 
+    [Fact]
+    public async Task HandleAsync_When_CheckoutIsOlderThanTheRestoreBound_Then_LeavesTheCartAlone()
+    {
+        // Arrange (OQ-9): a long-stuck saga, or an old one swept on first deploy, must not bring back
+        // items the customer has moved on from; here they rebuilt a cart meanwhile.
+        var restored = await SeedProductAsync();
+        var current = await SeedProductAsync();
+        await SeedCartAsync(string.Empty, (current, 1));
+        var command = Command("SAVE10", Line(restored, 2));
+        command = WithCheckedOutAt(command, Now.UtcDateTime - RestoreCart.MaxRestoreAge - TimeSpan.FromSeconds(1));
+
+        // Act
+        var result = await HandleAsync(command);
+
+        // Assert
+        result.Data.ShouldBeFalse();
+        var cart = await LoadCartAsync();
+        cart.CouponCode.ShouldBe(string.Empty);
+        cart.CartDetails.ShouldHaveSingleItem().ProductId.ShouldBe(current);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CheckoutIsWithinTheRestoreBound_Then_RestoresTheCart()
+    {
+        // Arrange - e.g. a saga that timed out after the default 15 minutes.
+        var product = await SeedProductAsync();
+        var command = WithCheckedOutAt(Command(null, Line(product, 2)), Now.UtcDateTime - TimeSpan.FromMinutes(16));
+
+        // Act
+        var result = await HandleAsync(command);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        (await LoadCartAsync()).CartDetails.ShouldHaveSingleItem().Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_FirstAddToCartWinsTheRace_Then_MergesIntoThatCart()
+    {
+        // Arrange (review M4): the customer's first add-to-cart inserts their cart between the
+        // restore's read and its insert; the unique index refuses the restore's cart.
+        var root = new InMemoryDatabaseRoot();
+        var databaseName = Guid.NewGuid().ToString();
+        DbContextOptions<ShoppingCartDbContext> Options(params IInterceptor[] interceptors) => new DbContextOptionsBuilder<ShoppingCartDbContext>()
+            .UseInMemoryDatabase(databaseName, root).AddInterceptors(interceptors).Options;
+
+        var restored = Guid.NewGuid();
+        var addedMeanwhile = Guid.NewGuid();
+        await using (var seed = new ShoppingCartDbContext(Options()))
+        {
+            seed.Products.AddRange(TestProduct(restored), TestProduct(addedMeanwhile));
+            await seed.SaveChangesAsync();
+        }
+
+        var winnerId = Guid.NewGuid();
+        var interceptor = new ConcurrentFirstCartInterceptor(async () =>
+        {
+            await using var other = new ShoppingCartDbContext(Options());
+            var winner = new CartHeader { Id = winnerId, UserId = UserId, CouponCode = string.Empty };
+            winner.CartDetails.Add(new CartDetails { Id = Guid.NewGuid(), CartHeaderId = winnerId, ProductId = addedMeanwhile, Count = 1 });
+            other.CartHeaders.Add(winner);
+            await other.SaveChangesAsync();
+        });
+        await using var dbContext = new ShoppingCartDbContext(Options(interceptor));
+        var handler = new RestoreCart.Handler(dbContext, new FixedTimeProvider(Now), NullLogger<RestoreCart.Handler>.Instance);
+
+        // Act
+        var result = await handler.HandleAsync(Command("SAVE10", Line(restored, 2)), CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        await using var check = new ShoppingCartDbContext(Options());
+        var cart = await check.CartHeaders.Include(h => h.CartDetails).SingleAsync();
+        cart.Id.ShouldBe(winnerId);
+        cart.CouponCode.ShouldBe("SAVE10");
+        cart.CartDetails.Select(d => (d.ProductId, d.Count)).ShouldBe([(addedMeanwhile, 1), (restored, 2)], ignoreOrder: true);
+    }
+
     [Theory]
     [InlineData(true, "")]
     [InlineData(false, "user-1")]
@@ -177,7 +260,8 @@ public class RestoreCartTests
             UserId = UserId,
             CouponCode = "SAVE10",
             Items = [new CheckoutFailedEvent.CartItem { ProductId = Guid.NewGuid(), Count = 2 }],
-            Reason = "Out of stock"
+            Reason = "Out of stock",
+            CheckedOutAt = Now.UtcDateTime
         };
         var handler = new CheckoutFailedEventHandler(sender.Object, NullLogger<CheckoutFailedEventHandler>.Instance);
 
@@ -190,6 +274,7 @@ public class RestoreCartTests
             && c.CorrelationId == @event.CorrelationId
             && c.UserId == UserId
             && c.CouponCode == "SAVE10"
+            && c.CheckedOutAt == @event.CheckedOutAt
             && c.Lines.Single().ProductId == @event.Items.Single().ProductId
             && c.Lines.Single().Count == 2), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -234,8 +319,38 @@ public class RestoreCartTests
     }
 
     private Task<ResultModel<bool>> HandleAsync(RestoreCart.Command command)
-        => new RestoreCart.Handler(_dbContext, NullLogger<RestoreCart.Handler>.Instance)
+        => new RestoreCart.Handler(_dbContext, new FixedTimeProvider(Now), NullLogger<RestoreCart.Handler>.Instance)
             .HandleAsync(command, CancellationToken.None);
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    /// <summary>
+    /// On the first save, commits <paramref name="competingWrite"/> through another context and fails
+    /// the way PostgreSQL does when the unique index on <c>cart_headers.user_id</c> refuses a second
+    /// cart. EF InMemory does not enforce unique indexes.
+    /// </summary>
+    private sealed class ConcurrentFirstCartInterceptor(Func<Task> competingWrite) : SaveChangesInterceptor
+    {
+        private bool _raised;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (_raised)
+            {
+                return result;
+            }
+
+            _raised = true;
+            await competingWrite();
+            throw new DbUpdateException("An error occurred while saving the entity changes.", new PostgresException(
+                "duplicate key value violates unique constraint \"ix_cart_headers_user_id\"",
+                "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation, constraintName: "ix_cart_headers_user_id"));
+        }
+    }
 
     private static RestoreCart.Command Command(string? couponCode, params RestoreCart.Command.Line[] lines) => new()
     {
@@ -247,6 +362,26 @@ public class RestoreCartTests
     };
 
     private static RestoreCart.Command.Line Line(Guid productId, int count) => new(productId, count);
+
+    private static RestoreCart.Command WithCheckedOutAt(RestoreCart.Command command, DateTime checkedOutAt) => new()
+    {
+        Id = command.Id,
+        CorrelationId = command.CorrelationId,
+        UserId = command.UserId,
+        CouponCode = command.CouponCode,
+        Lines = command.Lines,
+        CheckedOutAt = checkedOutAt
+    };
+
+    private static Product TestProduct(Guid id) => new()
+    {
+        Id = id,
+        Name = "Test Product",
+        Price = 9.99m,
+        Description = "Description",
+        CategoryName = "Category",
+        ImageUrl = "https://example.com/image.png"
+    };
 
     private async Task<CartHeader> LoadCartAsync()
     {

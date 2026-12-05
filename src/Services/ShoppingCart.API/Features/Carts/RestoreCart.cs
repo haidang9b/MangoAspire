@@ -1,14 +1,28 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace ShoppingCart.API.Features.Carts;
 
 /// <summary>
 /// Gives a customer back the cart that checkout deleted, after the checkout saga failed or timed out
 /// (<c>CheckoutFailedEvent</c>). Without a cart the customer gets a new one; with one, the restored
-/// lines are merged into it.
+/// lines are merged into it. A checkout older than <see cref="MaxRestoreAge"/> is not restored.
 /// </summary>
 public class RestoreCart
 {
+    /// <summary>
+    /// How old a checkout may be and still have its cart restored. A failure arrives within seconds,
+    /// a timeout within about the saga timeout (plus any outage); after that the customer has likely
+    /// rebuilt the cart or bought again, and old items coming back could be bought twice.
+    /// </summary>
+    public static readonly TimeSpan MaxRestoreAge = TimeSpan.FromHours(1);
+
+    /// <summary>The unique index on <c>cart_headers.user_id</c>, as PostgreSQL names it in a violation.</summary>
+    private const string CartHeaderUserIdIndex = "ix_cart_headers_user_id";
+
+    /// <summary>Savepoint taken before inserting a user's first cart, inside <c>TxBehavior</c>'s transaction.</summary>
+    private const string FirstCartSavepoint = "restore_cart_first_cart";
+
     public class Command : IIdentifiedCommand<bool>
     {
         /// <summary>The <c>CheckoutFailedEvent</c>'s id: deterministic per saga, so a redelivery restores once.</summary>
@@ -19,6 +33,9 @@ public class RestoreCart
         public required string UserId { get; init; }
 
         public string? CouponCode { get; init; }
+
+        /// <summary>When the customer checked out (UTC); null when unknown, which does not block a restore.</summary>
+        public DateTime? CheckedOutAt { get; init; }
 
         public IReadOnlyList<Line> Lines { get; init; } = [];
 
@@ -41,11 +58,21 @@ public class RestoreCart
 
     internal class Handler(
         ShoppingCartDbContext dbContext,
+        TimeProvider timeProvider,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
+            if (request.CheckedOutAt is { } checkedOutAt
+                && timeProvider.GetUtcNow().UtcDateTime - checkedOutAt > MaxRestoreAge)
+            {
+                // A long-stuck saga, or one swept long after the fact: the customer has moved on.
+                logger.LogWarning("Checkout {CorrelationId} of user {UserId} from {CheckedOutAt:o} is older than {MaxRestoreAge}; its cart is not restored",
+                    request.CorrelationId, request.UserId, checkedOutAt, MaxRestoreAge);
+                return ResultModel<bool>.Create(false);
+            }
+
             var requested = request.Lines
                 .Where(line => line.ProductId != Guid.Empty && line.Count > 0)
                 .GroupBy(line => line.ProductId)
@@ -70,25 +97,94 @@ public class RestoreCart
                 return ResultModel<bool>.Create(false);
             }
 
-            var cartHeader = await dbContext.CartHeaders
-                .Include(h => h.CartDetails)
-                .FirstOrDefaultAsync(h => h.UserId == request.UserId, cancellationToken);
-
-            if (cartHeader is null)
+            var cartHeader = await LoadCartAsync(request.UserId, cancellationToken);
+            if (cartHeader is not null)
             {
-                // A new row: the checked-out cart was deleted, and its id stays with the failed saga.
-                cartHeader = new CartHeader
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = request.UserId,
-                    CouponCode = request.CouponCode ?? string.Empty
-                };
-                await dbContext.CartHeaders.AddAsync(cartHeader, cancellationToken);
+                MergeInto(cartHeader, request.CouponCode, lines);
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
-            else if (string.IsNullOrEmpty(cartHeader.CouponCode))
+            else
             {
-                // A cart holds one coupon: the customer's current one wins. Checkout re-verifies it.
-                cartHeader.CouponCode = request.CouponCode ?? string.Empty;
+                await CreateCartAsync(request, lines, cancellationToken);
+            }
+
+            logger.LogInformation("Checkout {CorrelationId}: restored {LineCount} line(s) to the cart of user {UserId}",
+                request.CorrelationId, lines.Count, request.UserId);
+
+            return ResultModel<bool>.Create(true);
+        }
+
+        /// <summary>
+        /// Inserts a new cart (a new id: the checked-out cart's id stays with the failed saga). If the
+        /// customer's first add-to-cart inserted one at the same moment, the unique index refuses this
+        /// one; the lines are then merged into that cart instead of failing the restore for good.
+        /// </summary>
+        private async Task CreateCartAsync(Command request, IReadOnlyDictionary<Guid, int> lines, CancellationToken cancellationToken)
+        {
+            var cartHeader = new CartHeader
+            {
+                Id = Guid.NewGuid(),
+                UserId = request.UserId,
+                CouponCode = request.CouponCode ?? string.Empty
+            };
+            MergeInto(cartHeader, couponCode: null, lines);
+            await dbContext.CartHeaders.AddAsync(cartHeader, cancellationToken);
+
+            // PostgreSQL aborts the transaction on the unique violation handled below; rolling back to
+            // this savepoint makes it usable again. Without a transaction (EF InMemory) there is
+            // nothing to undo.
+            var savepointTx = dbContext.Database.CurrentTransaction is { SupportsSavepoints: true } tx ? tx : null;
+            if (savepointTx is not null)
+            {
+                await savepointTx.CreateSavepointAsync(FirstCartSavepoint, cancellationToken);
+            }
+
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: CartHeaderUserIdIndex
+            })
+            {
+                if (savepointTx is not null)
+                {
+                    await savepointTx.RollbackToSavepointAsync(FirstCartSavepoint, cancellationToken);
+                }
+
+                // Only the rejected header and its lines: a blanket ChangeTracker.Clear() would also drop
+                // anything else pending on this context.
+                foreach (var detail in cartHeader.CartDetails.ToList())
+                {
+                    dbContext.Entry(detail).State = EntityState.Detached;
+                }
+
+                dbContext.Entry(cartHeader).State = EntityState.Detached;
+
+                var winner = await LoadCartAsync(request.UserId, cancellationToken)
+                    ?? throw new InvalidOperationException($"User {request.UserId}'s cart was refused as a duplicate but cannot be found.");
+                MergeInto(winner, request.CouponCode, lines);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        private Task<CartHeader?> LoadCartAsync(string userId, CancellationToken cancellationToken)
+            => dbContext.CartHeaders
+                .Include(h => h.CartDetails)
+                .FirstOrDefaultAsync(h => h.UserId == userId, cancellationToken);
+
+        /// <summary>
+        /// Adds the lines to the cart: a matching line's count grows (capped), other products are added.
+        /// A cart holds one coupon: its own wins; <paramref name="couponCode"/> fills an empty one.
+        /// </summary>
+        private static void MergeInto(CartHeader cartHeader, string? couponCode, IReadOnlyDictionary<Guid, int> lines)
+        {
+            if (string.IsNullOrEmpty(cartHeader.CouponCode) && !string.IsNullOrEmpty(couponCode))
+            {
+                // Checkout re-verifies the coupon.
+                cartHeader.CouponCode = couponCode;
             }
 
             foreach (var (productId, count) in lines)
@@ -108,16 +204,8 @@ public class RestoreCart
                     existing.Count = Cap((long)existing.Count + count);
                 }
             }
-
-            await dbContext.SaveChangesAsync(cancellationToken);
-
-            logger.LogInformation("Checkout {CorrelationId}: restored {LineCount} line(s) to the cart of user {UserId}",
-                request.CorrelationId, lines.Count, request.UserId);
-
-            return ResultModel<bool>.Create(true);
         }
 
-        /// <summary>The same per-line ceiling the cart enforces when items are added.</summary>
-        private static int Cap(long count) => (int)Math.Min(count, UpsertCart.MaxLineQuantity);
+        private static int Cap(long count) => (int)Math.Min(count, CartDetails.MaxCount);
     }
 }

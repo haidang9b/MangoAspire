@@ -20,6 +20,7 @@ public class CheckoutFailedEventHandler(
             CorrelationId = @event.CorrelationId,
             UserId = @event.UserId,
             CouponCode = @event.CouponCode,
+            CheckedOutAt = @event.CheckedOutAt,
             Lines = @event.Items.Select(item => new RestoreCart.Command.Line(item.ProductId, item.Count)).ToList()
         });
     }

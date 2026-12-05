@@ -12,7 +12,7 @@ public class UpsertCart
     /// Ceiling on a single cart line, matching the range the web DTO already advertised but never
     /// enforced.
     /// </summary>
-    public const int MaxLineQuantity = 100;
+    public const int MaxLineQuantity = CartDetails.MaxCount;
 
     /// <summary>
     /// The unique index on <c>cart_headers.user_id</c> (see <c>ShoppingCartDbContext</c>); PostgreSQL
