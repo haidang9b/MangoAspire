@@ -107,6 +107,58 @@ public class ProcessPaymentTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge(string? paymentToken)
+    {
+        // Arrange - the decline must come before the simulated charge and its log line.
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, logger);
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            OrderId = Guid.NewGuid(),
+            OrderTotal = 100,
+            PaymentToken = paymentToken,
+            Email = "test@test.com"
+        };
+
+        // Act
+        await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        logger.Entries.ShouldContain(e => e.Contains("no payment token"));
+        logger.Entries.ShouldNotContain(e => e.Contains("Charging order"));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_PaymentTokenPresent_Then_LogsTheCharge()
+    {
+        // Arrange - the counterpart, so the test above cannot pass on a renamed log line.
+        _optionsMock.Setup(x => x.CurrentValue).Returns(new PaymentOptions { PaymentSucceeded = true });
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        var handler = new ProcessPayment.Handler(_eventBusMock.Object, _optionsMock.Object, logger);
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            OrderId = Guid.NewGuid(),
+            OrderTotal = 100,
+            PaymentToken = "tok_test_0001",
+            Email = "test@test.com"
+        };
+
+        // Act
+        await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        logger.Entries.ShouldContain(e => e.Contains("Charging order"));
+    }
+
+    [Theory]
     [InlineData("tok_test_0001", 100, true)]
     [InlineData(null, 100, true)]
     [InlineData("tok_test_0001", 0, false)]
@@ -141,5 +193,18 @@ public class ProcessPaymentTests
 
         // Act & Assert - Payments works from the token only.
         properties.ShouldNotContain(p => string.Equals(p.Name, cardField, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Keeps each formatted log message.</summary>
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Add(formatter(state, exception));
     }
 }
