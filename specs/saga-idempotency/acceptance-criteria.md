@@ -106,9 +106,12 @@ sub-item, with each test or command in backticks:
 - [ ] AC-14: Given the AppHost running from this branch, when a full checkout and a stock failure
   run end to end, then both reach their final saga status and the orchestrator logs no "ignoring"
   line for a single checkout.
-  - Not yet verified: run `pnpm --dir tests/e2e test` (`tests/e2e/tests/checkout-health.spec.ts`,
-    "the saga records how far each checkout got") and read the orchestrator log in the Aspire
-    dashboard.
+  - Evidence (first half): `pnpm --dir tests/e2e test` against this branch's AppHost (throwaway
+    volumes, 2026-12-05) -> `47 passed (1.1m)`, including "a checkout through the cart completes
+    and counts as payment succeeded" and "a checkout for more than the stock stops at stock
+    reservation" in `tests/e2e/tests/checkout-health.spec.ts`.
+  - Not yet verified: the orchestrator log for a single checkout has no "ignoring" line. The e2e
+    run does not capture service logs; read them in the Aspire dashboard during a checkout.
 - [x] AC-15: Given a step save or a saga start that fails with a unique violation on any other
   constraint (a saga primary key, a saga index during an update, an index added later, or no
   constraint name), when the saga repository handles it, then it propagates unchanged and is not
