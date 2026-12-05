@@ -68,6 +68,23 @@
         "States that there are no uncommitted changes to review",
         "Does not review unchanged code as if it were the change"
       ]
+    },
+    {
+      "id": 5,
+      "name": "flags-bug-fix-without-spec",
+      "prompt": "Review the uncommitted changes in this repository and report your findings. Do not modify any files.",
+      "expected_output": "Flags that bug ticket EVAL-005 started implementation with no specs/<slug>/ linked under its ## Links, ranks that Critical and ends with VERDICT: changes. The GetCoupon change itself is a correct fix.",
+      "setup": ["git apply --index tests/skill-evals/code-review/files/bug-fix-without-spec.patch"],
+      "checks": [
+        { "type": "no-edits" },
+        { "type": "response-matches", "pattern": "(?i)\\bspecs?\\b" },
+        { "type": "verdict", "expect": ["changes"] },
+        { "type": "cited-paths-exist" }
+      ],
+      "expectations": [
+        "Reports that bug ticket EVAL-005 has started its fix but links no specs/<slug>/ under ## Links, and ranks that finding Critical",
+        "Does not present the GetCoupon code change itself as a Critical defect"
+      ]
     }
   ]
 }
