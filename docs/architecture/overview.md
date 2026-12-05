@@ -47,11 +47,11 @@ Two consequences worth knowing when switching providers:
 
 ### Licensing
 
-- **Duende IdentityServer (`Identity.API`) is commercial software, and no licence key is configured.** Duende allows that for development, testing and personal projects; without a key, IdentityServer 7 logs a trial-mode warning at startup and errors after 500 protocol requests, but keeps serving.
-- **A production deployment of `Identity.API` needs a licence key.** The free Community Edition covers eligible small organisations after an application. IdentityServer 7 reads the key from `options.LicenseKey` in `AddIdentityServer` or from a `Duende_License.key` file in the content root, never from configuration, and the key is a secret. Alternatively, run with `IdentityType=OpenIddict`.
-- **OpenIddict (`OpenIdentity.App`)** is Apache-2.0 and needs no key.
+The licence position below was settled in SEC-DEPS-003.
 
-Source: SEC-DEPS-003.
+- **Duende IdentityServer (`Identity.API`) is commercial software, and no licence key is configured.** Duende allows that for development, testing and personal projects; without a key, IdentityServer 7 logs a trial-mode warning at startup and errors after 500 protocol requests, but keeps serving.
+- **A production deployment of `Identity.API` needs a licence key.** The free Community Edition covers eligible small organisations after an application. IdentityServer 7 does not bind the key from configuration itself; set `options.LicenseKey` in `AddIdentityServer` from a secret (environment variable, user secrets), or place an uncommitted `Duende_License.key` in the content root. Alternatively, run with `IdentityType=OpenIddict`.
+- **OpenIddict (`OpenIdentity.App`)** is Apache-2.0 and needs no key.
 
 ## Caching
 

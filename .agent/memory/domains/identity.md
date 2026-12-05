@@ -50,6 +50,10 @@ OpenIddict's own userinfo endpoint (Duende cannot revoke JWT access tokens at al
 - **Duende:** `connect/revocation` is on by default and CORS comes from the client's
   `AllowedCorsOrigins`, so no change was needed. Duende 7 defaults `RefreshTokenUsage` to `ReUse`:
   `mango-spa` refresh tokens are **not** rotated there (open question in SEC-SPA-001).
+- **Sign-out pages differ.** Duende skips its logout prompt when the `id_token_hint` is valid, then
+  stops on its signed-out page: `AutomaticRedirectAfterSignOut` is `false`, so despite the
+  "Redirecting you back" text the user clicks "Return to mango-spa". OpenIdentity.App always asks
+  "Do you want to end your session?", then redirects. `tests/e2e/tests/auth-logout.spec.ts` covers both.
 
 ## Frontends
 
@@ -75,9 +79,9 @@ identity provider directly.
 - **Duende licence: none configured, deliberately** (OQ-2 in `specs/dependency-updates-2026-12/`).
   Keyless use is allowed for development, testing and personal projects; v7 logs trial-mode warnings
   and errors past 500 protocol requests but keeps serving. Production needs a key (Community Edition
-  if eligible) or `IdentityType=OpenIddict`. A v7 key is read from the LicenseKey option inside
-  `AddIdentityServer` or a `Duende_License.key` file in the content root, not from `IConfiguration`
-  (that arrives in v8).
+  if eligible) or `IdentityType=OpenIddict`. IdentityServer 7 does not bind the key from
+  `IConfiguration` itself (v8 does): set the LicenseKey option inside `AddIdentityServer` from a
+  secret, or place an uncommitted `Duende_License.key` in the content root.
 - **OpenIddict 7.6.0: accepted residual until SEC-DEPS-004.** Fixed only in 7.10.1, which needs
   EF Core 11 and Quartz 4 (`.agent/memory/stack.md`). Exposure as configured (Core + Server +
   Validation, no client stack):

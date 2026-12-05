@@ -85,8 +85,9 @@ what keep a security refresh from also shipping unrelated upgrades:
 
 None since SEC-DEPS-003. The `minimatch` 10.x residual (GHSA-g3hv-75wg-m249, then also
 GHSA-c859-jr93-m5j4) cleared without an override: typescript-eslint 8.73.0 widened to
-`minimatch ^11.0.1`, and the `typescript-eslint ^8.74.0` floor keeps it there. eslint 9 itself
-still pulls `minimatch` 3.1.5, outside both advisories' ranges.
+`minimatch ^11.0.1`, and the `typescript-eslint ^8.74.0` floor keeps it on 11.x; the lockfile
+pins 11.0.10 (11.0.1–11.0.7 still carry GHSA-c859). eslint 9 itself still pulls `minimatch` 3.1.5,
+outside both advisories' ranges.
 
 ## Shared admin styles and data freshness (LOW-STOCK-001)
 
