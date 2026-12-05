@@ -416,20 +416,30 @@ contiguous run of the latest conversation (`ChatHistoryWindow.ForPrompt`).
 (`AzureOpenAIPromptExecutionSettings.SetNewMaxCompletionTokensEnabled`), because reasoning
 deployments such as gpt-5.x reject `max_tokens`. On a reasoning deployment the cap also counts
 reasoning tokens, so it sits far above a typical answer; each tool round-trip is a separate call
-with its own cap. `0` sends no cap - use it if a deployment rejects the parameter. Guard calls
-send no execution settings at all.
+with its own cap. A draft that stops at the cap (finish reason `length`, read from the connector's
+`FinishReason` metadata) or comes back with no text is never verified or shown: the customer gets
+`Guard:UnverifiedMessage`, that fallback is what is saved, and a warning naming
+`AIAgent:MaxOutputTokens` is logged. `0` or a negative value sends no cap - use it if a deployment
+rejects the parameter. Guard calls send no execution settings at all.
 
 **Memory.** `ChatHistoryMemoryStorage` (singleton) caches each customer's history in its own
 `MemoryCache`:
 
-- at most `History:CacheSizeLimit` conversations - a full cache refuses new entries, and those
-  customers are served straight from the database until room frees up;
+- at most `History:CacheSizeLimit` conversations (`0` never caches). A full cache refuses the new
+  entry - that customer is served straight from the database - and compacts in the background,
+  dropping about 5% of its entries, least recently used first, so other customers' conversations
+  are evicted to make room;
 - a sliding expiry of `History:CacheSlidingExpirationMinutes` after the last turn;
-- each conversation trimmed to the prompt window (`2 x PromptTurns` messages), which is also what
-  a cold start loads.
+- each conversation trimmed to the prompt window (`2 x PromptTurns` messages), after every turn
+  and after a cold load (the page read returns at least 10 rows);
+- messages cached at the 4,000-character column width, the same text the database stores.
 
-Every message is persisted as it is appended, so an evicted or refused conversation costs one
-indexed `chat_messages` read and loses nothing. `HybridCache` is not used here: it hands out
+Turns of one customer share the cached `ChatHistory`; `AgentService` reads, appends and trims it
+under a lock on the instance and never holds the lock across a model call, so it stays consistent
+even with the concurrency limit off.
+
+Every message is persisted as it is appended, so an evicted or refused conversation loses nothing;
+its next turn reloads it with two queries on `chat_messages` (a count and one page). `HybridCache` is not used here: it hands out
 copies of mutable values, and the agent appends to the cached `ChatHistory` in place. The cache is
 a dedicated instance because a size limit on the shared `IMemoryCache` would require every other
 entry written there to declare a size. The constructor takes an optional `TimeProvider` for tests;
@@ -458,12 +468,13 @@ clients.
 ### Failure behaviour
 
 `Guard:FailOpen` (default `true`) decides what happens when a guard **model call gives no
-reply** - it failed, timed out or came back empty: open degrades the guard so a transient Azure
+reply** - it failed or timed out: open degrades the guard so a transient Azure
 blip does not take the whole chat down; closed means an unverifiable answer is never shown. Set
 it to `false` where correctness outranks availability.
 
 It covers an unavailable model and nothing wider. A reply that arrives without a usable verdict -
-no JSON, no category or verdict, a value outside the expected set, or `revised` with no text -
+an empty reply, no JSON, no category or verdict, a value outside the expected set, or `revised`
+with no text -
 blocks the question (relevance guard) or rejects the draft with `UnverifiedMessage` (response
 guard), whatever `FailOpen` says. Both guards read text an attacker can write, so an off-script
 reply is what a successful injection against them looks like; an attacker cannot make Azure
@@ -500,10 +511,10 @@ dotnet user-secrets --project src/Services/ChatAgent.App set "AIAgent:Embedding:
 | `Guard:ModelId` | *(blank)* | A cheaper deployment for guard calls; falls back to the chat model |
 | `Guard:FailOpen` | `true` | Behaviour when a guard call gives no reply; an unusable reply always blocks |
 | `Guard:MaxToolIterations` | `6` | Cap on tool round-trips per turn |
-| `MaxOutputTokens` | `4096` | Output cap per draft call, sent as `max_completion_tokens`; `0` sends none |
+| `MaxOutputTokens` | `4096` | Output cap per draft call, sent as `max_completion_tokens`; `0` or negative sends none |
 | `History:PromptTurns` | `6` | Earlier turns sent with each new message |
 | `History:PromptCharBudget` | `12000` | Characters of earlier conversation sent, newest first |
-| `History:CacheSizeLimit` | `1000` | Conversations cached in memory at once |
+| `History:CacheSizeLimit` | `1000` | Conversations cached in memory at once; `0` never caches |
 | `History:CacheSlidingExpirationMinutes` | `30` | Idle time before a cached conversation is dropped |
 | `RateLimit:PermitLimit` / `WindowSeconds` | `12` / `60` | Turns per customer per sliding window |
 | `RateLimit:ConcurrentTurns` | `1` | Turns per customer in flight at once |
