@@ -27,6 +27,18 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `React.lazy` caches the failed import, so its button reloads the page.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
+- `nginx.conf` sends the security headers at server level with `always` (SEC-XSS-001). nginx
+  drops every server-level `add_header` in a location that has its own, so such a location must
+  repeat them all. The CSP sets only `script-src`/`object-src`/`base-uri`/`frame-ancestors`:
+  gateway/identity/chat URLs are baked in at build time from `VITE_*` (`.env` is
+  `.dockerignore`d, so the image uses the code fallbacks), and index.css pulls Google Fonts, so
+  `default-src`/`connect-src`/`frame-src` would differ per deployment. Framing stays `'self'`:
+  oidc-client-ts loads `/silent-callback` in a same-origin iframe. The Vite dev server (AppHost)
+  sends none of these headers.
+- Product descriptions are plain text (SEC-XSS-001): rendered as `{product.description}`, and
+  Products.API rejects markup. Legacy markup is stripped with `DOMParser`, whose documents are
+  inert; `innerHTML` on a detached element still loads `<img>` and fires `onerror`.
+  `eslint.config.js` fails lint on any `dangerouslySetInnerHTML` (core `no-restricted-syntax`).
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 

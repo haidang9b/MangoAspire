@@ -118,6 +118,7 @@
     line-height: 1.6;
     color: var(--text-sub);
     margin: 0 0 40px;
+    white-space: pre-line;
 }
 
 .product-details__action-box {
