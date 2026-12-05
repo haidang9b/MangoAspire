@@ -172,7 +172,13 @@ public class CheckoutSagaOrchestrator(
             afterTimeout: async saga =>
             {
                 // A timeout in OrderCreated cancelled the order but could not know whether stock was
-                // reserved; now it is, so give it back. The step id makes a repeat a no-op.
+                // reserved; now it is, so give it back. Already in the outbox (the timeout in
+                // StockReserved, or an earlier delivery): a replay changes nothing.
+                if (await sagaRepository.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock)) is not null)
+                {
+                    return false;
+                }
+
                 logger.LogWarning("Saga {SagaId}: stock was reserved after the saga timed out; releasing it", saga.Id);
                 await EnqueueReleaseStockAsync(saga, DeserializeContext(saga.ContextData));
                 return true;
@@ -308,7 +314,8 @@ public class CheckoutSagaOrchestrator(
             Items = context?.CartDetails
                 .Select(cd => new CheckoutFailedEvent.CartItem { ProductId = cd.ProductId, Count = cd.Count })
                 .ToList() ?? [],
-            Reason = reason
+            Reason = reason,
+            CheckedOutAt = context is { CreationDate: var checkedOutAt } && checkedOutAt != default ? checkedOutAt : null
         });
     }
 
@@ -332,8 +339,22 @@ public class CheckoutSagaOrchestrator(
             }
 
             var stuckIn = saga.StatusId;
+            var awaitedCommand = UnsentCommand.AlreadySent;
             if (stuckIn != OrderStatus.CompletingOrder)
             {
+                // The command the saga waits on. If it never left the outbox (a broker outage, a row
+                // that ended Failed), delete it with the compensation: the relay publishes oldest
+                // first, so it would otherwise go out before the compensation and, say, charge a saga
+                // already compensated. While a relay is publishing it, wait for the next sweep.
+                awaitedCommand = await sagaRepository.DiscardUnsentCommandAsync(
+                    SagaCommandId.For(saga.Id, AwaitedStep(stuckIn)));
+                if (awaitedCommand == UnsentCommand.BeingPublished)
+                {
+                    logger.LogInformation("Saga {SagaId}: the command it waits on in {Status} is being published; timeout left for the next sweep",
+                        saga.Id, stuckIn);
+                    return false;
+                }
+
                 saga.StatusId = OrderStatus.TimedOut;
                 await EnqueueTimeoutCompensationAsync(saga, stuckIn);
             }
@@ -359,10 +380,29 @@ public class CheckoutSagaOrchestrator(
                 return false;
             }
 
-            logger.LogWarning("Saga {SagaId}: timed out in {Status}; compensated", saga.Id, stuckIn);
+            if (stuckIn == OrderStatus.StockReserved && awaitedCommand == UnsentCommand.AlreadySent)
+            {
+                // CreatePaymentCommand went out but no outcome came back: Payments may have charged and
+                // lost its reply. The order is cancelled and the stock released regardless.
+                logger.LogError("Saga {SagaId}: timed out waiting for payment; payment outcome unknown, check Payments for correlation id {CorrelationId}. Order {OrderId} cancelled, stock released",
+                    saga.Id, saga.Id, saga.OrderId);
+                return true;
+            }
+
+            logger.LogWarning("Saga {SagaId}: timed out in {Status}; compensated ({AwaitedCommand} command)",
+                saga.Id, stuckIn, awaitedCommand == UnsentCommand.Discarded ? "unsent, discarded" : "sent");
             return true;
         }
     }
+
+    /// <summary>The step whose reply a saga waits for in <paramref name="status"/>.</summary>
+    private static string AwaitedStep(OrderStatus status) => status switch
+    {
+        OrderStatus.Started => SagaCommandId.CreateOrder,
+        OrderStatus.OrderCreated => SagaCommandId.ReserveStock,
+        OrderStatus.StockReserved => SagaCommandId.CreatePayment,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Not a status the timeout compensates."),
+    };
 
     /// <summary>
     /// Gives back what a saga stuck in <paramref name="stuckIn"/> holds. Stock is released only after

@@ -27,6 +27,13 @@ public record CheckoutFailedEvent : IntegrationEvent
 
     public required string Reason { get; init; }
 
+    /// <summary>
+    /// When the customer checked out (UTC, the <c>CartCheckedOutEvent</c>'s creation time). ShoppingCart
+    /// does not restore a cart from a checkout older than its bound, so a long-stuck saga cannot bring
+    /// back items the customer has moved on from. Null means unknown.
+    /// </summary>
+    public DateTime? CheckedOutAt { get; init; }
+
     public record CartItem
     {
         public Guid ProductId { get; init; }

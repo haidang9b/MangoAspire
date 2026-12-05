@@ -1,4 +1,6 @@
-﻿namespace Mango.Orchestrators.Repositories;
+﻿using Mango.Infrastructure.Outbox;
+
+namespace Mango.Orchestrators.Repositories;
 
 public interface ISagaRepository
 {
@@ -31,4 +33,28 @@ public interface ISagaRepository
     /// Read without tracking: each saga is then timed out in its own scope.
     /// </summary>
     Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default);
+
+    /// <summary>The outbox state of a command the saga enqueued, or <c>null</c> when it is not (or no longer) stored.</summary>
+    Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId);
+
+    /// <summary>
+    /// For a saga timing out: if the command it waits on never left the outbox (Pending or Failed),
+    /// marks the row for deletion, so the next <see cref="SaveAsync"/> removes it together with the
+    /// compensation and it is never published. Its concurrency stamp turns a relay claim in between
+    /// into a lost race (<c>DbUpdateConcurrencyException</c>).
+    /// </summary>
+    Task<UnsentCommand> DiscardUnsentCommandAsync(Guid commandId);
+}
+
+/// <summary>What <see cref="ISagaRepository.DiscardUnsentCommandAsync"/> found for a timed-out step's command.</summary>
+public enum UnsentCommand
+{
+    /// <summary>Published, or not stored: it went out, so its reply may still come.</summary>
+    AlreadySent = 0,
+
+    /// <summary>Still Pending or Failed: deleted by the next save, so it is never published.</summary>
+    Discarded,
+
+    /// <summary>Claimed by a relay that is publishing it now: leave the saga for the next sweep.</summary>
+    BeingPublished
 }

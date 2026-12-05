@@ -430,6 +430,127 @@ public class CheckoutSagaOrchestratorCompensationTests
             .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.CheckoutFailed));
     }
 
+    [Theory]
+    [InlineData(OrderStatus.Started, SagaCommandId.CreateOrder)]
+    [InlineData(OrderStatus.OrderCreated, SagaCommandId.ReserveStock)]
+    [InlineData(OrderStatus.StockReserved, SagaCommandId.CreatePayment)]
+    public async Task TimeOutAsync_When_AwaitedCommandNeverLeftTheOutbox_Then_DeletesItWithTheCompensation(OrderStatus status, string step)
+    {
+        // Arrange (OQ-8): e.g. a broker outage left the command Pending; the relay publishes oldest
+        // first, so it would go out before the compensation (a charge on a compensated saga).
+        var databaseName = Guid.NewGuid().ToString();
+        var (sagaId, _) = await SeedSagaAsync(databaseName, status, withOrder: status != OrderStatus.Started, updatedDate: StuckSince.AddHours(-1));
+        var commandId = await SeedCommandAsync(databaseName, sagaId, step);
+
+        // Act
+        bool compensated;
+        await using (var scope = CreateInMemoryDbContext(databaseName))
+        {
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+        }
+
+        // Assert
+        compensated.ShouldBeTrue();
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.TimedOut);
+        (await dbContext.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
+        (await OutboxMessagesAsync<CheckoutFailedEvent>(dbContext)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_AwaitedCommandEndedFailed_Then_DeletesItSoAnOperatorRetryCannotSendIt()
+    {
+        // Arrange
+        var databaseName = Guid.NewGuid().ToString();
+        var (sagaId, _) = await SeedSagaAsync(databaseName, OrderStatus.StockReserved, updatedDate: StuckSince.AddHours(-1));
+        var commandId = await SeedCommandAsync(databaseName, sagaId, SagaCommandId.CreatePayment, OutboxMessageState.Failed);
+
+        // Act
+        await using (var scope = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
+        (await OutboxMessagesAsync<ReleaseProductStockCommand>(dbContext)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_AwaitedCommandIsBeingPublished_Then_LeavesTheSagaForTheNextSweep()
+    {
+        // Arrange - a relay has claimed the row and is publishing it right now.
+        var databaseName = Guid.NewGuid().ToString();
+        var (sagaId, _) = await SeedSagaAsync(databaseName, OrderStatus.StockReserved, updatedDate: StuckSince.AddHours(-1));
+        var commandId = await SeedCommandAsync(databaseName, sagaId, SagaCommandId.CreatePayment, OutboxMessageState.InProgress);
+
+        // Act
+        bool compensated;
+        await using (var scope = CreateInMemoryDbContext(databaseName))
+        {
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+        }
+
+        // Assert
+        compensated.ShouldBeFalse();
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await dbContext.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.StockReserved);
+        (await dbContext.Set<OutboxMessage>().AsNoTracking().SingleAsync()).Id.ShouldBe(commandId);
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_RelayClaimsTheCommandBeforeTheSave_Then_RechecksAndLeavesTheSaga()
+    {
+        // Arrange: the discard loses to the relay's claim (the row's concurrency stamp changed), so the
+        // save fails and rolls back; the re-check finds the command being published.
+        var saga = CreateSaga(OrderStatus.StockReserved);
+        _sagaRepositoryMock.SetupSequence(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)))
+            .ReturnsAsync(UnsentCommand.Discarded)
+            .ReturnsAsync(UnsentCommand.BeingPublished);
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(saga.Id))
+            .ReturnsAsync(saga)
+            .ReturnsAsync(CopyOf(saga, OrderStatus.StockReserved));
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(saga)).ThrowsAsync(new DbUpdateConcurrencyException());
+
+        // Act
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+
+        // Assert
+        compensated.ShouldBeFalse();
+        _savedStatuses.ShouldBeEmpty();
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_StockReservedAndThePaymentCommandWentOut_Then_LogsPaymentOutcomeUnknownAtError()
+    {
+        // Arrange (review W1): Payments may have charged and lost its reply.
+        var saga = CreateSaga(OrderStatus.StockReserved);
+
+        // Act
+        await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+
+        // Assert
+        VerifyLogged(LogLevel.Error, "payment outcome unknown", Times.Once());
+        VerifyLogged(LogLevel.Error, $"correlation id {saga.Id}", Times.Once());
+    }
+
+    [Fact]
+    public async Task TimeOutAsync_When_PaymentCommandWasNeverSent_Then_LogsAWarningNotAnError()
+    {
+        // Arrange - discarded unsent: no charge can have happened.
+        var saga = CreateSaga(OrderStatus.StockReserved);
+        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(It.IsAny<Guid>())).ReturnsAsync(UnsentCommand.Discarded);
+
+        // Act
+        await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+
+        // Assert
+        VerifyLogged(LogLevel.Error, saga.Id.ToString(), Times.Never());
+        VerifyLogged(LogLevel.Warning, "unsent, discarded", Times.Once());
+    }
+
     #endregion
 
     #region Late replies to a timed-out saga
@@ -513,6 +634,51 @@ public class CheckoutSagaOrchestratorCompensationTests
     }
 
     [Fact]
+    public async Task OnStockReservedAsync_When_ReleaseIsAlreadyInTheOutbox_Then_ChangesNothing()
+    {
+        // Arrange (review N1): the timeout in StockReserved, or an earlier delivery, enqueued it.
+        var saga = CreateSaga(OrderStatus.TimedOut);
+        _sagaRepositoryMock.Setup(r => r.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock)))
+            .ReturnsAsync(OutboxMessageState.Published);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        AssertNoSideEffects(saga, OrderStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task OnStockReservedAsync_When_LateReservationDeliveredTwice_Then_CommitsOneReleaseAndSavesOnce()
+    {
+        // Arrange - real repository and outbox: the second delivery finds the release stored.
+        var databaseName = Guid.NewGuid().ToString();
+        var (sagaId, orderId) = await SeedSagaAsync(databaseName, OrderStatus.TimedOut);
+        var stockReserved = new StockReservedEvent(sagaId, orderId);
+        await using (var first = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(first).OnStockReservedAsync(stockReserved);
+        }
+
+        DateTime updatedAfterFirst;
+        await using (var check = CreateInMemoryDbContext(databaseName))
+        {
+            updatedAfterFirst = (await check.CheckoutSagaStates.AsNoTracking().SingleAsync()).UpdatedDate;
+        }
+
+        // Act
+        await using (var second = CreateInMemoryDbContext(databaseName))
+        {
+            await CreateOrchestrator(second).OnStockReservedAsync(stockReserved);
+        }
+
+        // Assert
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        (await OutboxMessagesAsync<ReleaseProductStockCommand>(dbContext)).ShouldHaveSingleItem();
+        (await dbContext.CheckoutSagaStates.AsNoTracking().SingleAsync()).UpdatedDate.ShouldBe(updatedAfterFirst); // not saved again
+    }
+
+    [Fact]
     public async Task OnPaymentSucceededAsync_When_SagaTimedOut_Then_ReportsTheRefundAndEnqueuesNothing()
     {
         // Arrange - timed out in StockReserved, then Payments charged after all.
@@ -552,6 +718,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         failed.UserId.ShouldBe(saga.UserId);
         failed.CouponCode.ShouldBe(CouponCode);
         failed.Reason.ShouldBe(reason);
+        failed.CheckedOutAt.ShouldBe(context.CreationDate);
         var item = failed.Items.ShouldHaveSingleItem();
         item.ProductId.ShouldBe(line.ProductId);
         item.Count.ShouldBe(line.Count);
@@ -636,6 +803,32 @@ public class CheckoutSagaOrchestratorCompensationTests
 
         _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id)).ReturnsAsync(saga);
         return saga;
+    }
+
+    /// <summary>Stores a step command in the outbox, as the saga's step did, in the given state.</summary>
+    private static async Task<Guid> SeedCommandAsync(
+        string databaseName, Guid sagaId, string step, OutboxMessageState state = OutboxMessageState.Pending)
+    {
+        await using var dbContext = CreateInMemoryDbContext(databaseName);
+        IntegrationEvent command = step switch
+        {
+            SagaCommandId.CreateOrder => new CreateOrderCommand(sagaId, Guid.NewGuid(), CreateCheckedOutEvent()),
+            SagaCommandId.ReserveStock => new ReserveProductStockCommand { CorrelationId = sagaId },
+            _ => new CreatePaymentCommand(sagaId, Guid.NewGuid(), 10m, PaymentToken, "1111", "user@example.com"),
+        };
+        command.Id = SagaCommandId.For(sagaId, step);
+        await new DbContextOutbox(dbContext).EnqueueAsync(command);
+        await dbContext.SaveChangesAsync();
+
+        if (state != OutboxMessageState.Pending)
+        {
+            // The relay's own transitions are internal to the outbox; set the state as it would.
+            var row = await dbContext.Set<OutboxMessage>().SingleAsync(m => m.Id == command.Id);
+            dbContext.Entry(row).Property(m => m.State).CurrentValue = state;
+            await dbContext.SaveChangesAsync();
+        }
+
+        return command.Id;
     }
 
     private static CheckoutSagaState CopyOf(CheckoutSagaState saga, OrderStatus status, DateTime? updatedDate = null) => new()

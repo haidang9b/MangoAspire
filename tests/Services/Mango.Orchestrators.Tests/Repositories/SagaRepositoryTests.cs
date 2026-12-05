@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Mango.Orchestrators.Tests.Repositories;
@@ -372,6 +373,143 @@ public class SagaRepositoryTests
 
         // Assert
         stuck.ShouldBe([oldest, older]);
+    }
+
+    [Theory]
+    [InlineData(OutboxMessageState.Pending)]
+    [InlineData(OutboxMessageState.Failed)]
+    public async Task DiscardUnsentCommandAsync_When_CommandNeverLeftTheOutbox_Then_TheNextSaveDeletesIt(OutboxMessageState state)
+    {
+        // Arrange
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, state);
+        await using var dbContext = SharedContext(root, databaseName);
+        var repository = new SagaRepository(dbContext);
+        var saga = await repository.GetAsync(sagaId);
+
+        // Act
+        var result = await repository.DiscardUnsentCommandAsync(commandId);
+        saga.StatusId = OrderStatus.TimedOut;
+        await repository.SaveAsync(saga);
+
+        // Assert
+        result.ShouldBe(UnsentCommand.Discarded);
+        await using var check = SharedContext(root, databaseName);
+        (await check.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeFalse();
+        (await check.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task DiscardUnsentCommandAsync_When_CommandIsBeingPublished_Then_ReportsItAndKeepsIt()
+    {
+        // Arrange
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (_, commandId) = await SeedSagaWithCommandAsync(root, databaseName, OutboxMessageState.InProgress);
+        await using var dbContext = SharedContext(root, databaseName);
+
+        // Act
+        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(commandId);
+        await dbContext.SaveChangesAsync();
+
+        // Assert
+        result.ShouldBe(UnsentCommand.BeingPublished);
+        await using var check = SharedContext(root, databaseName);
+        (await check.Set<OutboxMessage>().AnyAsync(m => m.Id == commandId)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DiscardUnsentCommandAsync_When_CommandPublishedOrNotStored_Then_ReportsItWentOut(bool stored)
+    {
+        // Arrange - not stored: pruned after publishing, or a saga from before the outbox.
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (_, commandId) = await SeedSagaWithCommandAsync(root, databaseName, OutboxMessageState.Published);
+        await using var dbContext = SharedContext(root, databaseName);
+
+        // Act
+        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(stored ? commandId : Guid.NewGuid());
+
+        // Assert
+        result.ShouldBe(UnsentCommand.AlreadySent);
+        dbContext.ChangeTracker.Entries<OutboxMessage>().ShouldAllBe(e => e.State != EntityState.Deleted);
+    }
+
+    [Fact]
+    public async Task DiscardUnsentCommandAsync_When_RelayClaimsTheRowBeforeTheSave_Then_TheSaveIsALostRaceAndTheRowStays()
+    {
+        // Arrange - the relay's claim changes the row's concurrency stamp after the discard read it.
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, OutboxMessageState.Pending);
+        await using var dbContext = SharedContext(root, databaseName);
+        var repository = new SagaRepository(dbContext);
+        var saga = await repository.GetAsync(sagaId);
+        await repository.DiscardUnsentCommandAsync(commandId);
+        saga.StatusId = OrderStatus.TimedOut;
+
+        await using (var relay = SharedContext(root, databaseName))
+        {
+            var row = await relay.Set<OutboxMessage>().SingleAsync(m => m.Id == commandId);
+            relay.Entry(row).Property(m => m.State).CurrentValue = OutboxMessageState.InProgress;
+            relay.Entry(row).Property(m => m.ConcurrencyStamp).CurrentValue = Guid.NewGuid();
+            await relay.SaveChangesAsync();
+        }
+
+        // Act
+        var act = () => repository.SaveAsync(saga);
+
+        // Assert
+        await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
+        await using var check = SharedContext(root, databaseName);
+        (await check.Set<OutboxMessage>().SingleAsync(m => m.Id == commandId)).State.ShouldBe(OutboxMessageState.InProgress);
+        // On PostgreSQL the one SaveChanges is a transaction, so the saga's TimedOut rolls back with the
+        // failed delete; EF InMemory has no transactions, so that half is not asserted here.
+        dbContext.ChangeTracker.Entries().ShouldBeEmpty(); // cleared for the orchestrator's re-check
+    }
+
+    [Fact]
+    public async Task FindCommandStateAsync_When_CommandStoredOrNot_Then_ReturnsItsStateOrNull()
+    {
+        // Arrange
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var (_, commandId) = await SeedSagaWithCommandAsync(root, databaseName, OutboxMessageState.Pending);
+        await using var dbContext = SharedContext(root, databaseName);
+        var repository = new SagaRepository(dbContext);
+
+        // Act
+        var stored = await repository.FindCommandStateAsync(commandId);
+        var missing = await repository.FindCommandStateAsync(Guid.NewGuid());
+
+        // Assert
+        stored.ShouldBe(OutboxMessageState.Pending);
+        missing.ShouldBeNull();
+    }
+
+    private static SagaDbContext SharedContext(InMemoryDatabaseRoot root, string databaseName)
+        => new(new DbContextOptionsBuilder<SagaDbContext>().UseInMemoryDatabase(databaseName, root).Options);
+
+    /// <summary>A saga in StockReserved and its create-payment command, stored in the given outbox state.</summary>
+    private static async Task<(Guid SagaId, Guid CommandId)> SeedSagaWithCommandAsync(
+        InMemoryDatabaseRoot root, string databaseName, OutboxMessageState state)
+    {
+        await using var dbContext = SharedContext(root, databaseName);
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid(), OrderStatus.StockReserved);
+        dbContext.CheckoutSagaStates.Add(saga);
+        var command = new CreatePaymentCommand(saga.Id, Guid.NewGuid(), 10m, "tok_test", "1111", "user@example.com")
+        {
+            Id = SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)
+        };
+        await new DbContextOutbox(dbContext).EnqueueAsync(command);
+        await dbContext.SaveChangesAsync();
+
+        if (state != OutboxMessageState.Pending)
+        {
+            var row = await dbContext.Set<OutboxMessage>().SingleAsync();
+            dbContext.Entry(row).Property(m => m.State).CurrentValue = state;
+            await dbContext.SaveChangesAsync();
+        }
+
+        return (saga.Id, command.Id);
     }
 
     private async Task<Guid> SeedAtAsync(OrderStatus status, DateTime updatedDate)

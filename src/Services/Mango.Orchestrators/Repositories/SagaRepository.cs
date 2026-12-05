@@ -98,6 +98,32 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId)
+    {
+        return await dbContext.Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(m => m.Id == commandId)
+            .Select(m => (OutboxMessageState?)m.State)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<UnsentCommand> DiscardUnsentCommandAsync(Guid commandId)
+    {
+        var row = await dbContext.Set<OutboxMessage>().FirstOrDefaultAsync(m => m.Id == commandId);
+
+        switch (row?.State)
+        {
+            case OutboxMessageState.Pending or OutboxMessageState.Failed:
+                // Deleted by the caller's SaveAsync, in the same transaction as the compensation.
+                dbContext.Remove(row);
+                return UnsentCommand.Discarded;
+            case OutboxMessageState.InProgress:
+                return UnsentCommand.BeingPublished;
+            default:
+                return UnsentCommand.AlreadySent;
+        }
+    }
+
     /// <summary>The outbox's primary key constraint, as PostgreSQL names it in a unique violation.</summary>
     internal static string? OutboxPrimaryKeyName(IModel model)
         => model.FindEntityType(typeof(OutboxMessage))?.FindPrimaryKey()?.GetName();

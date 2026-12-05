@@ -49,6 +49,70 @@ public class SagaTimeoutSweeperTests
         restores.ShouldBe([started, orderCreated, stockReserved], ignoreOrder: true);
     }
 
+    [Theory]
+    [InlineData(null)]          // starting, failed, or its channel closed (e.g. a broker outage)
+    [InlineData(1)]             // the orchestrator restarted a minute ago
+    [InlineData(14)]            // not yet a whole timeout
+    public async Task SweepAsync_When_ConsumerHasNotConsumedForAWholeTimeout_Then_TimesOutNothing(int? minutesConsuming)
+    {
+        // Arrange (OQ-8): replies that waited in the queue during a restart or an outage must get a
+        // full timeout to arrive before any saga is compensated.
+        var repository = new Mock<ISagaRepository>();
+        await using var provider = BuildProvider(services => services.AddSingleton(repository.Object));
+        var consumingSince = minutesConsuming is { } minutes ? Now - TimeSpan.FromMinutes(minutes) : (DateTimeOffset?)null;
+
+        // Act
+        var compensated = await CreateSweeper(provider, consumerStatus: new FixedConsumerStatus(consumingSince))
+            .SweepAsync(CancellationToken.None);
+
+        // Assert
+        compensated.ShouldBe(0);
+        repository.Verify(r => r.FindStuckAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SweepAsync_When_ConsumerHasConsumedForAWholeTimeout_Then_Sweeps()
+    {
+        // Arrange
+        var repository = new Mock<ISagaRepository>();
+        repository.Setup(r => r.FindStuckAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        await using var provider = BuildProvider(services => services.AddSingleton(repository.Object));
+        var timeout = new SagaTimeoutOptions().Timeout;
+
+        // Act
+        await CreateSweeper(provider, consumerStatus: new FixedConsumerStatus(Now - timeout)).SweepAsync(CancellationToken.None);
+
+        // Assert
+        repository.Verify(r => r.FindStuckAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SweepAsync_When_OrchestratorJustRestartedWithAPaidSagaStuck_Then_LeavesItForItsQueuedReply()
+    {
+        // Arrange (review C1, scenario A): down 20 minutes, PaymentSucceededEvent waiting in the queue.
+        var databaseName = Guid.NewGuid().ToString();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddDbContext<SagaDbContext>(options => options.UseInMemoryDatabase(databaseName));
+            services.AddScoped<IOutbox>(sp => new DbContextOutbox(sp.GetRequiredService<SagaDbContext>()));
+            services.AddScoped<ISagaRepository, SagaRepository>();
+            services.AddScoped<ICheckoutSagaOrchestrator, CheckoutSagaOrchestrator>();
+        });
+        var stockReserved = await SeedAsync(provider, OrderStatus.StockReserved, Now - TimeSpan.FromMinutes(20));
+
+        // Act - the consumer came up with the orchestrator, a moment ago.
+        var compensated = await CreateSweeper(provider, consumerStatus: new FixedConsumerStatus(Now - TimeSpan.FromSeconds(5)))
+            .SweepAsync(CancellationToken.None);
+
+        // Assert
+        compensated.ShouldBe(0);
+        await using var scope = provider.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<SagaDbContext>();
+        (await dbContext.CheckoutSagaStates.AsNoTracking().SingleAsync(s => s.Id == stockReserved)).StatusId.ShouldBe(OrderStatus.StockReserved);
+        (await dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+    }
+
     [Fact]
     public async Task SweepAsync_When_Sweeping_Then_LooksForSagasOlderThanTheTimeoutInBatches()
     {
@@ -172,8 +236,11 @@ public class SagaTimeoutSweeperTests
         return services.BuildServiceProvider();
     }
 
-    private static SagaTimeoutSweeper CreateSweeper(IServiceProvider provider, SagaTimeoutOptions? options = null) => new(
+    /// <summary>A sweeper whose consumer has been consuming for a day, unless told otherwise.</summary>
+    private static SagaTimeoutSweeper CreateSweeper(
+        IServiceProvider provider, SagaTimeoutOptions? options = null, IEventBusConsumerStatus? consumerStatus = null) => new(
         provider.GetRequiredService<IServiceScopeFactory>(),
+        consumerStatus ?? new FixedConsumerStatus(Now - TimeSpan.FromDays(1)),
         Options.Create(options ?? new SagaTimeoutOptions()),
         new FixedTimeProvider(Now),
         NullLogger<SagaTimeoutSweeper>.Instance);
@@ -213,5 +280,10 @@ public class SagaTimeoutSweeperTests
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FixedConsumerStatus(DateTimeOffset? consumingSince) : IEventBusConsumerStatus
+    {
+        public DateTimeOffset? ConsumingSince => consumingSince;
     }
 }
