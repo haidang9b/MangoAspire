@@ -1,5 +1,4 @@
 ﻿using Mango.Infrastructure.Outbox;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
 namespace Mango.Orchestrators.Tests.Repositories;
@@ -181,13 +180,7 @@ public class SagaRepositoryTests
         var loaded = await _repository.GetAsync(saga.Id);
         loaded.StatusId = OrderStatus.Completed;
         await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
-        _failNextSave.Exception = new DbUpdateException(
-            "An error occurred while saving the entity changes.",
-            new PostgresException(
-                "duplicate key value violates unique constraint \"pk_outbox_messages\"",
-                "ERROR",
-                "ERROR",
-                PostgresErrorCodes.UniqueViolation));
+        _failNextSave.Exception = UniqueViolation(OutboxPrimaryKey());
 
         // Act
         var act = () => _repository.SaveAsync(loaded);
@@ -217,10 +210,125 @@ public class SagaRepositoryTests
         (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
     }
 
+    [Theory]
+    [InlineData("pk_checkout_saga_states")]
+    [InlineData("ix_checkout_saga_states_cart_id")]
+    [InlineData("ix_some_future_unique_index")]
+    [InlineData(null)]
+    public async Task SaveAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged(string? constraintName)
+    {
+        // Arrange: only the outbox primary key means "the same step committed first"; any other
+        // unique violation is an integrity error and must not be retried as a lost race.
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        var loaded = await _repository.GetAsync(saga.Id);
+        loaded.StatusId = OrderStatus.Completed;
+        var failure = UniqueViolation(constraintName);
+        _failNextSave.Exception = failure;
+
+        // Act
+        var act = () => _repository.SaveAsync(loaded);
+
+        // Assert
+        (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task SaveAsync_When_SagaWasNeverStarted_Then_ThrowsAndInsertsNothing()
+    {
+        // Arrange: sagas are created only by TryStartAsync.
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+
+        // Act
+        var act = () => _repository.SaveAsync(saga);
+
+        // Assert
+        await act.ShouldThrowAsync<InvalidOperationException>();
+        await _dbContext.SaveChangesAsync();
+        (await _dbContext.CheckoutSagaStates.CountAsync()).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(nameof(CheckoutSagaState.SourceEventId))]
+    [InlineData(nameof(CheckoutSagaState.CartId))]
+    public async Task TryStartAsync_When_RacingInsertHitsSagaUniqueIndex_Then_ReturnsFalseAndClearsTracker(string indexedProperty)
+    {
+        // Arrange: another delivery inserted after this one's pre-check, so the insert itself is refused.
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
+        _failNextSave.Exception = UniqueViolation(SagaUniqueIndex(indexedProperty));
+
+        // Act
+        var started = await _repository.TryStartAsync(saga);
+
+        // Assert
+        started.ShouldBeFalse();
+        _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
+        await _dbContext.SaveChangesAsync();
+        (await _dbContext.CheckoutSagaStates.CountAsync()).ShouldBe(0);
+        (await _dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("outbox primary key")]
+    [InlineData("pk_checkout_saga_states")]
+    [InlineData("ix_some_future_unique_index")]
+    public async Task TryStartAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged(string constraint)
+    {
+        // Arrange: only the saga's two unique indexes mean "a duplicate checkout won the race".
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        var failure = UniqueViolation(constraint == "outbox primary key" ? OutboxPrimaryKey() : constraint);
+        _failNextSave.Exception = failure;
+
+        // Act
+        var act = () => _repository.TryStartAsync(saga);
+
+        // Assert
+        (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
+    }
+
+    [Fact]
+    public void ConstraintNames_When_ModelIsBuiltForPostgres_Then_MatchTheNamesPostgresReports()
+    {
+        // Arrange: configured like the service (Npgsql + snake case); building the model opens no connection.
+        using var dbContext = new SagaDbContext(new DbContextOptionsBuilder<SagaDbContext>()
+            .UseNpgsql("Host=unused")
+            .UseSnakeCaseNamingConvention()
+            .Options);
+
+        // Act
+        var outboxPrimaryKey = SagaRepository.OutboxPrimaryKeyName(dbContext.Model);
+        var sagaUniqueIndexes = SagaRepository.SagaUniqueIndexNames(dbContext.Model);
+
+        // Assert: the constraint names PostgreSQL 16 reported on the scratch database.
+        outboxPrimaryKey.ShouldBe("pk_outbox_messages");
+        sagaUniqueIndexes.ShouldBe(
+            ["ix_checkout_saga_states_cart_id", "ix_checkout_saga_states_source_event_id"],
+            ignoreOrder: true);
+    }
+
     private static CompleteOrderCommand StepCommand(Guid sagaId) => new(sagaId, Guid.NewGuid())
     {
         Id = SagaCommandId.For(sagaId, SagaCommandId.CompleteOrder)
     };
+
+    private string? OutboxPrimaryKey()
+        => _dbContext.Model.FindEntityType(typeof(OutboxMessage))!.FindPrimaryKey()!.GetName();
+
+    private string? SagaUniqueIndex(string property)
+        => _dbContext.Model.FindEntityType(typeof(CheckoutSagaState))!.GetIndexes()
+            .Single(index => index.IsUnique && index.Properties.Single().Name == property)
+            .GetDatabaseName();
+
+    /// <summary>What EF throws when PostgreSQL refuses a row on <paramref name="constraintName"/>.</summary>
+    private static DbUpdateException UniqueViolation(string? constraintName) => new(
+        "An error occurred while saving the entity changes.",
+        new PostgresException(
+            $"duplicate key value violates unique constraint \"{constraintName}\"",
+            "ERROR",
+            "ERROR",
+            PostgresErrorCodes.UniqueViolation,
+            constraintName: constraintName));
 
     private async Task SeedAsync(CheckoutSagaState saga)
     {
@@ -238,22 +346,4 @@ public class SagaRepositoryTests
         StatusId = status,
         ContextData = "{}",
     };
-
-    /// <summary>Makes the next <c>SaveChangesAsync</c> throw, as Postgres would on a conflict.</summary>
-    private sealed class FailNextSaveInterceptor : SaveChangesInterceptor
-    {
-        public Exception? Exception { get; set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (Exception is { } exception)
-            {
-                Exception = null;
-                throw exception;
-            }
-
-            return ValueTask.FromResult(result);
-        }
-    }
 }

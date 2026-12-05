@@ -1,5 +1,7 @@
-﻿using Mango.Orchestrators.Data;
+﻿using Mango.Infrastructure.Outbox;
+using Mango.Orchestrators.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Npgsql;
 
 namespace Mango.Orchestrators.Repositories;
@@ -15,21 +17,15 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
 
     public async Task SaveAsync(CheckoutSagaState saga)
     {
+        // Sagas are created only by TryStartAsync; this saves a transition of a loaded saga.
         var existing = await dbContext.CheckoutSagaStates
-            .FirstOrDefaultAsync(s => s.Id == saga.Id);
+            .FirstOrDefaultAsync(s => s.Id == saga.Id)
+            ?? throw new InvalidOperationException($"Saga not found: {saga.Id}");
 
-        if (existing == null)
-        {
-            saga.UpdatedDate = DateTime.UtcNow;
-            await dbContext.CheckoutSagaStates.AddAsync(saga);
-        }
-        else
-        {
-            existing.StatusId = saga.StatusId;
-            existing.OrderId = saga.OrderId;
-            existing.ContextData = saga.ContextData;
-            existing.UpdatedDate = DateTime.UtcNow;
-        }
+        existing.StatusId = saga.StatusId;
+        existing.OrderId = saga.OrderId;
+        existing.ContextData = saga.ContextData;
+        existing.UpdatedDate = DateTime.UtcNow;
 
         try
         {
@@ -42,10 +38,11 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             dbContext.ChangeTracker.Clear();
             throw;
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (IsUniqueViolationOn(ex, [OutboxPrimaryKeyName(dbContext.Model)]))
         {
             // A concurrent delivery of the same step committed first, outbox row included: this
             // save's command has the same deterministic Id. That is a lost race, like a stale xmin.
+            // Any other unique violation is an integrity error and propagates unchanged.
             dbContext.ChangeTracker.Clear();
             throw new DbUpdateConcurrencyException(
                 $"Saga {saga.Id}: a concurrent update committed the same step first.", ex);
@@ -81,14 +78,27 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             await dbContext.SaveChangesAsync();
             return true;
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (IsUniqueViolationOn(ex, SagaUniqueIndexNames(dbContext.Model)))
         {
-            // Another delivery of the same checkout inserted first; the unique indexes refused this row.
+            // Another delivery of the same checkout inserted first; the saga's unique indexes refused
+            // this row. Any other unique violation (the saga or outbox primary key) propagates.
             dbContext.ChangeTracker.Clear();
             return false;
         }
     }
 
-    private static bool IsUniqueViolation(DbUpdateException ex)
-        => ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+    /// <summary>The outbox's primary key constraint, as PostgreSQL names it in a unique violation.</summary>
+    internal static string? OutboxPrimaryKeyName(IModel model)
+        => model.FindEntityType(typeof(OutboxMessage))?.FindPrimaryKey()?.GetName();
+
+    /// <summary>The unique indexes that refuse a duplicate saga: one per source event, one per active cart.</summary>
+    internal static IReadOnlyList<string?> SagaUniqueIndexNames(IModel model)
+        => model.FindEntityType(typeof(CheckoutSagaState))?.GetIndexes()
+            .Where(index => index.IsUnique)
+            .Select(index => index.GetDatabaseName())
+            .ToList() ?? [];
+
+    private static bool IsUniqueViolationOn(DbUpdateException ex, IReadOnlyCollection<string?> constraintNames)
+        => ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } name }
+            && constraintNames.Contains(name);
 }
