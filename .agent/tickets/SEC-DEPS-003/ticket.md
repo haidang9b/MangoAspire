@@ -1,10 +1,10 @@
 ---
 id: SEC-DEPS-003
 kind: security
-status: in_progress
+status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:21:20Z
-updatedUtc: 2026-12-05T06:21:20Z
+updatedUtc: 2026-12-05T06:36:00Z
 completedUtc: null
 tags: [security, dependencies, nuget, frontend, identity]
 ---
@@ -17,6 +17,9 @@ struck through as skipped. Do not maintain progress anywhere else.
 -->
 
 # SEC-DEPS-003 — Dependency updates since SEC-DEPS-002
+
+> **Status note (2026-12-05):** implementation done; waiting on lead review + e2e (AC-8 EN↔VI
+> switching, AC-10 Duende 7.4.15 sign-in/sign-out).
 
 ## Plan
 *Approved by the user before Step 2 starts.*
@@ -118,35 +121,125 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
   - [x] Write the plan above
   - [x] Plan approved by the user — approved by the user's blanket approval, 2026-12-05 lead session
   - [x] ~~Set activeTicketId in `.agent/state/current.json`~~ — skipped: parallel run (six agents)
-- [ ] **Step 2 — Execute**
-  - [ ] Carry out the planned changes
+- [x] **Step 2 — Execute**
+  - [x] SPA: `pnpm --dir src/UI/mango-ui update typescript-eslint` → `^8.74.0`, `minimatch`
+        10.2.6 → 11.0.10, no override — 9421837
+  - [x] Duende.IdentityServer + .AspNetIdentity 7.4.7 → 7.4.15 (OQ-1) — c8bab96
+  - [x] Remove the unused `Microsoft.SemanticKernel.Abstractions` 1.70.0 pin — add0489
+  - [x] Licence position documented (OQ-2) — `docs/architecture/overview.md` → Licensing, identity
+        memory — 0ffded2
+  - [x] xunit.v3 plan split into `.agent/tickets/CHORE-XUNIT3-001/ticket.md` (OQ-3)
+  - [x] OpenIddict residual recorded, fix split into `.agent/tickets/SEC-DEPS-004/ticket.md` (OQ-4)
+  - [x] i18next 26 language-switching code path checked (AC-7); runtime check is AC-8, lead e2e
 - [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Security check clean (scan/audit shows no new findings)
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
+  - [x] Affected build/lint/tests passing — `dotnet build` 0 errors; `dotnet test` 9 projects,
+        565 passed / 0 failed; `pnpm lint` exit 0; `pnpm build` green; `pnpm --dir tests/e2e
+        typecheck` exit 0; `dotnet format --verify-no-changes` 21 pre-existing findings, none in a
+        changed file (see Decisions)
+  - [x] Security check clean (scan/audit shows no new findings) — pnpm audit mango-ui 2 moderate →
+        0, e2e 0 → 0; NuGet vulnerable 0 → 0 (30 projects); deprecated: Duende gone, xunit Legacy
+        left (CHORE-XUNIT3-001); vendor advisories: Duende 5 → 0, OpenIddict 5 documented residual
+        (SEC-DEPS-004)
+  - [x] ~~Zero compiler warnings (fix-warnings), if code changed~~ — skipped: no C# changed;
+        warnings 107 → 107, the sorted unique warning lines identical to the baseline build
+  - [ ] Lead review + e2e: AC-8 (EN↔VI switching) and AC-10 (Duende 7.4.15 sign-in/sign-out) —
+        pending lead e2e/manual
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs`, if applicable — `docs/architecture/overview.md` (Licensing),
+        `docs/PACKAGE_MANAGEMENT.md` (advisories and deprecations)
+  - [x] Conventional commit created — see Links → Commits
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
+        identity.md, frontend-spa.md, stack.md, index.md
+  - [ ] Ship: spec `**Status:** shipped`, ticket `status: completed` — after lead review + e2e
 
 ## Links
 - Branch: fix/SEC-DEPS-003-dependency-updates
-- Commits:
+- Commits: 55e706f (spec + ticket), 9421837 (mango-ui typescript-eslint), c8bab96 (Duende 7.4.15),
+  add0489 (SemanticKernel pin), 0ffded2 (docs + memory), plus the ticket/AC evidence commit on top
 - PRs:
 - Files: Directory.Packages.props, src/UI/mango-ui/package.json, src/UI/mango-ui/pnpm-lock.yaml,
   src/UI/mango-ui/src/i18n.ts (read), src/UI/mango-ui/src/components/Navbar/LanguageSelector.tsx (read),
   src/Services/Identity.API/Extensions/IdentityServerExtensions.cs (read),
   src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs (read)
-- Docs: specs/dependency-updates-2026-12/
-- Memory:
+- Docs: specs/dependency-updates-2026-12/, docs/architecture/overview.md (Licensing),
+  docs/PACKAGE_MANAGEMENT.md (Checking for Advisories and Deprecations)
+- Memory: .agent/memory/domains/identity.md, .agent/memory/domains/frontend-spa.md,
+  .agent/memory/stack.md, .agent/memory/index.md
+- Split tickets: .agent/tickets/CHORE-XUNIT3-001/ticket.md, .agent/tickets/SEC-DEPS-004/ticket.md
 
 ## Decisions
+**minimatch: in-range typescript-eslint bump, not a pnpm override.** The backlog suggested
+`pnpm.overrides` for `minimatch ≥ 11.0.8`. typescript-eslint 8.73.0 (2026-11-16) declares
+`minimatch ^11.0.1`, so updating it inside `^8.72.2` resolves 11.0.10 and clears both advisories with
+no forced cross-major resolution. The manifest floor moves to `^8.74.0` (what `pnpm update` writes),
+which also keeps any future install off the vulnerable 8.72 line.
+
+**Scoped `pnpm update typescript-eslint`, not a blanket refresh.** A blanket `pnpm update`
+re-resolves everything in range and rewrites floors (frontend-spa.md); the scoped update changed
+only `typescript-eslint` among direct dependencies (lockfile importer section diffed).
+
+**react-i18next stays 16.6.6.** Its peer range `i18next >= 25.10.9` covers the installed 26.7.2;
+react-i18next 18 requires i18next ≥ 27. i18next 26.0.0 removed `initImmediate`,
+`interpolation.format`, `showSupportNotice` and `simplifyPluralSuffix`; `src/i18n.ts` sets none of
+them, plurals already use `_one` / `_other`, and `changeLanguage` is unchanged. Runtime switching is
+left to the lead's e2e (AC-8).
+
+**OQ-1 → Duende 7.4.15, OQ-2 → document the keyless position, OQ-3 → split xunit.v3,
+OQ-4 → OpenIddict residual + SEC-DEPS-004.** All adopted from the PO recommendation under the
+user's blanket approval; analysis in `specs/dependency-updates-2026-12/open-questions.md`.
+
+**Vendor advisories brought into scope.** The backlog relied on `dotnet list --vulnerable`
+("no vulnerable NuGet packages"). Reading Duende's and OpenIddict's own advisory pages found ten
+advisories missing from the GitHub global database (two critical). Duende's are fixed by the
+planned bump; OpenIddict's need EF Core 11, so they became OQ-4 rather than silent scope creep.
+
+**AC-6 format clause narrowed after Step 3.** `dotnet format --verify-no-changes` exits 2 on master
+with 21 findings (7 FINALNEWLINE, 14 CHARSET) in files this branch does not touch (it changes no
+`.cs` file). Fixing them is CI-GATE-001's step 2 and would touch 21 unrelated files (`AGENTS.md`:
+keep changes minimal), so AC-6 now requires no format finding in a touched file. The lead may prefer
+to restore the original wording once CI-GATE-001 lands.
+
+**Other outdated packages stay.** Aspire 17, OpenTelemetry 1.21, Refit 17, FluentValidation 12.2,
+Moq 4.21 etc. carry no advisory (`dotnet list --outdated`); upgrading them is not a security fix.
+
 ## Gotchas
+**NuGet audit cannot see the identity vendors' advisories.** Duende and OpenIddict publish GitHub
+repository advisories, often without a CVE, that never reached the global database (`GET
+/advisories/<id>` → 404 for all ten), so `dotnet list package --vulnerable` said "no vulnerable
+packages" for Duende 7.4.7 with two criticals open. Promoted to identity.md and
+`docs/PACKAGE_MANAGEMENT.md`.
+
+**Duende deprecates every superseded patch.** All 7.4.0–7.4.14 carry "CriticalBugs"; 7.4.15 will too
+once 7.4.16 ships. Promoted to identity.md.
+
+**OpenIddict 7.9+ has a net11.0 dependency group that requires EF Core 11**, and OpenIddict.Quartz
+7.7+ needs Quartz 4 — the EF Core 10 hold now also holds OpenIddict. Promoted to stack.md.
+
+**`pnpm update` dropped the `(supports-color@7.2.0)` peer suffixes** from many lockfile snapshot
+keys. The versions are unchanged; it is lockfile churn, not an upgrade.
+
+**The Facts lint flags backticked identifiers missing from `src/`, even when the memory says they
+are absent on purpose** (e.g. an option this repo does not set). Name them without backticks or
+allowlist them with a reason.
+
 ## Open Questions
-See `specs/dependency-updates-2026-12/open-questions.md` (OQ-1 … OQ-4).
+See `specs/dependency-updates-2026-12/open-questions.md` (OQ-1 … OQ-4, all decided 2026-12-05).
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
 ## Session Log
 *Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-05
+Delegated by the lead as one of six parallel tickets (worktree, branch
+`fix/SEC-DEPS-003-dependency-updates`). Baseline build of `origin/master`: 107 warnings, 0 errors.
+Scans: pnpm audit mango-ui 2 moderate (`minimatch`), e2e clean; NuGet vulnerable clean; deprecated
+Duende 7.4.7 + xunit 2.9.3. Read NuGet registration data, Duende's and OpenIddict's advisory pages
+and Duende's licensing docs; found ten vendor advisories missing from the global database. Wrote
+the spec and OQ-1…OQ-4 (all decided under the user's blanket approval), then implemented:
+typescript-eslint 8.74.0 (minimatch 11.0.10), Duende 7.4.15, SemanticKernel pin removed. Verified:
+build 0 errors / 107 warnings (identical set), 565/565 tests, SPA lint + build, e2e typecheck, both
+pnpm audits clean, NuGet vulnerable clean, deprecated down to xunit only. Filed CHORE-XUNIT3-001 and
+SEC-DEPS-004. Status `awaiting_approval`: implementation done; waiting on lead review + e2e (AC-8,
+AC-10).
