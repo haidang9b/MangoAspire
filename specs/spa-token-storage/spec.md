@@ -1,6 +1,6 @@
 # SPA token storage and sign-out
 
-**Status:** in-review
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-05
 

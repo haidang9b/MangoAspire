@@ -1,11 +1,11 @@
 ---
 id: SEC-XSS-001
 kind: security
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:20:00Z
-updatedUtc: 2026-12-05T10:00:00Z
-completedUtc: null
+updatedUtc: 2026-12-05T00:23:46Z
+completedUtc: 2026-12-05T00:07:00Z
 tags: [xss, csp, nginx, mango-ui, mango-web, products]
 ---
 
@@ -147,7 +147,7 @@ Out:
   `19003a1` fix(mango-ui): send security headers from nginx,
   `b747131` chore(harness): record SEC-XSS-001 ticket, memory and facts allowlist, plus
   fix(products): address SEC-XSS-001 review findings
-- PRs:
+- PRs: #57 (squash-merged as `4fc3024`); spec added after merge in a docs-only follow-up PR
 - Files: `src/UI/mango-ui/src/components/ProductCard/ProductCard.tsx`,
   `src/UI/mango-ui/src/pages/ProductDetailsPage/ProductDetailsPage.{tsx,css}`,
   `src/UI/mango-ui/src/pages/AdminProductsPage/{ProductFormHelpers.ts,ProductFormModal.tsx}`,
@@ -280,3 +280,4 @@ Out:
   probe, the sink grep); AC-3, AC-4 and AC-7 stay open pending an AppHost check. The lead's
   Playwright run on this branch (`pnpm --dir tests/e2e test`: 22 passed) exercises none of the ACs,
   so the spec cites it as regression only.
+- 2026-12-05: PR #57 merged into master as `4fc3024`. Spec status set to `shipped`, ticket `completed`.

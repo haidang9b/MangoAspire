@@ -1,6 +1,6 @@
 # Product descriptions as plain text, and SPA security headers
 
-**Status:** in-review
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-05
 
