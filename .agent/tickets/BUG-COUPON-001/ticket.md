@@ -124,7 +124,8 @@ New coupon columns must be nullable or have DB defaults (shared dev database).
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — full `dotnet test MangoAspire.sln`: 650 passed, 0 failed; SPA lint clean, build OK; e2e typecheck clean
   - [x] Zero compiler warnings (fix-warnings) — no new ones: 107 before and after (`--no-incremental`), the pre-existing ones untouched
   - [x] Independent code review (code-reviewer agent): verdict approve, no blockers; findings 1–5 fixed or recorded (see Session Log)
-  - [ ] AC-3, AC-8, AC-17 and the Security criterion — pending lead e2e (`tests/e2e/tests/coupon-limits.spec.ts`)
+  - [x] Lead's review triage (2026-12-05) applied: token-subject unit test, give-back e2e, saga waits in e2e, docs and risk records, nits
+  - [ ] AC-3, AC-8, AC-17 — pending lead e2e (`tests/e2e/tests/coupon-limits.spec.ts`)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable
   - [x] Conventional commit created
@@ -169,9 +170,23 @@ New coupon columns must be nullable or have DB defaults (shared dev database).
   gateway's `/api/coupons/{**catch-all}`, so browsers cannot reach it through the gateway; it still
   requires an authenticated caller and takes the shopper from the token. Default policy, not a new
   named one, so `IServiceCollectionExtensions.cs` (SEC-AUTH-002) is untouched there; a service
-  identity is SEC-AUTH-002's call. No HTTP release endpoint, by design. Review note: where Coupons'
-  own port is reachable (docker-compose publishes 7002), any shopper token can count uses against
-  random cart ids; recorded as a risk in the spec and test plan for SEC-AUTH-002.
+  identity is SEC-AUTH-002's call. No HTTP release endpoint, by design.
+- **Accepted risk (lead triage, 2026-12-05; the lead raises it with the user):** where Coupons' own
+  port is reachable (docker-compose publishes 7002; Aspire on localhost), any shopper token can POST
+  `/api/coupon-redemptions` with random cart ids and use up a coupon's `MaxUses`. No spoofing: the
+  user id comes from the token (unit test
+  `MapCouponRedemptionEndpoints_When_BodyNamesAnotherUser_Then_CountsTheUseForTheTokenSubject`).
+  SEC-AUTH-002's audience validation does not close it (the forwarded shopper token names
+  `coupons-api`). **Follow-up:** a service-only policy for the redemption endpoint, ShoppingCart
+  calling with its own identity (client credentials or token exchange; SEC-AUTH-002 OQ-2 /
+  REFACTOR-IDP-001).
+- **Follow-up: reclaim orphaned uses.** A use counted for a checkout ShoppingCart then fails to
+  finish, followed by a coupon or cart change, or a saga that dies before `CreateOrder`, is never
+  given back. A sweeper should release redemptions older than N minutes whose `cart_id` has no order
+  (`order_headers.cart_id`).
+- **Late give-back after a cart restore is unreachable**: REL-SAGA-002 restores a failed cart under a
+  new cart id, and the give-back is keyed by (cart, coupon), so a late `OrderCancelledEvent` cannot
+  release a newer checkout's use. Residual risk only if a restore ever reused the id.
 - **A counted cart is honoured on retry** even after the coupon was deactivated or expired (refusing
   would strand the use); the subtotal rules (minimum, floor) still apply because the cart may have
   changed (review finding 3).
@@ -233,7 +248,19 @@ New coupon columns must be nullable or have DB defaults (shared dev database).
   cancellation token; e2e race test for the last use. Recorded: the redemption endpoint is hidden
   only by the gateway (Coupons' port is published by docker-compose; SEC-AUTH-002's service
   identity); a failed give-back dead-letters; a saga that dies before `CreateOrder` keeps its use.
-  Not done: an e2e loop for the give-back — the cart refuses more than the stock, so no failing
-  saga can be made through it; left as the lead's manual check (test plan).
+  Not done then: an e2e loop for the give-back (added in the lead's triage round below).
 - Full suite 650 passed; 107 warnings before and after; format clean in the branch's files. Status
   `awaiting_approval`: implementation done; waiting on lead review + e2e.
+- Lead's review triage, applied:
+  1. Accepted risk and service-only-policy follow-up recorded (spec "Accepted risks and follow-ups",
+     test plan, Decisions); new route unit test proves a body `userId` is ignored.
+  2. Orphaned-use docs corrected (`docs/CHECKOUT_SAGA.md`, test plan); reclaim-sweeper follow-up.
+  3. Cart-restore reasoning (REL-SAGA-002 uses a new cart id) recorded with the residual risk.
+  4. New e2e "a checkout whose saga fails gives the coupon use back (AC-13)": stock set to 0 through
+     `PUT /api/products` after the item is in the cart (the cart does not check stock), checkout
+     counts the use, the reservation fails, and `usedCount` returns to 0; stock restored in `finally`.
+  5. The two e2e tests that start real sagas now wait for `paymentSucceeded` + 1.
+  6. Nits: `(request.Items ?? [])` in reserve and release; release has no `Items` rule; the
+     async give-back window and the current-discount retry are documented; AC-5 and AC-13 marked
+     Integration; OQ-6 Authority line.
+  Status stays `awaiting_approval`: implementation done; waiting on lead review + e2e.

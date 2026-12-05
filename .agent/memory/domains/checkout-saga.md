@@ -186,9 +186,12 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   `OrderCancelledEvent` (which now carries `CartId` and `CouponCode`; `order_headers.cart_id`),
   de-duplicated by `IdentifiedBehavior`. There is deliberately no HTTP release endpoint: a shopper
   could un-count a completed order's use.
-- Gaps: a saga that fails before the order exists keeps its use (REL-SAGA-002's failure event is
-  the place to release it too); a cart restored with the same id and re-checked out before the
-  late cancellation arrives can lose that one count.
+- Gaps: orphaned uses (ShoppingCart fails after Coupons counted the use and the shopper changes
+  coupon or cart; or the saga dies before the order exists) stay counted; the planned fix is a
+  sweeper releasing redemptions whose `cart_id` has no order. The redemption endpoint is reachable by
+  any shopper token wherever Coupons' port is (accepted risk; needs a service-only policy, which
+  SEC-AUTH-002's audience check does not give). The give-back key is safe only because REL-SAGA-002
+  restores a cart under a new id; a restore that reused the id could lose one count.
 
 ## Read side
 

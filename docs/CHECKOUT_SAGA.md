@@ -454,11 +454,20 @@ A checkout whose saga fails gives the use back:
 
 Known limits:
 
-- A saga that fails before Orders creates the order cancels no order, so its use stays counted.
+- **Orphaned uses.** A counted use is never given back when no order follows it:
+  - Coupons.API counts the use, but ShoppingCart then fails (a lost response, a timeout, a failed
+    cart save). Checking out the same cart again reuses the use; but if the shopper removes the
+    coupon, or empties the cart so the next one gets a new id, the use stays counted for good.
+  - A saga that fails before Orders creates the order cancels no order.
+
+  With a once-per-customer coupon (such as the seeded codes) the shopper loses their only use.
+  Planned fix: a sweeper that releases redemptions older than a few minutes whose `cart_id` has no
+  order (`order_headers.cart_id`).
 - If giving the use back fails (for example `coupondb` is down), the `OrderCancelledEvent` is
   dead-lettered to `coupons.queue.dlx`; replay it from there once the cause is fixed.
-- If ShoppingCart's own save fails after the use was counted, the use stays counted for that cart;
-  checking out the same cart again reuses it.
+- The give-back is asynchronous: for a few seconds after a failed saga, a once-per-customer shopper
+  who checks out a new cart can still be told the coupon is "already used", until Coupons.API
+  consumes the cancellation.
 - Orders created before this change carry no cart id; their cancellation gives nothing back, which
   is correct because nothing was counted for them.
 

@@ -99,8 +99,8 @@ follow-up 3.
   caller. That hides it only where Coupons.API's own port is not reachable: docker-compose
   publishes it (7002) and Aspire exposes it on localhost. Anyone with a shopper token who reaches
   the port can count uses against random cart ids, so a coupon with `MaxUses` and no
-  `MaxUsesPerUser` can be used up by one account. Replacing token forwarding with a service
-  identity (a service-only policy on this endpoint) is SEC-AUTH-002.
+  `MaxUsesPerUser` can be used up by one account. Accepted for this ticket; see Accepted risks and
+  follow-ups.
 - **Time.** `ExpiresAt` is stored in UTC (`timestamptz`); a coupon is valid while now < `ExpiresAt`.
 - **Payments.** A command without a `CorrelationId` still fails validation (nobody to tell); every
   other invalid command is declined with a reason.
@@ -121,6 +121,30 @@ follow-up 3.
 - **Payments.API** — `ProcessPayment` declines instead of validating the total and order id.
 - **Products.API** — `ReserveProductStock`, `ReleaseProductStock`.
 - **SPA** — `types/coupon.ts`, `api/couponsApi.ts`, `AdminCouponsPage`, `CouponFormModal`, EN/VI.
+
+## Accepted risks and follow-ups
+Recorded at the lead's review triage (2026-12-05); the lead raises the first one with the user.
+
+1. **Direct calls to the redemption endpoint (accepted risk).** Any shopper token that reaches
+   Coupons.API directly (docker-compose publishes port 7002; Aspire exposes it on localhost) can
+   `POST /api/coupon-redemptions` with random cart ids and use up a coupon's `MaxUses`. The shopper
+   cannot be impersonated: the user id comes from the token, never the body. SEC-AUTH-002 adds
+   audience validation but keeps forwarding the shopper's token, which names `coupons-api`, so it
+   does not close this. **Follow-up:** a service-only policy on the redemption endpoint, with
+   ShoppingCart calling under its own identity (client credentials or token exchange; SEC-AUTH-002
+   OQ-2 / REFACTOR-IDP-001).
+2. **Orphaned uses.** A use stays counted with no order behind it when Coupons.API counts it but
+   ShoppingCart then fails (a lost response, a timeout, a failed cart save) and the shopper removes
+   the coupon or empties the cart (the next cart gets a new id), or when a saga dies before
+   `CreateOrder`. With a once-per-customer coupon, such as the seeded codes, the shopper loses their
+   only use. **Follow-up:** a sweeper (alongside REL-SAGA-002's) that releases redemptions older than
+   N minutes whose `cart_id` has no order (`order_headers.cart_id` exists since this ticket).
+3. **Late give-back after a cart restore.** The give-back is keyed by (cart, coupon). REL-SAGA-002
+   restores a failed checkout's cart under a **new** cart id, so a late `OrderCancelledEvent` can
+   never release a newer checkout's use of the same cart. Residual risk: if a restore ever reused the
+   cart id, a re-checkout before the cancellation arrives could lose that one count.
+4. **Retry answers with today's discount.** A retry of an already-counted cart returns the coupon's
+   current `DiscountAmount`, which an admin may have changed since the use was counted.
 
 ## Open questions
 - [x] OQ-1: Refuse a coupon whose discount is at least the subtotal, add a per-coupon minimum order, or both? — owner: PO

@@ -358,6 +358,7 @@ gets one use and the floor stops them from zeroing an order.
 
 ### Stakeholder decision / confirmation
 - **Decides:** security lead (with PO) · **Question:** Keep the seeded codes with one use per customer, and deactivate them in real deployments? · **Needed by:** Step 2
+- **Authority:** the user is the repo owner of this solo project and gave a blanket decision; the lead raises these security calls for explicit confirmation in the final report.
 - **Until then:** everything except the seed migration.
 
 ### Information gaps
