@@ -116,14 +116,15 @@ sub-item, with each test or command in backticks:
     on a database at `bb6706f` with rows holding `\u0000`: the pre-change row with a NUL (e1) is scrubbed
     (card keys t -> f, its typed `\\u0000` kept), the token row with a NUL (e2) and the clean row (e3) keep
     their md5; second run -> "UPDATE 0".
-- [ ] AC-15: Given the full stack on a fresh database with every migration applied, when a customer
+- [x] AC-15: Given the full stack on a fresh database with every migration applied, when a customer
   checks out a cart through the gateway, then the saga reaches payment succeeded; and a checkout
   event in the new shape for more than the stock stops at stock reservation.
-  - Not yet verified after the merges with master (`fe2f4e8`, REL-OUTBOX-001's outbox on every saga
-    hop; `4104ba4`, REL-SAGA-001's guarded, idempotent steps): run `pnpm --dir tests/e2e test` and check "the saga records how far each
-    checkout got › a checkout through the cart completes and counts as payment succeeded" and "› a
-    checkout for more than the stock stops at stock reservation". Before the merge the lead's run on
-    an isolated stack with an empty database gave "22 passed".
+  - Evidence: `pnpm --dir tests/e2e test` against this branch at `2a6107e` (merged with master
+    `bb6706f`; the lead's run on an isolated AppHost with throwaway volumes, 2026-12-05) ->
+    `47 passed (56.9s)`, including "the saga records how far each checkout got › a checkout through
+    the cart completes and counts as payment succeeded" and "› a checkout for more than the stock
+    stops at stock reservation". ShoppingCart.API, Orders.API and Mango.Orchestrators started with
+    every migration applied, the three scrub migrations included.
 - [x] AC-16: Given a shopper checks out with a card, or a `CartCheckedOutEvent` queued before the
   change (card fields included) reaches the orchestrator, when the resulting message is written to
   `outbox_messages`, then its `content` holds no card number, CVV, expiry or card field name; the
