@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:21:20Z
-updatedUtc: 2026-12-05T06:36:00Z
+updatedUtc: 2026-12-05T06:50:20Z
 completedUtc: null
 tags: [security, dependencies, nuget, frontend, identity]
 ---
@@ -134,16 +134,19 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
 - [ ] **Step 3 — Verification**
   - [x] Affected build/lint/tests passing — `dotnet build` 0 errors; `dotnet test` 9 projects,
         565 passed / 0 failed; `pnpm lint` exit 0; `pnpm build` green; `pnpm --dir tests/e2e
-        typecheck` exit 0; `dotnet format --verify-no-changes` 21 pre-existing findings, none in a
-        changed file (see Decisions)
+        typecheck` exit 0; `dotnet format --verify-no-changes` 20 findings, all in the
+        `origin/master` baseline (see Decisions)
   - [x] Security check clean (scan/audit shows no new findings) — pnpm audit mango-ui 2 moderate →
         0, e2e 0 → 0; NuGet vulnerable 0 → 0 (30 projects); deprecated: Duende gone, xunit Legacy
         left (CHORE-XUNIT3-001); vendor advisories: Duende 5 → 0, OpenIddict 5 documented residual
         (SEC-DEPS-004)
   - [x] ~~Zero compiler warnings (fix-warnings), if code changed~~ — skipped: no C# changed;
         warnings 107 → 107, the sorted unique warning lines identical to the baseline build
-  - [ ] Lead review + e2e: AC-8 (EN↔VI switching) and AC-10 (Duende 7.4.15 sign-in/sign-out) —
-        pending lead e2e/manual
+  - [x] Review fixes applied (2026-12-05 review triage): sign-out e2e spec
+        `tests/e2e/tests/auth-logout.spec.ts`, AC-6 baseline wording and count (20), licence wording,
+        OQ-2 matrix, frontend-spa minimatch wording — `pnpm --dir tests/e2e typecheck` exit 0
+  - [ ] Lead e2e: AC-8 (EN↔VI switching) and AC-10 (Duende 7.4.15 sign-in, and sign-out through
+        `auth-logout.spec.ts`) — pending lead e2e/manual
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — `docs/architecture/overview.md` (Licensing),
         `docs/PACKAGE_MANAGEMENT.md` (advisories and deprecations)
@@ -160,7 +163,8 @@ lift; Duende 8; the CI audit gate (CI-GATE-001); REFACTOR-IDP-001.
 - Files: Directory.Packages.props, src/UI/mango-ui/package.json, src/UI/mango-ui/pnpm-lock.yaml,
   src/UI/mango-ui/src/i18n.ts (read), src/UI/mango-ui/src/components/Navbar/LanguageSelector.tsx (read),
   src/Services/Identity.API/Extensions/IdentityServerExtensions.cs (read),
-  src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs (read)
+  src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs (read),
+  tests/e2e/tests/auth-logout.spec.ts, tests/e2e/README.md
 - Docs: specs/dependency-updates-2026-12/, docs/architecture/overview.md (Licensing),
   docs/PACKAGE_MANAGEMENT.md (Checking for Advisories and Deprecations)
 - Memory: .agent/memory/domains/identity.md, .agent/memory/domains/frontend-spa.md,
@@ -194,10 +198,20 @@ advisories missing from the GitHub global database (two critical). Duende's are 
 planned bump; OpenIddict's need EF Core 11, so they became OQ-4 rather than silent scope creep.
 
 **AC-6 format clause narrowed after Step 3.** `dotnet format --verify-no-changes` exits 2 on master
-with 21 findings (7 FINALNEWLINE, 14 CHARSET) in files this branch does not touch (it changes no
-`.cs` file). Fixing them is CI-GATE-001's step 2 and would touch 21 unrelated files (`AGENTS.md`:
-keep changes minimal), so AC-6 now requires no format finding in a touched file. The lead may prefer
-to restore the original wording once CI-GATE-001 lands.
+with 20 findings (13 CHARSET, 7 FINALNEWLINE) in files this branch does not touch (it changes no
+`.cs` file). Fixing them is CI-GATE-001's step 2 and would touch 20 unrelated files (`AGENTS.md`:
+keep changes minimal), so AC-6 now follows the warning-baseline pattern: no format finding that the
+`origin/master` baseline lacks (20 today).
+AC-6 amendment accepted by the lead (2026-12-05 review triage): the original clause could not pass on master without editing unrelated files.
+
+**Sign-out e2e added (review finding, 2026-12-05).** No spec signed out, yet 7.4.15's GHSA-478v fix
+changes how Duende's end-session endpoint checks `id_token_hint`. `tests/e2e/tests/auth-logout.spec.ts`
+signs in on its own (empty context, so the saved `.auth/` sessions stay valid), and tells the
+providers apart by their discovery document's `revocation_endpoint` (`/connect/revocation` is
+Duende, `/connect/revoke` OpenIdentity.App). On Duende it asserts no logout prompt and a link back
+to the SPA's post-logout URI; on OpenIddict it confirms that provider's prompt, which
+OpenIdentity.App always shows by design, so the spec also passes when the suite runs against
+OpenIddict.
 
 **Other outdated packages stay.** Aspire 17, OpenTelemetry 1.21, Refit 17, FluentValidation 12.2,
 Moq 4.21 etc. carry no advisory (`dotnet list --outdated`); upgrading them is not a security fix.
@@ -217,6 +231,12 @@ once 7.4.16 ships. Promoted to identity.md.
 
 **`pnpm update` dropped the `(supports-color@7.2.0)` peer suffixes** from many lockfile snapshot
 keys. The versions are unchanged; it is lockfile churn, not an upgrade.
+
+**Duende sign-out stops on Identity.API's signed-out page.** `AccountOptions.AutomaticRedirectAfterSignOut`
+is `false`, so `LoggedOut.cshtml` renders no meta refresh even though its text says "Redirecting you
+back … in a moment"; the user must click "Return to mango-spa". OpenIdentity.App instead always asks
+"Do you want to end your session?" and then redirects. The sign-out spec follows each flow; the UX
+mismatch is pre-existing and out of scope. Promoted to identity.md.
 
 **The Facts lint flags backticked identifiers missing from `src/`, even when the memory says they
 are absent on purpose** (e.g. an option this repo does not set). Name them without backticks or
@@ -243,3 +263,13 @@ build 0 errors / 107 warnings (identical set), 565/565 tests, SPA lint + build, 
 pnpm audits clean, NuGet vulnerable clean, deprecated down to xunit only. Filed CHORE-XUNIT3-001 and
 SEC-DEPS-004. Status `awaiting_approval`: implementation done; waiting on lead review + e2e (AC-8,
 AC-10).
+
+Review triage (lead, same day): the independent review approved the branch with five findings, all
+applied. Added `tests/e2e/tests/auth-logout.spec.ts` (no spec signed out, and 7.4.15 changes
+end-session `id_token_hint` handling) plus its README row; tightened AC-10 (no prompt, back on the
+SPA's post-logout URI, signed out); AC-6 now uses the `origin/master` format baseline (20 findings:
+13 CHARSET, 7 FINALNEWLINE; I had miscounted 21) and the lead accepted the amendment; licence docs no
+longer claim the key can never come from configuration; OQ-2's matrix has no Unknown rating;
+frontend-spa.md says the floor keeps minimatch on 11.x and the lockfile pins 11.0.10. While writing
+the spec found that Duende's sign-out stops on its signed-out page (no auto-redirect); recorded as a
+gotcha and in identity.md.

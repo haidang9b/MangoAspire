@@ -3,9 +3,11 @@
 ## Coverage strategy
 No runtime code changes, so no new xUnit tests: the change is package pins, a lockfile, docs and
 tickets. The existing suite (`dotnet test MangoAspire.sln`) is the regression net for the backend;
-the dependency scanners, lint and build cover the SPA (no frontend test runner exists); the lead's
-Playwright run against the AppHost covers sign-in on Duende 7.4.15 and EN↔VI switching on
-i18next 26. Document and ticket ACs are checked by reading the files plus
+the dependency scanners, lint and build cover the SPA (no frontend test runner exists). The lead's
+Playwright run against the AppHost covers sign-in on Duende 7.4.15 (`auth.setup.ts`), sign-out on
+it (`auth-logout.spec.ts`, added by this ticket: 7.4.15's GHSA-478v-p4g7-f7g4 fix changes how the
+end-session endpoint checks `id_token_hint`, and no earlier spec signed out) and EN↔VI switching
+on i18next 26. Document and ticket ACs are checked by reading the files plus
 `scripts/sync-agent-harness.ps1 -Check`.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
@@ -32,10 +34,15 @@ i18next 26. Document and ticket ACs are checked by reading the files plus
   - `pnpm audit` in `src/UI/mango-ui` and `tests/e2e` → no known vulnerabilities (AC-1, AC-2).
   - `pnpm why minimatch` → 11.x under `@typescript-eslint/typescript-estree`, 3.1.5 under eslint (AC-1).
   - `dotnet list … --vulnerable --include-transitive` and `--deprecated` (AC-5, AC-9).
-  - Duende sign-in: `tests/e2e/tests/auth.setup.ts` signs in the seed customer and admin; the specs
-    sign out (AC-10, lead e2e).
+  - Duende sign-in: `tests/e2e/tests/auth.setup.ts` signs in the seed customer and admin (AC-10,
+    lead e2e).
+  - Duende sign-out: `tests/e2e/tests/auth-logout.spec.ts` "signs out at the identity provider and
+    returns to the SPA signed out" — its own empty browser context, no "Would you like to logout?"
+    prompt, the signed-out page links to the SPA's post-logout URI, back on the SPA with the Login
+    button, and a new sign-in asks for credentials (AC-10, lead e2e).
 - Priority 2 (functional):
-  - Build, full test run and format check against the 107-warning baseline (AC-6).
+  - Build and full test run against the 107-warning baseline; format check against the
+    `origin/master` baseline of 20 findings (AC-6).
   - `pnpm --dir src/UI/mango-ui lint` and `build`; `pnpm --dir tests/e2e typecheck` (AC-3).
   - `ChatAgent.App` restore resolves `Microsoft.SemanticKernel.Abstractions` 1.78.0 (AC-4).
 - Priority 3 (edge):

@@ -135,9 +135,10 @@ configured. Decide what the repository states and does about it.
   without knowing the terms would breach them.
 
 ### Assumptions & constraints
-- Assumption: the repository runs for development, testing and learning only, with no production
-  deployment of `Identity.API` — confirm with the repo owner.
-- Constraint: a v7 key cannot come from `IConfiguration` (Duende licensing docs).
+- Assumption: no production deployment of `Identity.API` is planned; the repository runs for
+  development, testing and learning only — confirm with the repo owner.
+- Constraint: IdentityServer 7 does not bind the key from `IConfiguration` itself; the app must set
+  `options.LicenseKey` (from a secret) or ship a `Duende_License.key` file (Duende licensing docs).
 - Constraint: secrets come from environment variables or local settings and are never committed
   (`.claude/rules/backend.md`).
 
@@ -156,7 +157,7 @@ configured. Decide what the repository states and does about it.
 ### Evaluation matrix
 | Criterion | A | B | C |
 |---|---|---|---|
-| Risk / compliance (lower is better) | Low: compliant for non-production use; Unknown — whether a production deployment is planned | Low: compliant once a key exists | Low: compliant everywhere |
+| Risk / compliance (lower is better) | Low: compliant under the assumption that no production deployment of `Identity.API` is planned; the docs name what production needs | Low: compliant once a key exists | Low: compliant everywhere |
 | Development effort (lower is better) | Low: two doc paragraphs | Medium: options code, secret wiring | Medium: application, key storage |
 | Operational impact (lower is better) | Low: log noise only | Medium: a secret to manage | Medium: a key to manage and renew |
 | Rework if Duende is removed or moves to v8 (lower is better) | Low: delete a paragraph | Medium: code replaced by v8 config | Medium: v7 key unusable on v8 |
@@ -181,7 +182,8 @@ the question without code or secrets. Trade-off accepted: trial-mode log lines s
 - **Until then:** everything else in this ticket.
 
 ### Information gaps
-- None (the production question is recorded as an Assumption for the repo owner to confirm).
+- None. Whether a production deployment is planned is an Assumption (above) for the repo owner to
+  confirm, not a gap.
 
 ## OQ-3 — Should the xunit.v3 migration happen in this ticket or in its own ticket?
 
