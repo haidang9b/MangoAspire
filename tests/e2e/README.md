@@ -50,7 +50,10 @@ The tests use the seed **customer** account and change real data:
   (the cart rejects more than the stock up front), which creates a cancelled order; the failed
   checkout restores that product into the customer's cart (capped at 100), and the test empties the
   cart again afterwards;
-- the checkout-health counters only ever grow;
+- the checkout-health counters for checkouts, payment succeeded and each failure bucket only ever
+  grow; "order created" and "stock reserved" can go down when the saga timeout sweeper moves a
+  running saga to `TimedOut` (it then counts as checked out only), so the saga tests allow one less
+  per timeout that happened during the test;
 - coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
   made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
 - the low-stock tests change the store-wide reorder threshold (`inventory.reorder_threshold`) to
