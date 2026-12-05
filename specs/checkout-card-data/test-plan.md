@@ -32,18 +32,20 @@ no database-backed integration tests.
 | AC-13 |              |             |            |    x   |     |
 | AC-14 |              |             |            |    x   |     |
 | AC-15 |              |             |            |        |  x  |
+| AC-16 |      x       |             |            |        |     |
 
 ## Scenarios
 - Priority 1 (main flow): a cart checkout publishes a token and the last four, never the card
   (AC-1); the saga stores the token, not the card (AC-4); the order keeps the last four only (AC-5);
-  the payment command carries the token (AC-7); a cart checkout on the live stack reaches payment
-  succeeded (AC-15).
+  the payment command carries the token (AC-7); the outbox row written for the checkout holds the
+  token, not the card (AC-16); a cart checkout on the live stack reaches payment succeeded (AC-15).
 - Priority 2 (functional / validation): empty card number or CVV fails checkout validation (AC-3);
   `1234` and `null` are valid `CardLast4` values, `123`, `12345`, `12a4` and a full card number are
   not (AC-6); `4111 1111 1111 1234` gives `1234` and `12-3` gives `null` (AC-2); the same card
   twice gets two different tokens (AC-1); the four pipeline behaviours log type names only (AC-8).
 - Priority 3 (unhappy / edge): a `CartCheckedOutEvent` or `CreatePaymentCommand` in the old shape
-  still deserialises and its card is dropped (AC-4, AC-10); a scrubbed pre-change saga reserves
+  still deserialises and its card is dropped, from saga state and from the outbox payload alike
+  (AC-4, AC-10, AC-16); a scrubbed pre-change saga reserves
   stock, then compensates at the payment step (AC-9); Payments declines a missing, empty or
   blank token even when payments are set to succeed (AC-10); an over-stock event in the new shape
   stops at stock reservation (AC-15).
@@ -56,8 +58,9 @@ no database-backed integration tests.
   script` only. The e2e run applied both migrations to an empty database, which shows they run on
   PostgreSQL but not that they scrub existing rows. AC-13 and AC-14 stay open until someone runs them
   against a copy of pre-change data.
-- **Card data outside live rows.** Old row versions (until vacuum), WAL archives, backups and
-  dead-lettered messages from before the deploy still hold card data. Removing them is an operator
+- **Card data outside live rows.** Old row versions (until vacuum), WAL archives, backups,
+  dead-lettered messages and `outbox_messages` rows written before the deploy (until the relay
+  prunes them) still hold card data. Removing them is an operator
   step (`docs/CHECKOUT_SAGA.md` → "Operator clean-up"), not something a test can cover here.
 - **Mango.Web has no automated UI test.** AC-11 and AC-12 rely on a manual check; the e2e suite
   only renders Mango.Web's home page.

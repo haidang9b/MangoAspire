@@ -32,8 +32,8 @@ storage out of scope; this change closes it.
   or expiry. Mango.Web's checkout form now requires the card number and CVV, and says so when an
   order could not be placed instead of silently showing the form again.
 - **Operators** (anyone with database, broker or log access) find no card data in new rows:
-  orders keep only the last four digits, saga state keeps the token and the last four, and logs
-  name commands instead of dumping them. Checkouts already in flight at deploy end in a
+  orders keep only the last four digits, saga state and `outbox_messages` rows keep the token and
+  the last four, and logs name commands instead of dumping them. Checkouts already in flight at deploy end in a
   compensated `PaymentFailed` (stock released, order cancelled) rather than a dead letter or
   stranded stock. The one-time clean-up is documented in
   [docs/CHECKOUT_SAGA.md](../../docs/CHECKOUT_SAGA.md) → "Operator clean-up".
@@ -102,9 +102,11 @@ storage out of scope; this change closes it.
 ## Open questions
 - [ ] When does the operator run the clean-up in [docs/CHECKOUT_SAGA.md](../../docs/CHECKOUT_SAGA.md)
   → "Operator clean-up": purge `orders-domain.queue.dlx`, `orders.queue.dlx` and
-  `payments.queue.dlx` after the new services are deployed and the old backlog has drained, and
-  optionally `VACUUM FULL` `order_headers` (`orderdb`) and `checkout_saga_states`
-  (`sagaorchestratorsdb`)? Code does not do it. — owner: operator of each environment
+  `payments.queue.dlx` after the new services are deployed and the old backlog has drained, let
+  the outbox relay prune `outbox_messages` rows written before the token (up to 7 days), and
+  optionally `VACUUM FULL` `order_headers` (`orderdb`), `checkout_saga_states` and
+  `outbox_messages` (`sagaorchestratorsdb`, `shoppingcartdb`)? Code does not do it. — owner:
+  operator of each environment
 - [ ] Database backups and WAL archives taken before the deploy still hold card data. Under which
   retention policy are they expired? — owner: operator of each environment
 - [ ] The two data migrations were checked by reviewing their SQL (`dotnet ef migrations script`),

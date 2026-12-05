@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-05T00:22:09Z
+updatedUtc: 2026-12-05T00:59:19Z
 completedUtc: null
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
@@ -149,14 +149,48 @@ Out:
         (see `## Links`); not pushed, no PR
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
         `.agent/memory/domains/checkout-saga.md` "Payment data (SEC-PCI-001)"
+- [x] **Step 5 — PR #55: gitleaks review comments and merge with master**
+  - [x] Six `generic-api-key` findings triaged: all the fake fixture
+        `tok_0123456789abcdef0123456789abcdef`, not a secret (`7fcbe75`)
+  - [x] Merged `origin/master` (`3f28b2b`: REL-OUTBOX-001, SEC-XSS-001, SEC-SPA-001, docs) with a
+        merge commit (`fe2f4e8`); eight conflicts resolved, see Decisions → "Merge with master"
+  - [x] Follow-ups: outbox payload tests (`d91fd97`), bounded no-token decline publish
+        (`0b044b8`), stale outbox card-data notes (`94ecbb4`)
+  - [x] Re-verified (evidence below); spec ACs re-checked: counts updated, AC-15 unticked until the
+        e2e re-run, AC-16 added (outbox rows)
+  - [x] ~~Run gitleaks locally~~ — skipped: not installed (no `gitleaks` on PATH, no `gh` either);
+        CI is the proof. An offline emulation of the rule reproduced the bot's six findings exactly
+        and reports 0 after the fix
+  - Evidence (2026-12-05, merged branch):
+    - `dotnet build MangoAspire.sln --no-incremental` → "107 Warning(s)", "0 Error(s)". Master
+      `3f28b2b` built the same way: "108 Warning(s)", "0 Error(s)". Unique warnings per project are
+      identical except Mango.Web 16 → 15 (this branch's removed CS0168 in `CartController.cs`).
+    - `dotnet test MangoAspire.sln` → exit 0, 467 passed: Mango.Infrastructure 35, Coupons 43,
+      EventBus.RabbitMQ 11, Payments 16, Products 74, Orders 20, Orchestrators 19, ShoppingCart 32,
+      ChatAgent 217 (`Passed!  - Failed:     0, Passed:    32, … ShoppingCart.API.Tests.dll`).
+      The first full run had one failure in a test this branch does not touch (see Gotchas).
+    - `dotnet format MangoAspire.sln --verify-no-changes --include <the 37 .cs files changed against
+      origin/master>` → `format-verify exit=0`.
+    - `dotnet ef migrations has-pending-model-changes` (Orders, saga; `--project X
+      --startup-project X`) → "No changes have been made to the model since the last migration." each.
+    - `grep -rniE "CardNumber|\bCVV\b|ExpiryMonthYear"` over Orders.API, Mango.Orchestrators,
+      Payments.API, Mango.Events and Mango.Infrastructure (`--include=*.cs`, migrations/bin/obj
+      excluded) → no output, `grep exit=1`.
+    - `scripts/sync-agent-harness.ps1 -Check` → "harness check: OK".
+    - gitleaks emulation over `--no-merges --first-parent 641f08f^..HEAD` → "total FINDING: 0"
+      (six entries reported as ignored by `.gitleaksignore`).
 
 ## Links
 - Branch: `fix/SEC-PCI-001-stop-storing-card-data` (from `origin/master` at `194aba7`)
 - Commits: `641f08f` fix(checkout): replace card data with a payment token (SEC-PCI-001);
   `f889ab6` fix(logging): log command type names, not request bodies (SEC-PCI-001);
   `1a931c3` docs(checkout-saga): document the payment token and purge steps (SEC-PCI-001);
-  fix(checkout): address SEC-PCI-001 review findings (SEC-PCI-001)
-- PRs: none yet — awaiting review; not pushed
+  fix(checkout): address SEC-PCI-001 review findings (SEC-PCI-001); PR #55 round:
+  `7fcbe75` test(checkout): quiet gitleaks on fake payment tokens; `fe2f4e8` merge of
+  `origin/master`; `d91fd97` test(checkout): prove outbox rows hold no card data; `0b044b8`
+  fix(payments): bound the no-token decline publish like the others; `94ecbb4` docs(outbox): drop
+  the "events carry card data" notes; then the ticket/spec commit
+- PRs: PR #55
 - Files:
   - Events: `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`, `OrderEvents.cs`
   - ShoppingCart: `Features/Carts/Checkout/CheckoutHandler.cs`, `CheckoutRequestValidator.cs`,
@@ -265,6 +299,71 @@ Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
    block, where Refit's exception for the 400 lands. `catch (Exception ex)` became
    `catch (Exception)`, which removes Mango.Web's CS0168 warning. `Views/Cart/Index.cshtml` untouched.
 
+PR #55 gitleaks comments (decided without asking, per the lead):
+- **Fixture, not a secret.** All six findings (`641f08f`: orchestrator tests `:7`, `ProcessPaymentTests`
+  `:29`/`:58`, `CreateOrderTests` `:35`, `CreatePaymentCommandHandlerTests` `:27`; `0052dd1`:
+  `CreateOrderTests` `:109`) match `tok_0123456789abcdef0123456789abcdef`, a made-up token in unit
+  tests; Payments is simulated and nothing issues tokens. Nothing to rotate.
+- **Fix: low-entropy fixtures plus fingerprints.** Tests now use `tok_test_0001` (Shannon entropy
+  2.8 < the rule's 3.5, and it contains the rule's `test_` stopword), so later commits stay quiet;
+  `.gitleaksignore` gets the six fingerprints the bot reported, which only cover the two commits
+  already in history — the same pattern as the existing `curl-auth-user` entries. The PR scan is
+  `--no-merges --first-parent <first PR commit>^..<head>`, so the merge commit is not scanned.
+  Rejected: fingerprints alone (every new fixture line would be flagged again); a `gitleaks.toml`
+  allowlist (the file is the generated default config, and a path or regex allowlist is wider than
+  six known lines); disabling the rule.
+- The fixture fix was committed before the merge, so the merged files already carry the new value.
+
+Merge with master (`3f28b2b`, REL-OUTBOX-001 and others):
+- **Conflicts.** `CheckoutHandler`: token and last 4, then the event, then master's cart removal +
+  `outbox.Enqueue` in one save. Orchestrator tests: master's `IOutbox` mock; this branch's tests
+  verify `EnqueueAsync(…, It.IsAny<CancellationToken>())`. Orders `TransactionBehaviorTests`
+  (add/add): both tests, the log test on master's two-argument constructor. `CreateOrderTests`,
+  `CheckoutHandlerTests`: both sides; token tests capture from the outbox mock and use master's
+  `SeedCartAsync(userId, price, count)`. Docs and memory: both sections kept, master's first.
+- **Pre-token compensation is now one save.** Master removed `OnStockReservedAsync`'s early
+  `SaveAsync`, so a saga without a token saves only `PaymentFailed` (release + cancel enqueued
+  first), not `StockReserved` then `PaymentFailed`. Test expectation updated; behaviour is better
+  (atomic). AC-9 still holds.
+- **Snapshots not hand-merged.** Saga: took master's, ran `dotnet ef migrations add
+  ThrowawaySnapshotSync` → empty `Up`/`Down`, snapshot byte-identical to master's (this branch's
+  snapshot change was the same entity rename master made); throwaway files deleted. Orders: the
+  auto-merged snapshot was replaced with master's, regenerated the same way (the throwaway held
+  exactly `ReplaceCardDataWithLast4`'s schema operations), and came out identical to the
+  auto-merged one; throwaway files deleted.
+- **Migration order: timestamps kept.** `ReplaceCardDataWithLast4` (`20261204172447`) and
+  `ScrubCardDataFromContext` (`20261204172536`) sort before master's `MoveIntegrationEventLogToOutbox`
+  (`20261204181508`) and saga `AddOutbox` (`20261204181504`). Empty database: Id order, each pair
+  touches different tables (`order_headers` vs the event log → `outbox_messages`;
+  `checkout_saga_states.context_data` vs a new `outbox_messages`). Database already at master: EF's
+  migrator applies every unapplied migration sorted by Id, so ours run after master's; the
+  `--idempotent` scripts guard each block by its own `MigrationId`. Database already at this
+  branch: master's apply on top. Rejected: re-timestamping after master's — a database that already
+  ran this branch (the AppHost Postgres volume is persistent) would see the renamed Ids as new and
+  re-run them, and `ReplaceCardDataWithLast4` would fail on the dropped `card_number`. Scrub SQL
+  untouched.
+- **Semantic fixes beyond the conflict hunks.** Master's new `CancelOrderTests` case set
+  `OrderHeader.CardNumber` (→ `CardLast4`, in the merge commit). Payments' no-token decline now
+  publishes with master's 60 s bounded token like the other direct publishes (`0b044b8`; guard moved
+  after the timeout, so the decline also waits the simulated 100 ms).
+- **Outbox payload holds no card data.** Structural: the outbox serialises each message by runtime
+  type (`OutboxMessage.Create`), and none of `CartCheckedOutEvent`, `CreateOrderCommand` (nests the
+  event) or `CreatePaymentCommand` has a card property or extension-data bag; an old message's card
+  keys are dropped at deserialisation. Proven by `HandleAsync_When_CheckoutSucceeds_Then_OutboxRowHoldsNoCardData`
+  (real `DbContextOutbox`) and the pre-token orchestrator test (payload as `OutboxMessage.Create`
+  writes it); red with `CardLast4` set to the raw card and with a `[JsonExtensionData]` bag.
+- **Outbox rows from before the token: documented, not migrated.** A database that ran master
+  between REL-OUTBOX-001 and this change has card data in `outbox_messages.content`
+  (`shoppingcartdb`, `sagaorchestratorsdb`). The relay deletes Published rows after 1 day and nulls
+  Failed rows' `content` after 7 days, so the operator clean-up in `docs/CHECKOUT_SAGA.md` now waits
+  for that (with a check query) and adds `VACUUM FULL outbox_messages`. Rejected: a new data
+  migration in ShoppingCart and the saga (new scope, and the scrub SQL must stay as reviewed).
+- **Stale notes fixed** (`94ecbb4`): `docs/EVENT_BUS.md` and three outbox comments said checkout
+  events carry card data.
+- **Logs re-checked.** Merged `TxBehavior` and Orders `TransactionBehavior` log type names only and
+  keep master's `ChangeTracker.Clear()` per retry; `LoggingBehavior` / `ValidationBehavior` diff
+  against master is exactly this branch's `{@Command}` removal.
+
 ## Gotchas
 - The shared scratchpad is used by parallel agents: the first baseline build log was overwritten
   by another worktree's build (its paths named `agent-a4a3a1878ba365821`). The baseline counts
@@ -277,6 +376,15 @@ Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
 - `dotnet-ef` 10.0.5 (global) works against EF Core 10.0.15 with a version warning only.
 - The migration SQL was checked with `dotnet ef migrations script` but not run against PostgreSQL
   (no local server; Docker left alone for the parallel agents). The first AppHost start applies it.
+- With the C# version this repo builds with, a Moq expression may omit `IEventBus.PublishAsync`'s
+  optional `CancellationToken`: it compiles and then matches only `default`. Pass a token matcher
+  explicitly (master's gotcha said it would not compile; it does).
+- `EventBus.RabbitMQ.Tests.RabbitMQEventBusTests.OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData`
+  is flaky after master's REL-OUTBOX-001: its global `ActivityListener` also records spans from
+  `RabbitMQEventBusPublishTests` running in parallel ("should have single item but had 2"). It
+  failed once in the first full run and passed in six project runs and the next full run. Not
+  touched here (master's tests); flagged to the lead.
+- `git show origin/master:path` in Git Bash needs `MSYS_NO_PATHCONV=1`, or the path is mangled.
 
 ## Open Questions
 ## Blockers
@@ -287,7 +395,8 @@ Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
   deployed and the old backlog has drained"), now live in `docs/CHECKOUT_SAGA.md` → "Operator
   clean-up" (review fix 3). Queues: `orders-domain.queue.dlx`, `orders.queue.dlx`,
   `payments.queue.dlx`; databases `orderdb` and `sagaorchestratorsdb`. Not done by this change.
-- e2e (lead, one branch at a time): `pnpm --dir tests/e2e test checkout-health.spec.ts
+- e2e after the master merge (lead, one branch at a time): AC-15 is unticked until it passes
+  again on the merged code. Run `pnpm --dir tests/e2e test checkout-health.spec.ts
   coupons.spec.ts`. Check that a cart checkout reaches "payment succeeded", the over-stock case
   stops at stock reservation (it uses the updated `publishCartCheckedOut`), and that
   `orders-domain.queue.dlx` / `payments.queue.dlx` gain no new messages. Also confirm both
@@ -333,3 +442,11 @@ Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
   (`pnpm --dir tests/e2e test` -> "22 passed", empty database). Open, with the manual check
   written on each: AC-11/AC-12 (Mango.Web required fields and error message) and AC-13/AC-14 (data
   migrations on existing rows).
+- PR #55 round (lead's brief): gitleaks flagged six fixture lines and the PR conflicted with
+  master after REL-OUTBOX-001. `gitleaks` and `gh` are not installed; the bot's comments were read
+  from the GitHub API, and a small offline emulation of `generic-api-key` (regex, entropy,
+  allowlists, stopwords, `.gitleaksignore`) reproduced exactly the six findings before the fix and
+  0 after. Committed the fixture/fingerprint fix first (`7fcbe75`), then merged `origin/master`
+  (merge, no rebase) and resolved as recorded under Decisions; follow-ups `d91fd97`, `0b044b8`,
+  `94ecbb4`. Evidence under Step 5. AC-15 unticked pending the e2e re-run; AC-16 added. Pushed to
+  `origin/fix/SEC-PCI-001-stop-storing-card-data` without force. Status stays `awaiting_approval`.
