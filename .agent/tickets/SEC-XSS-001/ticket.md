@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:20:00Z
-updatedUtc: 2026-12-04T17:42:00Z
+updatedUtc: 2026-12-05T10:00:00Z
 completedUtc: null
 tags: [xss, csp, nginx, mango-ui, mango-web, products]
 ---
@@ -156,7 +156,8 @@ Out:
   `src/Services/Products.API/Features/Products/{CreateProduct,UpdateProduct}.cs`,
   `tests/Services/Products.API.Tests/Features/Products/{CreateProduct,UpdateProduct}Tests.cs`,
   `scripts/harness/facts-allowlist.txt`
-- Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md` (source of the ticket)
+- Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md` (source of the ticket),
+  `specs/product-description-xss/` (spec, acceptance criteria, test plan)
 - Memory: `.agent/memory/domains/frontend-spa.md`, `.agent/memory/domains/ui-web.md`
 
 ## Decisions
@@ -273,3 +274,9 @@ Out:
   against the old regex (6 failures) and green after. Re-verified: Products tests 41/41, build
   108 warnings identical to the baseline, format, lint and build clean. AppHost and e2e still not
   run. Committed as `fix(products): address SEC-XSS-001 review findings (SEC-XSS-001)`; not pushed.
+- Added `specs/product-description-xss/` after implementation: the Step 1 spec was missed although
+  the ticket changes user-facing behaviour. The ACs record the behaviour as built, ticked only with
+  evidence from Step 3 or re-run now (Products tests 41/41, SPA lint and build, the ESLint stdin
+  probe, the sink grep); AC-3, AC-4 and AC-7 stay open pending an AppHost check. The lead's
+  Playwright run on this branch (`pnpm --dir tests/e2e test`: 22 passed) exercises none of the ACs,
+  so the spec cites it as regression only.
