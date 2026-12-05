@@ -10,6 +10,17 @@ public class AIAgentConfiguration
 
     public string? ModelId { get; set; }
 
+    /// <summary>
+    /// Cap on the tokens the chat model may generate per call, sent as
+    /// <c>max_completion_tokens</c>. <c>0</c> sends no cap.
+    /// </summary>
+    /// <remarks>
+    /// Far above a typical answer on purpose: on a reasoning deployment the cap also counts the
+    /// model's reasoning tokens, and a cap it spends on reasoning alone returns an empty draft. Each
+    /// tool round-trip is a separate call with its own cap.
+    /// </remarks>
+    public int MaxOutputTokens { get; set; } = 4096;
+
     public EmbeddingOptions Embedding { get; set; } = new();
 
     public GuardOptions Guard { get; set; } = new();
@@ -19,6 +30,8 @@ public class AIAgentConfiguration
     public ToolAuthorizationOptions ToolAuthorization { get; set; } = new();
 
     public RateLimitOptions RateLimit { get; set; } = new();
+
+    public ChatHistoryOptions History { get; set; } = new();
 
     public AgentHttpOptions Http { get; set; } = new();
 

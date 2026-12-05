@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.AzureOpenAI;
 using Moq;
 using Shouldly;
 
@@ -44,6 +45,11 @@ public class AgentServiceHistoryTests
 
         public ChatHistory? Received { get; private set; }
 
+        /// <summary>The messages as they were handed over, before the bookkeeping below.</summary>
+        public List<ChatMessageContent> ReceivedMessages { get; private set; } = [];
+
+        public PromptExecutionSettings? ReceivedSettings { get; private set; }
+
         public Task<IReadOnlyList<ChatMessageContent>> GetChatMessageContentsAsync(
             ChatHistory chatHistory,
             PromptExecutionSettings? executionSettings = null,
@@ -51,6 +57,8 @@ public class AgentServiceHistoryTests
             CancellationToken cancellationToken = default)
         {
             Received = chatHistory;
+            ReceivedMessages = [.. chatHistory];
+            ReceivedSettings = executionSettings;
 
             // What auto function invocation does to the caller's history.
             chatHistory.AddAssistantMessage("[tool_calls bookkeeping]");
@@ -72,7 +80,9 @@ public class AgentServiceHistoryTests
 
     private static AgentService CreateAgentService(
         HistoryMutatingChatService chatService,
-        IChatHistoryMemoryStorage historyStorage)
+        IChatHistoryMemoryStorage historyStorage,
+        AIAgentConfiguration? configuration = null,
+        GuardVerdict? relevanceVerdict = null)
     {
         var services = new ServiceCollection();
         services.AddSingleton<IChatCompletionService>(chatService);
@@ -89,12 +99,12 @@ public class AgentServiceHistoryTests
         var httpClientFactory = new Mock<IHttpClientFactory>();
         httpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(new HttpClient());
 
-        var config = Options.Create(new AIAgentConfiguration());
+        var config = Options.Create(configuration ?? new AIAgentConfiguration());
 
         var relevanceGuard = new Mock<IRelevanceGuard>();
         relevanceGuard
             .Setup(x => x.EvaluateAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GuardVerdict.Allow());
+            .ReturnsAsync(relevanceVerdict ?? GuardVerdict.Allow());
 
         var responseGuard = new Mock<IResponseGuard>();
         responseGuard
@@ -201,5 +211,174 @@ public class AgentServiceHistoryTests
         storage.Saved[0].Role.ShouldBe(ChatMessageRole.User);
         storage.Saved[1].Role.ShouldBe(ChatMessageRole.Assistant);
         storage.Saved[1].Content.ShouldBe("We are open 10:00 to 22:00.");
+    }
+
+    private const string SystemPrompt = "You are Mango AI";
+
+    /// <summary>A cached conversation: the system message and <paramref name="turns"/> turns.</summary>
+    private static FakeHistoryStorage StorageWithTurns(int turns, int messageLength = 0)
+    {
+        var storage = new FakeHistoryStorage();
+        storage.History.AddSystemMessage(SystemPrompt);
+
+        for (var i = 1; i <= turns; i++)
+        {
+            storage.History.AddUserMessage($"q{i}".PadRight(messageLength, '.'));
+            storage.History.AddAssistantMessage($"a{i}".PadRight(messageLength, '.'));
+        }
+
+        return storage;
+    }
+
+    private static string[] Labels(IEnumerable<ChatMessageContent> messages)
+        => [.. messages.Select(m => (m.Content ?? string.Empty).TrimEnd('.'))];
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_HistoryIsLongerThanTheWindow_Then_ModelReceivesOnlyTheRecentTurns()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var storage = StorageWithTurns(8);
+        var configuration = new AIAgentConfiguration
+        {
+            History = new ChatHistoryOptions { PromptTurns = 2, PromptCharBudget = 10_000 },
+        };
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, storage, configuration)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        Labels(chatService.ReceivedMessages)
+            .ShouldBe([SystemPrompt, "q7", "a7", "q8", "a8", "what time do you open?"]);
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_HistoryOptionsAreNotConfigured_Then_ModelReceivesTheLastSixTurns()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var storage = StorageWithTurns(10);
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, storage)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        var earlier = chatService.ReceivedMessages.Skip(1).SkipLast(1).ToList();
+        earlier.Count.ShouldBe(12);
+        Labels(earlier)[0].ShouldBe("q5");
+        Labels(earlier)[^1].ShouldBe("a10");
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_EarlierTurnsAreLong_Then_TheDefaultTwelveThousandCharBudgetApplies()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var storage = StorageWithTurns(6, messageLength: 2_500);
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, storage)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        // Four 2,500-character messages fit in 12,000; a fifth would not.
+        Labels(chatService.ReceivedMessages)
+            .ShouldBe([SystemPrompt, "q5", "a5", "q6", "a6", "what time do you open?"]);
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_ConversationKeepsGrowing_Then_CachedHistoryStaysWithinTheWindow()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var storage = StorageWithTurns(2);
+        var configuration = new AIAgentConfiguration { History = new ChatHistoryOptions { PromptTurns = 2 } };
+        var agent = CreateAgentService(chatService, storage, configuration);
+
+        // Act
+        foreach (var question in new[] { "first?", "second?", "third?" })
+        {
+            await DrainAsync(agent.ChatStreamingAsync("user-1", new PromptRequestDto { Content = question }));
+        }
+
+        // Assert
+        Labels(storage.History).ShouldBe(
+            [SystemPrompt, "second?", "We are open 10:00 to 22:00", "third?", "We are open 10:00 to 22:00"]);
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_QuestionIsRefused_Then_CachedHistoryIsStillTrimmed()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var storage = StorageWithTurns(2);
+        var configuration = new AIAgentConfiguration { History = new ChatHistoryOptions { PromptTurns = 2 } };
+
+        // Act
+        await DrainAsync(CreateAgentService(
+                chatService, storage, configuration, GuardVerdict.Block(GuardCategory.OffTopic, "news"))
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "who won the match?" }));
+
+        // Assert
+        chatService.Received.ShouldBeNull();
+        storage.History.Count(m => m.Role != AuthorRole.System).ShouldBe(4);
+        storage.History[0].Role.ShouldBe(AuthorRole.System);
+        Labels(storage.History)[^2].ShouldBe("who won the match?");
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_MaxOutputTokensIsConfigured_Then_TheDraftCallCarriesTheCap()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var configuration = new AIAgentConfiguration { MaxOutputTokens = 1_234 };
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, new FakeHistoryStorage(), configuration)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        var settings = chatService.ReceivedSettings.ShouldBeOfType<AzureOpenAIPromptExecutionSettings>();
+        settings.MaxTokens.ShouldBe(1_234);
+        settings.FunctionChoiceBehavior.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_MaxOutputTokensIsNotConfigured_Then_CapIs4096SentAsMaxCompletionTokens()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, new FakeHistoryStorage())
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        var settings = chatService.ReceivedSettings.ShouldBeOfType<AzureOpenAIPromptExecutionSettings>();
+        settings.MaxTokens.ShouldBe(4_096);
+#pragma warning disable SKEXP0010 // experimental in Semantic Kernel 1.78; see AgentService.GenerateDraftAsync
+        settings.SetNewMaxCompletionTokensEnabled.ShouldBeTrue();
+#pragma warning restore SKEXP0010
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_MaxOutputTokensIsZero_Then_NoCapIsSent()
+    {
+        // Arrange
+        var chatService = new HistoryMutatingChatService();
+        var configuration = new AIAgentConfiguration { MaxOutputTokens = 0 };
+
+        // Act
+        await DrainAsync(CreateAgentService(chatService, new FakeHistoryStorage(), configuration)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }));
+
+        // Assert
+        var settings = chatService.ReceivedSettings.ShouldBeOfType<AzureOpenAIPromptExecutionSettings>();
+        settings.MaxTokens.ShouldBeNull();
+#pragma warning disable SKEXP0010 // experimental in Semantic Kernel 1.78; see AgentService.GenerateDraftAsync
+        settings.SetNewMaxCompletionTokensEnabled.ShouldBeFalse();
+#pragma warning restore SKEXP0010
     }
 }

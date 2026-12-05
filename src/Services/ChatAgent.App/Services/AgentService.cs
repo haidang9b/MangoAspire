@@ -7,7 +7,7 @@ using ChatAgent.App.Guards.Input;
 using ChatAgent.App.Guards.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel.ChatCompletion;
-using Microsoft.SemanticKernel.Connectors.OpenAI;
+using Microsoft.SemanticKernel.Connectors.AzureOpenAI;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -44,6 +44,8 @@ public class AgentService : IAgentService
     private readonly GroundingCaptureFilter _groundingFilter;
     private readonly ToolAuthorizationFilter _toolAuthorizationFilter;
     private readonly GuardOptions _guardOptions;
+    private readonly ChatHistoryOptions _historyOptions;
+    private readonly int _maxOutputTokens;
     private readonly IHostEnvironment _environment;
     private readonly ILogger<AgentService> _logger;
 
@@ -78,6 +80,8 @@ public class AgentService : IAgentService
         _groundingFilter = groundingFilter;
         _toolAuthorizationFilter = toolAuthorizationFilter;
         _guardOptions = options.Value.Guard;
+        _historyOptions = options.Value.History;
+        _maxOutputTokens = options.Value.MaxOutputTokens;
         _logger = logger;
     }
 
@@ -133,6 +137,7 @@ public class AgentService : IAgentService
             // Both turns still go into history so the conversation stays coherent.
             chatHistory.AddUserMessage(storedQuestion);
             chatHistory.AddAssistantMessage(refusal);
+            ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
             await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, refusal);
 
             return refusal;
@@ -149,14 +154,17 @@ public class AgentService : IAgentService
         ReviewVerdictKind? reviewKind = null;
         try
         {
-            // A copy, never the cached instance. Automatic function calling appends the
+            // A bounded copy, never the cached instance. Automatic function calling appends the
             // assistant tool_calls message and each tool result to whatever history it is
-            // given, and this one is a process-lifetime singleton. Letting it accumulate
-            // that bookkeeping would grow every prompt without bound, and a failure
-            // part-way through invocation would strand a tool_calls message with no
-            // matching tool result — a shape Azure OpenAI rejects, poisoning every later
-            // turn for that user until the process restarts.
-            var draft = await GenerateDraftAsync(new ChatHistory(chatHistory), turnCts.Token);
+            // given, and this one is cached across turns. Letting it accumulate that
+            // bookkeeping would grow every prompt without bound, and a failure part-way
+            // through invocation would strand a tool_calls message with no matching tool
+            // result — a shape Azure OpenAI rejects, poisoning every later turn for that user
+            // until the entry left the cache. The window also caps the input tokens of the turn.
+            var prompt = ChatHistoryWindow.ForPrompt(
+                chatHistory, _historyOptions.PromptTurns, _historyOptions.PromptCharBudget);
+
+            var draft = await GenerateDraftAsync(prompt, turnCts.Token);
 
             var review = await _responseGuard.ReviewAsync(
                 question, draft, _groundingContext.Snapshot(), turnCts.Token);
@@ -186,8 +194,8 @@ public class AgentService : IAgentService
         catch (Exception ex)
         {
             // The in-memory history already holds the user turn; leaving it without a
-            // matching assistant turn would desync it from the database for the rest of
-            // the process lifetime.
+            // matching assistant turn would desync it from the database for as long as the
+            // conversation stays cached.
             _logger.LogError(ex, "Failed to produce an answer for user {UserId}.", userId);
 
             // Outside Development this is the same text the response guard uses when it
@@ -204,6 +212,7 @@ public class AgentService : IAgentService
         // it: without that, an approved answer and a guard-rejected fallback are indistinguishable
         // in the transcript, which is exactly the distinction an audit needs.
         chatHistory.AddAssistantMessage(answer);
+        ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
         await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, answer, reviewKind);
 
         return answer;
@@ -227,10 +236,23 @@ public class AgentService : IAgentService
         scopedKernel.AutoFunctionInvocationFilters.Add(_groundingFilter);
         scopedKernel.FunctionInvocationFilters.Add(_toolAuthorizationFilter);
 
-        var settings = new OpenAIPromptExecutionSettings
+        var settings = new AzureOpenAIPromptExecutionSettings
         {
             FunctionChoiceBehavior = FunctionChoiceBehavior.Auto(),
         };
+
+        if (_maxOutputTokens > 0)
+        {
+            // Sent as max_completion_tokens: reasoning deployments such as gpt-5.x reject
+            // max_tokens (the reason GuardChatClient sends no settings at all), and current chat
+            // deployments accept the newer name. SKEXP0010: the switch is still marked
+            // experimental in Semantic Kernel 1.78, and it is the only way to choose the newer
+            // parameter through these settings, so the diagnostic is suppressed here.
+            settings.MaxTokens = _maxOutputTokens;
+#pragma warning disable SKEXP0010
+            settings.SetNewMaxCompletionTokensEnabled = true;
+#pragma warning restore SKEXP0010
+        }
 
         var chatService = scopedKernel.GetRequiredService<IChatCompletionService>();
 
