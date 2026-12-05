@@ -20,6 +20,11 @@ public class UpsertCart
     /// </summary>
     private const string CartHeaderUserIdIndex = "ix_cart_headers_user_id";
 
+    /// <summary>
+    /// Savepoint taken before inserting a user's first cart, inside <c>TxBehavior</c>'s transaction.
+    /// </summary>
+    private const string FirstCartSavepoint = "upsert_cart_first_cart";
+
     public class Command : ICommand<bool>
     {
         public required AddToCartRequestDto Cart { get; init; }
@@ -88,6 +93,16 @@ public class UpsertCart
                 };
                 await dbContext.CartDetails.AddAsync(newDetails);
 
+                // PostgreSQL aborts the transaction on the unique violation handled below. Rolling
+                // back to this savepoint makes it usable again for the recovery. EF opens an
+                // automatic savepoint for the same purpose, but only while AutoSavepointsEnabled is
+                // on. Without a transaction (EF InMemory in unit tests) there is nothing to undo.
+                var savepointTx = dbContext.Database.CurrentTransaction is { SupportsSavepoints: true } tx ? tx : null;
+                if (savepointTx is not null)
+                {
+                    await savepointTx.CreateSavepointAsync(FirstCartSavepoint, cancellationToken);
+                }
+
                 try
                 {
                     await dbContext.SaveChangesAsync(cancellationToken);
@@ -99,12 +114,19 @@ public class UpsertCart
                 })
                 {
                     // A concurrent request for the same user created the cart between our read and
-                    // our insert; the unique index on cart_headers.user_id rejected ours. EF rolled
-                    // the insert back to its savepoint, so the transaction is still usable: add the
-                    // line to the winner's cart instead of failing the request. Only our rejected
-                    // cart entities are dropped; a blanket ChangeTracker.Clear() would also drop
-                    // anything else pending on this context, such as an enqueued outbox message.
-                    DetachCartEntries();
+                    // our insert; the unique index on cart_headers.user_id rejected ours. Undo the
+                    // failed batch so the transaction is usable, then add the line to the winner's
+                    // cart instead of failing the request.
+                    if (savepointTx is not null)
+                    {
+                        await savepointTx.RollbackToSavepointAsync(FirstCartSavepoint, cancellationToken);
+                    }
+
+                    // Only our two rejected entities are dropped; a blanket ChangeTracker.Clear()
+                    // would also drop anything else pending on this context, such as an enqueued
+                    // outbox message, which the next save then writes.
+                    dbContext.Entry(newDetails).State = EntityState.Detached;
+                    dbContext.Entry(cartHeader).State = EntityState.Detached;
 
                     var existingHeader = await dbContext.CartHeaders
                         .FirstAsync(h => h.UserId == currentUser.UserId, cancellationToken);
@@ -120,19 +142,6 @@ public class UpsertCart
             }
 
             return ResultModel<bool>.Create(true);
-        }
-
-        private void DetachCartEntries()
-        {
-            foreach (var entry in dbContext.ChangeTracker.Entries<CartDetails>().ToList())
-            {
-                entry.State = EntityState.Detached;
-            }
-
-            foreach (var entry in dbContext.ChangeTracker.Entries<CartHeader>().ToList())
-            {
-                entry.State = EntityState.Detached;
-            }
         }
 
         private async Task AddOrIncrementLineAsync(CartHeader cartHeader, Command request, CancellationToken cancellationToken)
