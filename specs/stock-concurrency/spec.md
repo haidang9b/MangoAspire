@@ -124,6 +124,9 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
   can match while another's `xmin` check misses. The handler rolls back to its own savepoint
   (`reserve_product_stock`) on a conflict instead of relying on EF's automatic savepoint, so the
   retry reads committed stock and holds no row locks while it waits.
+- **Savepoint before a first cart.** The unique violation of a concurrent first add-to-cart aborts
+  the Postgres transaction. `UpsertCart` rolls back to its own savepoint (`upsert_cart_first_cart`)
+  before recovering, so the recovery does not depend on EF's automatic savepoint either.
 - **Migration order.** This PR's three migrations keep their ids, which sort before master's
   `20261204181457/181500/181508` outbox migrations. EF applies every migration whose id is not in
   `__EFMigrationsHistory`, in id order, so they apply on an empty database, on a database at master,

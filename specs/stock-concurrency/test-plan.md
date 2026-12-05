@@ -41,6 +41,7 @@
 | AC-9  |              |      x      |            |        |     |
 | AC-10 |              |      x      |            |        |     |
 | AC-22 |              |      x      |            |        |     |
+| AC-23 |              |      x      |            |        |     |
 | AC-11 |              |      x      |            |        |     |
 | AC-12 |      x       |      x      |            |        |     |
 | AC-13 |      x       |      x      |            |        |     |
@@ -62,7 +63,7 @@
   (AC-7, AC-8); the migration merges duplicate carts (AC-20); both indexes exist (AC-19, AC-21).
 - Priority 3 (unhappy / edge): retries exhausted publish the failure event and leave nothing
   pending (AC-4); a multi-product reservation whose second product conflicts decrements the first
-  once (AC-22); a transient save failure re-run decrements once (AC-5); delete or no-version
+  once (AC-22); concurrent first add-to-cart still succeeds with EF auto-savepoints off (AC-23); a transient save failure re-run decrements once (AC-5); delete or no-version
   update racing a reservation (AC-15, AC-16); mixed releases and reservations (AC-9);
   multi-product releases in opposite orders (AC-10); a unique violation on another constraint is
   rethrown, not swallowed (xUnit `HandleAsync_When_OtherUniqueConstraintViolated_Then_RethrowsDbUpdateException`).

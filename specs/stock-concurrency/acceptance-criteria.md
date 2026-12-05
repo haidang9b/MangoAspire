@@ -23,8 +23,11 @@ Since the merge, every reservation also writes its event to `outbox_messages` in
 through each service's own `AddServices` pipeline (Logging → Validation → Tx → Identified for
 Products), against a throwaway `pgvector/pgvector:pg18` container `dataconc-check-29384616` on
 127.0.0.1:50940, removed afterwards. Command: `RACE_PG_PORT=50940 dotnet run --no-build`. It counts
-events as `outbox_messages` rows and ends with `ALL CHECKS PASSED`. AC-6 (e2e) and AC-17 (browser)
-stay open for the lead. Unit runs: `dotnet test MangoAspire.sln` on the same tree.
+events as `outbox_messages` rows and ends with `ALL CHECKS PASSED`. It was run again against tree
+`75fe29c` (first-cart savepoint), extended with the cart races at EF auto-savepoints off, on container
+`dataconc-check-343918188` (127.0.0.1:42779, removed afterwards): every check passed again, with
+`ALL CHECKS PASSED`; lines from that run are cited with port 42779. AC-6 (e2e) and AC-17
+(browser) stay open for the lead. Unit runs: `dotnet test MangoAspire.sln` on the same trees.
 
 ## Stock reservation
 
@@ -137,6 +140,7 @@ stay open for the lead. Unit runs: `dotnet test MangoAspire.sln` on the same tre
   in that cart.
   - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` (with `UpsertCart` detaching only its cart entries, `aa0093d`) -> `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`, `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`.
     `dotnet test MangoAspire.sln` on the merged tree -> ShoppingCart.API.Tests `Passed: 24`, Failed: 0. xUnit `HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart`, and `HandleAsync_When_CartCreatedConcurrently_Then_KeepsOtherPendingChanges` (the recovery keeps a pending outbox message; red with `ChangeTracker.Clear()`).
+    Merged-code harness `RACE_PG_PORT=42779 dotnet run --no-build` on `75fe29c` (explicit first-cart savepoint, exact two-entity detach) -> the same two `[PASS]` lines with EF auto-savepoints on and off (AC-23).
 - [x] AC-19: Given the ShoppingCart migrations are applied, when a second cart header is inserted
   for a user who already has one, then PostgreSQL rejects it on the unique index
   `ix_cart_headers_user_id`.
@@ -147,6 +151,13 @@ stay open for the lead. Unit runs: `dotnet test MangoAspire.sln` on the same tre
   lowest id), the other carts' lines move into it with counts per product summed and capped at 100,
   the emptied duplicate headers are deleted, and other users' carts are untouched.
   - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build`, applied alone on a database at master over two duplicate carts -> `duplicate-cart user carts=1 total=5; CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`. Race harness (pre-merge; `20261204172822_AddUniqueCartUserIndex.cs` has the same blob, `16c59f3`, before and after the merge) `RACE_PG_PORT=46448 dotnet run --no-build` over seeded duplicates -> `[PASS] one cart per user: coupon first, then most lines, then lowest id`, `[PASS] duplicates' lines merged into the kept cart (counts summed per product, capped at 100); other carts untouched`.
+
+- [x] AC-23: Given EF's automatic savepoints are disabled on the ShoppingCart context, when 2 to 10
+  first add-to-cart commands for a user with no cart arrive at the same moment, then all succeed,
+  the user has exactly one cart, and every line is in it (the handler rolls back to its own
+  savepoint after the unique violation instead of continuing in an aborted transaction).
+  - Evidence: Merged-code harness `RACE_PG_PORT=42779 dotnet run --no-build` -> `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds` and `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`, both under "(EF auto-savepoints OFF)".
+    Red on `UpsertCart` before `5c408b0` (no explicit savepoint), auto-savepoints off: `errors: 90; first: PostgresException SqlState=25P02: 25P02: current transaction is aborted, commands ignored until end of transaction block` -> `[FAIL] all 10 requests succeeded, one cart, 10 lines in 0/10 rounds`; and `errors: 10; first: PostgresException SqlState=25P02` -> `[FAIL] both requests succeeded, one cart, total count 2 in 0/10 rounds`.
 
 ## Orders
 
