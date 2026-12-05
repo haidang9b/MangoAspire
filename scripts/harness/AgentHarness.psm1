@@ -845,44 +845,93 @@ $script:LintChecks['Specs'] = { param($r) Test-Specs $r }
 
 # --- lint: spec first (feature, bug and security tickets) --------------------------------------
 
+$script:TicketKinds = @('feature', 'bug', 'chore', 'security', 'refactor', 'spike')
 $script:SpecFirstKinds = @('feature', 'bug', 'security')
 $script:SpecFirstLegacyRel = 'scripts/harness/spec-first-legacy.txt'
-# specs/<slug> followed by a slash or the end of the token, not by a file extension.
-$script:SpecLinkPattern = '(?<![\w./-])specs/([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])'
+# The rule took effect on this day. A legacy entry must name a ticket created before it.
+$script:SpecFirstCutoffUtc = New-Object DateTime 2026, 12, 5, 0, 0, 0, ([DateTimeKind]::Utc)
+# A createdUtc before this is the templates' 1970-01-01 placeholder, never a real ticket date.
+$script:TicketEpochUtc = New-Object DateTime 2000, 1, 1, 0, 0, 0, ([DateTimeKind]::Utc)
+# specs/<slug> (or specs\<slug>) followed by a separator or the end of the token, not by a file
+# extension. Not part of another path such as docs/specs/, but ../../specs/ is fine.
+$script:SpecLinkPattern = '(?<![\w.-])(?<![\w-][/\\])specs[/\\]([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])'
+# Checkbox items, '- [x] text' or '* [x] text'.
+$script:CheckboxPattern = '^\s*[-*] \[([ xX])\]\s*(.*)$'
+# Text that starts a step heading, bold or not: 'Step 2 - Fix', '**Step 2 - Fix**'.
+$script:StepHeadingPattern = '^(?:\*\*)?Step\s+(\d+)\b'
 
-# Lines of the '## <Name>' section of a markdown body, up to the next '## ' heading.
+# Lines of the '## <Name>' section (a trailing colon is allowed), up to the next '## ' heading.
 function Get-MarkdownSection([string]$Body, [string]$Name) {
     $out = @()
     $in = $false
     foreach ($line in ($Body -split "`r?`n")) {
-        if ($line -match '^##\s+(.+?)\s*$') { $in = ($Matches[1] -eq $Name); continue }
+        if ($line -match '^##\s+(.+?)\s*:?\s*$') { $in = ($Matches[1] -eq $Name); continue }
         if ($in) { $out += $line }
     }
     return $out
 }
 
+# Markdown without HTML comments and fenced blocks: examples there are not links or progress.
+function Remove-MarkdownNoise([string]$Text) {
+    $t = [regex]::Replace($Text, '(?s)<!--.*?-->', '')
+    return ((Get-UnfencedLines $t | ForEach-Object { $_.Line }) -join "`n")
+}
+
+# A front-matter value without quotes, a trailing '# comment' or case.
+function Get-TicketField([string[]]$Front, [string]$Key) {
+    $v = Get-FrontmatterValue -Front $Front -Key $Key
+    if ($null -eq $v) { return $null }
+    return (Remove-Quotes (($v -replace '\s+#.*$', '').Trim())).ToLowerInvariant()
+}
+
 # A ticket has started implementation when its status is completed, a checkbox after Step 1 is
 # ticked, or Step 1 is done: its heading or every task under it ticked, the approval task included.
-# A skipped task ('- [x] ~~title~~') counts as ticked. Status alone can't tell: a new ticket is
-# created in_progress, and a finished one can wait in awaiting_approval for its PR.
+# A step heading is a checkbox or a ### heading whose text starts 'Step N'. Without any step
+# heading the layout is unknown, so any ticked box counts. A skipped task ('- [x] ~~title~~')
+# counts as ticked. Status alone can't tell: a new ticket is created in_progress, and a finished one
+# can wait in awaiting_approval for its PR.
 function Test-TicketStarted([string[]]$Steps, [string]$Status) {
     if ($Status -eq 'completed') { return $true }
     $step = 0
+    $sawHeading = $false
+    $anyTicked = $false
     $tasks = @()
     foreach ($line in $Steps) {
-        if ($line -notmatch '^\s*- \[([ xX])\]\s*(.*)$') { continue }
+        if ($line -match '^\s*#{3,6}\s+(.*)$') {
+            if ($Matches[1] -match $script:StepHeadingPattern) { $step = [int]$Matches[1]; $sawHeading = $true }
+            continue
+        }
+        if ($line -notmatch $script:CheckboxPattern) { continue }
         $ticked = ($Matches[1] -ne ' ')
-        if ($Matches[2] -match '^\*\*Step\s+(\d+)\b') {
+        $text = $Matches[2]
+        if ($ticked) { $anyTicked = $true }
+        if ($text -match $script:StepHeadingPattern) {
             $step = [int]$Matches[1]
+            $sawHeading = $true
             if ($ticked) { return $true }   # Step 1 done, or a later step done
             continue
         }
         if ($step -ge 2 -and $ticked) { return $true }
         if ($step -eq 1) { $tasks += $ticked }
     }
+    if (-not $sawHeading) { return $anyTicked }
     return ($tasks.Count -gt 0 -and @($tasks | Where-Object { -not $_ }).Count -eq 0)
 }
 
+# Why a legacy entry's createdUtc does not prove a pre-rule ticket, or $null when it does.
+function Get-LegacyDateProblem([string]$Created) {
+    if (-not $Created) { return 'its ticket has no createdUtc' }
+    $dt = [datetime]::MinValue
+    $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    if (-not [datetime]::TryParse($Created, [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$dt)) { return "its createdUtc '$Created' is not a date" }
+    if ($dt -lt $script:TicketEpochUtc) { return "its createdUtc $Created is the template placeholder, not a creation date" }
+    if ($dt -ge $script:SpecFirstCutoffUtc) { return "its ticket was created $Created, on or after the rule took effect (2026-12-05)" }
+    return $null
+}
+
+# The legacy list is closed: each entry needs a '# reason', and a ticket it names that exists here
+# must have been created before the rule. An entry that fails is reported and not honoured. A
+# ticket that lives only on another branch is accepted; Pester pins the list's exact IDs.
 function Get-SpecFirstLegacy([string]$RepoRoot) {
     $ids = New-Object 'System.Collections.Generic.HashSet[string]'
     $findings = @()
@@ -895,11 +944,21 @@ function Get-SpecFirstLegacy([string]$RepoRoot) {
             else { $findings += New-Finding 'SpecFirst' $script:SpecFirstLegacyRel "legacy entry '$line' has no '# reason'" }
         }
     }
+    foreach ($id in @($ids)) {
+        $ticket = Join-Path $RepoRoot ".agent/tickets/$id/ticket.md"
+        if (-not (Test-Path -LiteralPath $ticket -PathType Leaf)) { continue }
+        $front = (Split-Frontmatter -Text ([System.IO.File]::ReadAllText($ticket))).Front
+        $problem = Get-LegacyDateProblem (Get-TicketField $front 'createdUtc')
+        if (-not $problem) { continue }
+        [void]$ids.Remove($id)
+        $findings += New-Finding 'SpecFirst' $script:SpecFirstLegacyRel ("legacy entry {0} is not a pre-rule ticket: {1}. The list is closed; write the ticket's spec instead" -f $id, $problem)
+    }
     return @{ Ids = $ids; Findings = $findings }
 }
 
-# A feature, bug or security ticket that has started implementation links specs/<slug>/ under
-# ## Links, and that folder holds the three spec files. Tickets in the legacy list are skipped.
+# Every ticket declares one of the six kinds. A feature, bug or security ticket that has started
+# implementation links specs/<slug>/ under ## Links, and each linked folder holds the three spec
+# files. Abandoned tickets and valid legacy entries are skipped.
 function Test-SpecFirst([string]$RepoRoot) {
     $legacy = Get-SpecFirstLegacy $RepoRoot
     $legacy.Findings
@@ -909,14 +968,19 @@ function Test-SpecFirst([string]$RepoRoot) {
         if ($d.Name.StartsWith('_')) { continue }
         $path = Join-Path $d.FullName 'ticket.md'
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        $parts = Split-Frontmatter -Text ([System.IO.File]::ReadAllText($path))
-        $kind = Get-FrontmatterValue -Front $parts.Front -Key 'kind'
-        $status = Get-FrontmatterValue -Front $parts.Front -Key 'status'
-        if ($script:SpecFirstKinds -notcontains $kind -or $status -eq 'abandoned' -or $legacy.Ids.Contains($d.Name)) { continue }
-        if (-not (Test-TicketStarted @(Get-MarkdownSection $parts.Body 'Steps') $status)) { continue }
         $rel = ".agent/tickets/$($d.Name)/ticket.md"
-        $links = (Get-MarkdownSection $parts.Body 'Links') -join "`n"
-        $slugs = @([regex]::Matches($links, $script:SpecLinkPattern) | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne '_template' } | Select-Object -Unique)
+        $parts = Split-Frontmatter -Text ([System.IO.File]::ReadAllText($path))
+        $kind = Get-TicketField $parts.Front 'kind'
+        $status = Get-TicketField $parts.Front 'status'
+        if (-not $kind) { New-Finding 'SpecFirst' $rel ("has no kind in its front-matter: set one of {0}" -f ($script:TicketKinds -join ', ')); continue }
+        if ($script:TicketKinds -notcontains $kind) { New-Finding 'SpecFirst' $rel ("kind '{0}' is not one of {1}" -f $kind, ($script:TicketKinds -join ', ')); continue }
+        if ($script:SpecFirstKinds -notcontains $kind -or $status -eq 'abandoned' -or $legacy.Ids.Contains($d.Name)) { continue }
+        $body = Remove-MarkdownNoise $parts.Body
+        $steps = @(Get-MarkdownSection $body 'Steps')
+        if ($steps.Count -eq 0) { $steps = @($body -split "`n") }   # no Steps section: every checkbox counts
+        if (-not (Test-TicketStarted $steps $status)) { continue }
+        $links = (Get-MarkdownSection $body 'Links') -join "`n"
+        $slugs = @([regex]::Matches($links, $script:SpecLinkPattern) | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
         if ($slugs.Count -eq 0) {
             New-Finding 'SpecFirst' $rel ("{0} ticket has started implementation but links no specs/<slug>/ under ## Links: write the spec first (.claude/skills/analyze-requirement/SKILL.md) and link it under Docs" -f $kind)
             continue

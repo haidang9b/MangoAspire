@@ -1,7 +1,10 @@
 # Tickets the SpecFirst lint skips: feature, bug and security tickets that started implementation
 # before the spec-first rule (HARNESS-SPEC-FIRST-001, 2026-12-05) without a spec linked under
-# ## Links. Format: TICKET-ID  # reason. Closed list: never add a ticket created after 2026-12-05;
-# write its spec instead.
+# ## Links. Format: TICKET-ID  # reason.
+# The list is closed. The lint reports an entry whose ticket exists here with a createdUtc on or
+# after 2026-12-05, the 1970 template placeholder or no date; tests/harness/SpecFirstLint.Tests.ps1
+# pins these 11 IDs; code review treats an added line as Critical. A ticket that the lint names
+# gets its spec written instead.
 COUPON-ADMIN-001     # feature; specs/coupon-admin/ was written first but is named in Step 1, not under ## Links
 I18N-REACT           # feature, completed 2026-03 before specs/ existed (2026-11-16)
 IDENTITY-TOGGLE-001  # feature, implemented 2026-03 before specs/ existed

@@ -24,8 +24,8 @@ BeforeAll {
         "## Steps`n- [$a] **Step 1 - Reproduce and diagnose**`n  - [x] Identify root cause`n  - [$a] Fix plan approved by the user`n" +
         "- [$f] **Step 2 - Fix**`n  - [$f] Implement the fix`n- [ ] **Step 3 - Verification**`n  - [ ] Tests pass`n"
     }
-    function New-Ticket([string]$Id, [string]$Kind = 'bug', [string]$Status = 'in_progress', [string]$Steps = (New-Steps $true $true), [string]$Links = "- Branch:`n- Docs:`n") {
-        "---`nid: $Id`nkind: $Kind`nstatus: $Status`ncreatedUtc: 2026-12-06T00:00:00Z`n---`n`n# $Id - title`n`n## Plan`nSee ``specs/elsewhere/`` for context.`n`n$Steps`n## Links`n$Links`n## Decisions`nMoved from ``specs/old-idea/``.`n"
+    function New-Ticket([string]$Id, [string]$Kind = 'bug', [string]$Status = 'in_progress', [string]$Steps = (New-Steps $true $true), [string]$Links = "- Branch:`n- Docs:`n", [string]$Created = '2026-12-06T00:00:00Z') {
+        "---`nid: $Id`nkind: $Kind`nstatus: $Status`ncreatedUtc: $Created`n---`n`n# $Id - title`n`n## Plan`nSee ``specs/elsewhere/`` for context.`n`n$Steps`n## Links`n$Links`n## Decisions`nMoved from ``specs/old-idea/``.`n"
     }
     function Set-Ticket($Repo, $Id, $Text) { Set-File $Repo ".agent/tickets/$Id/ticket.md" $Text }
     function Set-Spec($Repo, $Slug, [string[]]$Files = @('spec.md', 'acceptance-criteria.md', 'test-plan.md')) {
@@ -107,11 +107,12 @@ Describe 'SpecFirst lint' {
         @(Get-SpecFirstFindings $repo).Count | Should -Be 0
     }
     It 'does not check the ticket templates' {
-        Set-File $repo '.agent/tickets/_templates/bug.md' (New-Ticket 'TICKET-ID' 'bug' 'completed')
+        # ticket.md, the name the lint reads, so the test fails if the '_' folder skip is removed.
+        Set-File $repo '.agent/tickets/_templates/ticket.md' (New-Ticket 'TICKET-ID' 'bug' 'completed')
         @(Get-SpecFirstFindings $repo).Count | Should -Be 0
     }
     It 'grandfathers a ticket in the legacy list' {
-        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1')
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Created '2026-12-04T10:00:00Z')
         Set-File $repo 'scripts/harness/spec-first-legacy.txt' "# header`nBUG-1  # implemented before the spec-first rule`n"
         @(Get-SpecFirstFindings $repo).Count | Should -Be 0
     }
@@ -130,5 +131,113 @@ Describe 'SpecFirst lint' {
         @(Get-SpecFirstFindings $repo).Count | Should -Be 0
         Set-Ticket $repo 'BUG-1' ((New-Ticket 'BUG-1') -replace "`n", "`r`n")
         @(Get-SpecFirstFindings $repo).Count | Should -Be 1
+    }
+}
+
+Describe 'SpecFirst lint: tickets that do not follow the template' {
+    BeforeEach { $repo = New-Repo @{ 'AGENTS.md' = '# A' } }
+    It 'flags a started bug ticket without a spec whose progress is <layout>' -TestCases @(
+        @{ layout = 'unbolded Step headings'; steps = "## Steps`n- [x] Step 1 - Plan`n  - [x] Plan approved by the user`n- [x] Step 2 - Fix`n  - [x] Implement`n" }
+        @{ layout = 'a plain checklist'; steps = "## Steps`n- [x] Write the fix`n- [x] Add a test`n" }
+        @{ layout = 'Step subheadings'; steps = "## Steps`n### Step 1`n- [x] Plan approved`n### Step 2`n- [x] Implement`n" }
+        @{ layout = 'asterisk bullets'; steps = "## Steps`n* [x] **Step 1 - Plan**`n* [x] **Step 2 - Fix**`n" }
+        @{ layout = 'a Progress section instead of Steps'; steps = "## Progress`n- [x] Implemented the fix`n" }
+    ) {
+        param($layout, $steps)
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Status awaiting_approval -Steps $steps)
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 1
+    }
+    It 'does not flag a fresh ticket with unbolded Step headings' {
+        $steps = "## Steps`n- [ ] Step 1 - Plan`n  - [x] Identify root cause`n  - [ ] Plan approved by the user`n- [ ] Step 2 - Fix`n  - [ ] Implement`n"
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Status awaiting_approval -Steps $steps)
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 0
+    }
+    It 'does not flag a plain checklist with nothing ticked' {
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Steps "## Steps`n- [ ] Write the fix`n- [ ] Add a test`n")
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 0
+    }
+    It 'reads the kind <kind>' -TestCases @(@{ kind = 'bug  # regression' }, @{ kind = '"bug"' }, @{ kind = 'Bug' }) {
+        param($kind)
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' $kind)
+        (Get-SpecFirstFindings $repo).Message | Should -Match 'links no specs/<slug>/'
+    }
+    It 'flags a ticket with no kind' {
+        Set-Ticket $repo 'BUG-1' ((New-Ticket 'BUG-1') -replace "kind: bug`n", '')
+        (Get-SpecFirstFindings $repo).Message | Should -Match 'no kind'
+    }
+    It 'flags a ticket whose kind is not one of the six' {
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' 'hotfix' -Status awaiting_approval -Steps (New-Steps $false $false))
+        (Get-SpecFirstFindings $repo).Message | Should -Match "kind 'hotfix'"
+    }
+    It 'treats status Completed as completed' {
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Status Completed -Steps (New-Steps $false $false))
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 1
+    }
+}
+
+Describe 'SpecFirst lint: spec links' {
+    BeforeEach {
+        $repo = New-Repo @{ 'AGENTS.md' = '# A' }
+        Set-Spec $repo 'foo'
+    }
+    It 'reads a spec linked as <form>' -TestCases @(
+        @{ form = 'a relative markdown link'; links = "- Docs: [spec](../../specs/foo/spec.md)`n" }
+        @{ form = 'a Windows path'; links = "- Docs: specs\foo\`n" }
+        @{ form = 'a Files entry'; links = "- Files: ``specs/foo/spec.md```n" }
+    ) {
+        param($form, $links)
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Links $links)
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 0
+    }
+    It 'reads a Links heading written with a colon' {
+        Set-Ticket $repo 'BUG-1' ((New-Ticket 'BUG-1' -Links "- Docs: ``specs/foo/```n") -replace '## Links', '## Links:')
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 0
+    }
+    It 'does not count a spec link inside <where>' -TestCases @(
+        @{ where = 'an HTML comment'; links = "<!-- e.g. specs/foo/ -->`n- Docs:`n" }
+        @{ where = 'a fenced block'; links = "``````text`nspecs/foo/`n```````n- Docs:`n" }
+    ) {
+        param($where, $links)
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Links $links)
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 1
+    }
+    It 'does not count a specs folder nested in another path' {
+        Set-Ticket $repo 'BUG-1' (New-Ticket 'BUG-1' -Links "- Docs: ``docs/specs/foo/``, ``tests\e2e\specs\foo\```n")
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 1
+    }
+}
+
+Describe 'SpecFirst lint: the legacy list is closed' {
+    BeforeEach {
+        $repo = New-Repo @{ 'scripts/harness/spec-first-legacy.txt' = "OLD-1  # implemented before the spec-first rule`n" }
+    }
+    It 'accepts a legacy entry whose ticket was created before the rule' {
+        Set-Ticket $repo 'OLD-1' (New-Ticket 'OLD-1' -Created '2026-12-04T17:24:32Z')
+        @(Get-SpecFirstFindings $repo).Count | Should -Be 0
+    }
+    It 'accepts a legacy entry whose ticket lives on another branch' { @(Get-SpecFirstFindings $repo).Count | Should -Be 0 }
+    It 'flags a legacy entry whose ticket was created on or after the rule' {
+        Set-Ticket $repo 'OLD-1' (New-Ticket 'OLD-1' -Created '2026-12-05T00:00:00Z')
+        $f = Get-SpecFirstFindings $repo
+        $f.File | Should -Contain 'scripts/harness/spec-first-legacy.txt'
+        ($f.Message -join ' ') | Should -Match 'OLD-1.*2026-12-05'
+    }
+    It 'flags a legacy entry whose ticket has <created>' -TestCases @(
+        @{ created = 'the template placeholder date'; value = '1970-01-01T00:00:00Z' }
+        @{ created = 'an unreadable date'; value = 'yesterday' }
+    ) {
+        param($created, $value)
+        Set-Ticket $repo 'OLD-1' (New-Ticket 'OLD-1' -Created $value)
+        (Get-SpecFirstFindings $repo).File | Should -Contain 'scripts/harness/spec-first-legacy.txt'
+    }
+    It 'flags a legacy entry whose ticket has no createdUtc' {
+        Set-Ticket $repo 'OLD-1' ((New-Ticket 'OLD-1') -replace "createdUtc: [^`n]*`n", '')
+        (Get-SpecFirstFindings $repo).File | Should -Contain 'scripts/harness/spec-first-legacy.txt'
+    }
+    It 'pins the legacy list to the 11 tickets that started before the rule' {
+        $path = Join-Path $PSScriptRoot '../../scripts/harness/spec-first-legacy.txt'
+        $ids = @([IO.File]::ReadAllLines($path) | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object { ($_ -split '\s+')[0] })
+        $ids | Should -Be @('COUPON-ADMIN-001', 'I18N-REACT', 'IDENTITY-TOGGLE-001', 'OPENIDENTITY-001', 'UI-REDESIGN-001',
+            'SEC-DEPS-001', 'SEC-DEPS-002', 'SEC-LOG-001', 'REL-OUTBOX-001', 'REL-SAGA-001', 'SEC-AUTH-001')
     }
 }
