@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Exceptions;
+using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
 
 namespace Products.API.Features.Products;
@@ -22,6 +23,13 @@ public class UpdateProduct
         public required string ImageUrl { get; set; }
 
         public int Stock { get; set; }
+
+        /// <summary>
+        /// Optional: the <c>Version</c> the product was read at (from <c>ProductDto</c>). When
+        /// given, the update is refused if the product changed since, so a stale form cannot
+        /// overwrite stock reserved in the meantime. Callers that omit it keep the old behaviour.
+        /// </summary>
+        public uint? Version { get; set; }
 
         public class Validator : AbstractValidator<Command>
         {
@@ -57,7 +65,25 @@ public class UpdateProduct
                 product.ImageUrl = request.ImageUrl;
                 product.AvailableStock = request.Stock;
 
-                await dbContext.SaveChangesAsync(cancellationToken);
+                if (request.Version is { } version)
+                {
+                    // Check against the version the admin's form was loaded with, not the one just
+                    // read: the UPDATE then carries WHERE xmin = <form version>.
+                    dbContext.Entry(product).Property(p => p.Version).OriginalValue = version;
+                }
+
+                try
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    // A checkout reserved or released stock after the product was read (by the
+                    // form, or by this request). Saving would silently overwrite that change, so
+                    // refuse and let the admin reload.
+                    throw new DataVerificationException(
+                        "This product changed since you opened it. Reload it and try again.", ex);
+                }
 
                 return ResultModel<bool>.Create(true);
             }

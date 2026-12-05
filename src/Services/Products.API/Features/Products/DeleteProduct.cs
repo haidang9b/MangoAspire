@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Exceptions;
+using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
 
@@ -16,7 +17,18 @@ public class DeleteProduct
                     ?? throw new DataVerificationException("Product not found");
 
                 dbContext.Remove(product);
-                await dbContext.SaveChangesAsync(cancellationToken);
+
+                try
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    // The DELETE carries WHERE xmin = <read version>; a checkout reserved or
+                    // released stock in between. Answer as a business error, not a 500.
+                    throw new DataVerificationException(
+                        "This product changed while it was being deleted. Reload it and try again.", ex);
+                }
 
                 return ResultModel<bool>.Create(true);
             }

@@ -220,6 +220,9 @@ namespace Orders.API.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_order_headers");
 
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_order_headers_user_id");
+
                     b.ToTable("order_headers", (string)null);
                 });
 

@@ -133,6 +133,45 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   Migration `20261204172753_AddSagaIdempotency` sorts before `20261204181504_AddOutbox` though it
   merged after; EF applies it out of order on a database already at master (verified).
 
+## Stock concurrency (`Products.API`)
+
+- `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin` system column: no
+  physical column and no DDL, so the Debezium `products` payload is unchanged.
+- `ReserveProductStock` retries a `DbUpdateConcurrencyException` (re-read, re-check, re-apply) up to 5
+  times with jittered backoff, detaching tracked `Product`s at the start of every attempt. Out of
+  attempts → `StockReservationFailedEvent` (normal compensation; under heavy contention this can
+  under-sell, never over-sell).
+- Its events go through the outbox in two saves inside `TxBehavior`'s transaction: the stock change
+  is saved first, and only then is `StockReservedEvent` built, enqueued and saved. So a conflicting
+  attempt has no outbox row to undo and the event is written once. Failure paths save the event
+  themselves (no stock changed).
+- Each stock save runs after an explicit savepoint (`reserve_product_stock`), rolled back on a
+  conflict. With several products one `UPDATE` can match while another misses; without the rollback
+  the retry re-reads its own uncommitted decrement and takes the stock twice (seen on Postgres with
+  EF's `AutoSavepointsEnabled` off). The same applies to any multi-row optimistic retry inside
+  `TxBehavior`'s transaction, and to any handler that continues after a database error there: a
+  Postgres error aborts the transaction (25P02 on the next command) until a savepoint rollback.
+  `UpsertCart` takes its own savepoint (`upsert_cart_first_cart`) before a user's first-cart insert
+  for that reason. Don't rely on EF's automatic savepoint for either.
+- `ReleaseProductStock` is an atomic `ExecuteUpdateAsync` increment per product (id order), not a
+  read-modify-write: it never conflicts. EF InMemory cannot run `ExecuteUpdate`, so it has no unit
+  test; it was proven against Postgres.
+- Admin edits: the `Version` on `ProductDto` → the optional `Version` on `UpdateProduct.Command` is
+  set as the token's original value, so a stale admin form → `DataVerificationException` (400). Without it
+  (Mango.Web), only the read→save window is checked. `DeleteProduct` conflict → 400 too.
+- Gotcha: after a conflict the stale, decremented `Product`s must be detached before the give-up
+  path saves `StockReservationFailedEvent` through the same `DbContext`, or that save replays the
+  stale write (and conflicts again).
+- Gotcha: `EnableRetryOnFailure` re-runs `TxBehavior`'s block, and so the handler, on the same
+  `DbContext`. The handlers rely on `TxBehavior` rolling the attempt back and clearing the change
+  tracker; `ReserveProductStock`'s `Product` detach is extra defence.
+- Gotcha: `ChangeTracker.Clear()` also drops enqueued outbox messages. Use it only where that is
+  the point (`TxBehavior` per attempt, `SagaRepository` on a lost race); a handler recovering from
+  one failed save detaches only the entities in question (`UpsertCart` detaches exactly its
+  rejected header and line after the unique-index violation).
+- Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
+  stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
+
 ## Read side
 
 - `Features/CheckoutHealth/GetCheckoutHealth.cs` → `GET /api/checkout-health` (gateway route

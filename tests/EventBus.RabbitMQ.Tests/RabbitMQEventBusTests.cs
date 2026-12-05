@@ -10,6 +10,11 @@ public sealed class RabbitMQEventBusTests : IDisposable
 {
     private const string CardNumber = "4111111111111111";
 
+    // The receive span of this file's own test event. The listener sees every span of the
+    // EventBusRabbitMQ source in the process, including the "{routingKey} publish" spans of
+    // RabbitMQEventBusPublishTests, which xUnit runs in parallel with this class.
+    private const string ReceiveSpanName = nameof(CardPaymentRequestedTestEvent) + " receive";
+
     private readonly RecordingLogger<RabbitMQEventBus> _logger = new();
     private readonly Mock<IIntegrationEventHandler> _handler = new();
     private readonly List<Activity> _spans = [];
@@ -26,7 +31,16 @@ public sealed class RabbitMQEventBusTests : IDisposable
         {
             ShouldListenTo = source => source.Name == RabbitMQTelemetry.ActivitySourceName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = _spans.Add
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == ReceiveSpanName)
+                {
+                    lock (_spans)
+                    {
+                        _spans.Add(activity);
+                    }
+                }
+            }
         };
         ActivitySource.AddActivityListener(_listener);
     }
@@ -48,8 +62,11 @@ public sealed class RabbitMQEventBusTests : IDisposable
         await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
 
         // Assert
-        var span = _spans.ShouldHaveSingleItem();
-        span.OperationName.ShouldBe("CardPaymentRequestedTestEvent receive");
+        Activity span;
+        lock (_spans)
+        {
+            span = _spans.ShouldHaveSingleItem();
+        }
         string.Join(" | ", span.TagObjects.Select(t => $"{t.Key}={t.Value}")).ShouldNotContain(CardNumber);
     }
 
@@ -114,7 +131,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
         deliveryTag: 1,
         redelivered: false,
         exchange: "mango",
-        routingKey: "CardPaymentRequestedTestEvent",
+        routingKey: nameof(CardPaymentRequestedTestEvent),
         properties: new BasicProperties(),
         body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(@event)));
 }

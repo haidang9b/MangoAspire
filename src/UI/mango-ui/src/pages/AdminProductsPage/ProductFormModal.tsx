@@ -54,7 +54,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
         try {
             let result;
             if (editing) {
-                const payload: UpdateProductRequest = { ...base, id: editing.id };
+                const payload: UpdateProductRequest = { ...base, id: editing.id, version: editing.version };
                 result = await productsService.updateProduct(payload);
             } else {
                 result = await productsService.createProduct(base);

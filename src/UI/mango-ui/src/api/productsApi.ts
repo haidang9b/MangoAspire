@@ -13,6 +13,8 @@ export interface CreateProductRequest {
 
 export interface UpdateProductRequest extends CreateProductRequest {
     id: string;
+    /** Version from the product the form was opened with; the API refuses the edit if it moved on. */
+    version?: number;
 }
 
 export const productsApi = (apiClient: AxiosInstance) => ({

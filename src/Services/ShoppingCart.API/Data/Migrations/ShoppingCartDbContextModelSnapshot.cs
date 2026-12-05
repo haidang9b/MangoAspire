@@ -131,6 +131,10 @@ namespace ShoppingCart.API.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_cart_headers");
 
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cart_headers_user_id");
+
                     b.ToTable("cart_headers", (string)null);
                 });
 
