@@ -8,6 +8,10 @@ and `OpenIdentity.App` (OpenIddict). The AppHost starts exactly one.
 - `IdentityType` (`Duende` | `OpenIddict`) is read from `appsettings.json`, the `IdentityType` /
   `IDENTITY_TYPE` environment variables, or `--IdentityType`. **Unrecognised values throw at
   startup** — deliberately, so a typo cannot silently boot the wrong provider.
+- **Known bug (2026-12-05):** `scripts/run-app.ps1 -IdentityType OpenIddict` still starts Duende. The
+  AppHost launch profile (`Properties/launchSettings.json`) sets `IdentityType=Duende`, and
+  `dotnet run` lets it override the inherited environment variable. Pass `-- --IdentityType OpenIddict`
+  to `dotnet run` instead, and check which provider process started.
 - Only the selected provider is registered; every consumer binds to a single `identityRef`.
 - The authority is propagated as `ServiceUrls__IdentityApp` from the resolved `identityEndpoint`
   rather than being configured per service. JWT `Authority` binds from `ServiceUrls:IdentityApp`, so

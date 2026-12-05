@@ -66,3 +66,8 @@ column is empty because the repo has no integration tests against a live provide
   unit tested without a provider test project; TEST-INT-001 owns that.
 - Tokens issued before the upgrade fail until the client signs in again or refreshes its token. Run
   e2e after its setup project has signed in again.
+- Starting the AppHost for the OpenIddict run: `scripts/run-app.ps1 -IdentityType OpenIddict` starts
+  Duende (the launch profile overrides it; a follow-up in the ticket). Use
+  `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`, and
+  check that the OpenIdentity.App process is the one running.
+- The ChatAgent path (AC-11) needs a reachable model endpoint; the 2026-12-05 run could not cover it.

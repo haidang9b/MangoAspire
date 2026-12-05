@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:26:36Z
-updatedUtc: 2026-12-05T07:20:00Z
+updatedUtc: 2026-12-05T08:30:00Z
 completedUtc: null
 tags: [auth, jwt, audience, orders-api, coupons-api, duende, openiddict, zero-trust]
 ---
@@ -163,8 +163,17 @@ the clients, merging the two admin policies.
         `identity.md` "Token audience" (`852daed`)
   - [x] Push `fix/SEC-AUTH-002-token-audience` (no PR; the lead reviews and runs e2e)
   - [x] Review fixes from the lead's triage (2026-12-05) — see Session Log
-  - [ ] Lead review, e2e under Duende and OpenIddict, manual checks (AC-5, AC-6, AC-7, AC-10, AC-11,
-        AC-12); then spec `shipped`, ticket `completed`
+  - [x] Lead review: 2026-12-05 triage, no runtime bug; fixes `293f3b9`, `d7fac73`, `e48b2ae`
+  - [x] Lead e2e under Duende and OpenIddict, at `e48b2ae`: `pnpm --dir tests/e2e test` gave "50 passed
+        (1.2m)" under Duende and "50 passed (46.9s)" under OpenIddict. Manual checks: AC-7 (seeded scope
+        updated) and AC-10 (client-credentials tokens get 401). AC-5, AC-7, AC-10 and AC-12 are ticked
+  - [ ] Remaining manual checks:
+    - [ ] AC-6: a Mango.Web browse covering cart, apply coupon, checkout and orders. Only the home page
+          is covered so far (`regressions.spec.ts`)
+    - [ ] AC-11: the ChatAgent → ShoppingCart/Coupons path. The model endpoint was unreachable from the
+          lead's machine; ShoppingCart → Coupons passed
+  - [ ] The user confirms OQ-1 and OQ-3 (both reverse shipped specs) and the PR is merged; then spec
+        `shipped`, ticket `completed`
   - [ ] After merge (backlog item 0, steps 6 and 7; operator steps, not code):
     - [ ] Restart both identity providers so Duende generates a fresh signing key (the rotation
           SEC-AUTH-001 relies on: the old key leaves the JWKS)
@@ -281,6 +290,13 @@ the clients, merging the two admin policies.
 - Token exchange for service-to-service calls once REFACTOR-IDP-001 leaves one provider (OQ-2).
 - Provider-level tests (OpenIddict resources per scope, seeding update, Admin-free registration):
   TEST-INT-001; neither provider has a test project.
+- **`scripts/run-app.ps1 -IdentityType OpenIddict` silently runs Duende** (found during the lead's e2e,
+  2026-12-05; already on master, not fixed here). The script sets `$env:IdentityType`, but
+  `src/Mango.AppHost/Properties/launchSettings.json` sets `IdentityType=Duende` in the launch profile,
+  and `dotnet run` lets the profile override the inherited variable. A workaround that works: `dotnet
+  run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`. Fix: drop the
+  profile value or pass the switch as a command-line argument from the script. Needs its own bug
+  ticket.
 
 ## Gotchas
 - **A second merge clash with no textual conflict:** LOW-STOCK-001's `GET /api/products/stock-levels`
@@ -295,6 +311,8 @@ the clients, merging the two admin policies.
 - **Git Bash `sed -i` rewrites CRLF files as LF.** It is harmless here (`* text=auto` normalises
   on commit), but check before relying on it.
 - **New `.cs` files need a UTF-8 BOM** (`charset = utf-8-bom`), or `dotnet format` reports CHARSET.
+- **Check which provider actually started** before trusting an OpenIddict e2e run:
+  `run-app.ps1 -IdentityType OpenIddict` starts Duende (see Follow-ups).
 
 ## Open Questions
 All decided; analysis in `specs/token-audience/open-questions.md`.
@@ -334,3 +352,13 @@ All decided; analysis in `specs/token-audience/open-questions.md`.
   - SEC-REGISTER-001 abandoned as superseded and linked both ways. Neither provider has a test project,
     so its registration tests go to TEST-INT-001.
   - Follow-ups and the post-merge operator steps added.
+- Lead e2e at `e48b2ae` passed under both providers:
+  - `pnpm --dir tests/e2e test` gave 50 passed under Duende and 50 passed under OpenIddict, each with
+    the provider process confirmed.
+  - AC-7 confirmed on the shared dev volume: the `mango` scope went from `["mango"]` to the six
+    audiences.
+  - AC-10 confirmed with real client-credentials tokens: 401 everywhere under both providers.
+  - AC-6 and AC-11 are partly verified: Mango.Web's home page only, and no ChatAgent path because the
+    model endpoint was unreachable.
+  - Found while testing: `run-app.ps1 -IdentityType` is ignored (follow-up).
+  - Status stays `awaiting_approval`: waiting on the user's OQ-1/OQ-3 confirmations and the PR merge.
