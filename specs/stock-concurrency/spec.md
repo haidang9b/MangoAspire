@@ -54,7 +54,8 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
     Since the master merge, events go through REL-OUTBOX-001's outbox: the stock change is saved
     first, and only then is `StockReservedEvent` built, enqueued and saved, in the same
     `TxBehavior` transaction. A conflicting attempt leaves no outbox row, and each run writes
-    exactly one event.
+    exactly one event. Each attempt's stock save runs after an explicit savepoint that a conflict
+    rolls back, so a multi-product reservation never re-reads its own uncommitted decrement.
   - `ReleaseProductStock`: one atomic `ExecuteUpdateAsync` per product
     (`available_stock = available_stock + n`), in product-id order.
   - `ProductDto.Version` returned by `GetProducts` and `GetProductById`. `UpdateProduct` takes an
@@ -116,8 +117,13 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
 - **Test limits.** EF InMemory never changes `xmin`, ignores unique indexes and cannot run
   `ExecuteUpdateAsync`. Handler tests simulate conflicts with a `SaveChangesInterceptor`. Release,
   the cart migration and the real races were proven against PostgreSQL with a scratch harness
-  (ticket Session Log), not by committed tests. That harness ran before the master merge brought in
-  the outbox and the in-transaction `IdentifiedBehavior`; it has not been re-run since.
+  (ticket Session Log), not by committed tests. After the master merges a rebuilt scratch harness
+  re-ran them against the merged code (outbox and in-transaction `IdentifiedBehavior` in the loop),
+  plus a two-product conflict and the migration order on a database at master.
+- **Savepoint per stock save.** In `TxBehavior`'s READ COMMITTED transaction, one product's `UPDATE`
+  can match while another's `xmin` check misses. The handler rolls back to its own savepoint
+  (`reserve_product_stock`) on a conflict instead of relying on EF's automatic savepoint, so the
+  retry reads committed stock and holds no row locks while it waits.
 - **Migration order.** This PR's three migrations keep their ids, which sort before master's
   `20261204181457/181500/181508` outbox migrations. EF applies every migration whose id is not in
   `__EFMigrationsHistory`, in id order, so they apply on an empty database, on a database at master,
@@ -127,16 +133,16 @@ Source: `docs/audits/2026-12-05-security-tech-debt-backlog.md` §7 (P1, severity
 ## Open questions
 - [ ] Under heavy mixed load, reservations can under-sell. In a 40-way run (20 releases + 20
   reservations of one product), 2–3 of 20 reservations exhausted their 5 attempts with stock
-  available; those orders are cancelled. Is that acceptable, or should reservation move to an atomic
+  available before the master merge, and 2–6 of 20 on the merged code; those orders are cancelled. Is that acceptable, or should reservation move to an atomic
   conditional decrement? — owner: Dang Phan
 - [ ] `UpsertCart.AddOrIncrementLineAsync` has no unique `(cart_header_id, product_id)` and a
   read-modify-write count, so concurrent adds of the same product to an existing cart can create
   duplicate lines or lose an increment. Needs its own ticket. — owner: Dang Phan
 - [ ] Postgres-backed tests: turn the scratch race harness into committed integration tests (reserve
   race, release contention and replay, version round-trip, cart migration merge, concurrent first
-  add-to-cart). `ReleaseProductStock` has no automated test until then. Re-running it on the merged
-  code (outbox and in-transaction `IdentifiedBehavior` in the loop) re-verifies AC-2, AC-7, AC-9,
-  AC-10 and the first Performance item. — owner: TEST-INT-001
+  add-to-cart, the two-product conflict of AC-22). `ReleaseProductStock` has no automated test
+  until then. The harness was re-run on the merged code on 2026-12-05 (scratch, not committed).
+  — owner: TEST-INT-001
 - [ ] The cart-merge migration was verified by hand on a throwaway PostgreSQL with seeded duplicates,
   not by e2e (the e2e stack starts from an empty database, so it has no duplicates to merge). Should
   it be rehearsed on a copy of real data before deploy? — owner: Dang Phan

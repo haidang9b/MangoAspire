@@ -13,13 +13,18 @@ sub-item, with each test or command in backticks:
 driven through Identified → Logging → Validation → Tx, run with `RACE_PG_PORT=46448 dotnet run --no-build`.
 It is not committed (TEST-INT-001). Unit test runs were repeated for this spec on 2026-12-05.
 
-**After the master merge (2026-12-05, `2f1e5ee`):** the race harness ran on the branch *before*
-REL-OUTBOX-001 merged. Since the merge, every reservation also writes its event to
-`outbox_messages` in a second save, and `IdentifiedBehavior` inserts the processed message inside
-the transaction before the handler. The harness was not re-run (no Docker for this merge). ACs whose
-only evidence was the harness, on a path the merge changed, are unticked until it is re-run:
-AC-2, AC-7, AC-9, AC-10 and the first Performance item. AC-6's e2e run also predates the merge.
-Harness lines kept below are marked "pre-merge". The unit runs below are on the merged tree.
+**After the master merges (2026-12-05, `2f1e5ee`, then REL-SAGA-001 in `51d248f`):** the race
+harness above ran on the branch *before* REL-OUTBOX-001 merged; its lines are marked "pre-merge".
+Since the merge, every reservation also writes its event to `outbox_messages` in a second save, and
+`IdentifiedBehavior` inserts the processed message inside the transaction before the handler.
+
+"Merged-code harness" is a rebuilt scratch harness (not committed; scratch project
+`dataconc-racecheck-merged`), run on 2026-12-05 against tree `aa0093d`. It drives the real handlers
+through each service's own `AddServices` pipeline (Logging → Validation → Tx → Identified for
+Products), against a throwaway `pgvector/pgvector:pg18` container `dataconc-check-29384616` on
+127.0.0.1:50940, removed afterwards. Command: `RACE_PG_PORT=50940 dotnet run --no-build`. It counts
+events as `outbox_messages` rows and ends with `ALL CHECKS PASSED`. AC-6 (e2e) and AC-17 (browser)
+stay open for the lead. Unit runs: `dotnet test MangoAspire.sln` on the same tree.
 
 ## Stock reservation
 
@@ -27,18 +32,16 @@ Harness lines kept below are marked "pre-merge". The unit runs below are on the 
   same moment, then exactly one reservation succeeds, `available_stock` ends at 0, and the service
   publishes (through its outbox) one `StockReservedEvent` and one `StockReservationFailedEvent`.
   - Evidence: `dotnet test MangoAspire.sln` on the merged tree -> Products.API.Tests `Passed: 83`, Failed: 0. xUnit `HandleAsync_When_ConcurrentReservationTakesLastUnit_Then_PublishesFailedEventAndDoesNotOversell` (asserts the single stored outbox row is the `StockReservationFailedEvent`).
-    Race harness (pre-merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] exactly one of two succeeded, stock 0, one StockReserved + one StockReservationFailed in 25/25 rounds`.
-- [ ] AC-2: Given a product with 10 units, when 30 checkouts reserve 1 unit each in parallel, then
+    Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `[PASS] exactly one of two succeeded, stock 0, one StockReserved + one StockReservationFailed outbox row in 25/25 rounds` (pre-merge: the same in 25/25).
+- [x] AC-2: Given a product with 10 units, when 30 checkouts reserve 1 unit each in parallel, then
   the number of successful reservations equals 10 minus the final stock, and stock never goes below 0.
-  - Not yet re-verified after the master merge. Pre-merge race harness only:
-    `successes=10 finalStock=0 conflictsRetried=51 exhausted=0` -> `[PASS] no oversell`. The
-    `xmin` check that prevents oversell is unchanged; re-run the harness on the merged code.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `successes=10 finalStock=0 conflictsRetried=76 exhausted=0 reservedRows=10 failedRows=20` -> `[PASS] no oversell: successes == 10 - final stock, stock >= 0`, `[PASS] one outbox event per reservation, matching its outcome`. (Pre-merge: `conflictsRetried=51`.)
 - [x] AC-3: Given another checkout commits a reservation of the same product between a
   reservation's read and its save, when the reservation saves, then it re-reads the committed stock
   and reserves from that value (10 − 3 − 4 = 3, not 10 − 4), publishing `StockReservedEvent` once
   (one outbox row; the conflicting attempt leaves none).
   - Evidence: `dotnet test MangoAspire.sln` on the merged tree -> Products.API.Tests `Passed: 83`, Failed: 0. xUnit `HandleAsync_When_ConcurrentReservationLeavesEnoughStock_Then_RetriesAndReservesFromFreshStock` (asserts exactly one stored outbox row).
-    Race harness (pre-merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `conflictsRetried=51`.
+    Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `conflictsRetried=76` in the 30-way race (pre-merge `conflictsRetried=51`).
 - [x] AC-4: Given the product changes on every attempt, when a reservation has conflicted 5 times,
   then it publishes `StockReservationFailedEvent` (one outbox row, no `StockReservedEvent`), returns
   a failed result, leaves the stock unchanged and leaves no pending change in the context (the
@@ -59,34 +62,29 @@ Harness lines kept below are marked "pre-merge". The unit runs below are on the 
     `pnpm --dir tests/e2e test` on the merged branch. Unit, merged tree:
     `HandleAsync_When_StockAvailable_Then_DecreasesStockAndPublishesEvent`,
     `HandleAsync_When_StockInsufficient_Then_ReturnsErrorAndPublishesFailedEvent`.
+- [x] AC-22: Given a reservation of two products where the second product changes between the
+  reservation's read and its save (the first product's `UPDATE` matches, the second's does not),
+  when the reservation retries, then the first product is decremented once, not twice, and one
+  `StockReservedEvent` is written; this holds whether or not EF's automatic savepoints are enabled.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `[PASS] no double decrement: A=9, B=8, one StockReservedEvent in 5/5 rounds`, with EF auto-savepoints on and with them off.
+    Red on the handler before `28b2044` (no explicit savepoint), auto-savepoints off: `round 1: conflictsRaised=1 result=reserved A=8 (expect 9) B=8 (expect 8: 1 competing + 1 ours) StockReservedEvent rows=1` -> `[FAIL] no double decrement: A=9, B=8, one StockReservedEvent in 0/5 rounds`.
 
 ## Stock release
 
-- [ ] AC-7: Given a product, when 30 releases of it run in parallel, then every release is applied,
+- [x] AC-7: Given a product, when 30 releases of it run in parallel, then every release is applied,
   none fails, and `IdentifiedBehavior` records one processed message per release.
-  - Not yet re-verified after the master merge: `IdentifiedBehavior` now records the processed
-    message inside the transaction, before the handler. Pre-merge race harness only:
-    `errors=0 stock=30 processedMessagesRecorded=30` -> `[PASS] every release applied`,
-    `[PASS] IdentifiedBehavior recorded one processed message per release`. The release handler
-    itself is unchanged by the merge.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `errors=0 stock=30 processedMessagesRecorded=30` -> `[PASS] every release applied`, `[PASS] IdentifiedBehavior recorded one processed message per release (inside the transaction)`.
 - [x] AC-8: Given a release that was already applied, when the same message `Id` is delivered
   again, then the stock is not increased a second time.
   - Evidence: `dotnet test MangoAspire.sln` on the merged tree -> Mango.Infrastructure.Tests `Passed: 35`, Products.API.Tests `Passed: 83`. xUnit `HandleAsync_When_CommandAlreadyProcessed_Then_ReturnsTypedDefaultWithoutRunningHandler` (a recorded Id never reaches the handler) and `AddServices_When_Registered_Then_IdentifiedBehaviorRunsInsideTheTransaction` (Products.API.Tests: the behaviour is registered for every Products command).
-    Race harness (pre-merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] a redelivered release (same Id) is applied once`; the `InvalidCastException` it logged on the second delivery was fixed on master by REL-OUTBOX-001 (typed default result).
-- [ ] AC-9: Given a product with 10 units, when 20 releases and 20 reservations of it run at once,
+    Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `stock=2; first delivery Data=True; second delivery: returned Data=False IsError=False` -> `[PASS] a redelivered release (same Id) is applied once`, `[PASS] the duplicate is acknowledged without an exception` (pre-merge it threw `InvalidCastException`, fixed on master by REL-OUTBOX-001).
+- [x] AC-9: Given a product with 10 units, when 20 releases and 20 reservations of it run at once,
   then the final stock equals 10 + released − successfully reserved, no release fails, and each
   reservation's event matches its outcome.
-  - Not yet re-verified after the master merge: reservation events now go through the outbox.
-    Pre-merge race harness only, three runs: `releaseErrors=0 reserved=18 stock=12 exhausted=2`,
-    then `reserved=17 stock=13 exhausted=3` twice; each run
-    `[PASS] stock == 10 + releases - successful reservations` and
-    `[PASS] reservation events match outcomes`. Re-run it and count `outbox_messages` rows instead
-    of published events.
-- [ ] AC-10: Given two products, when 20 releases of both run in parallel, half listing them in the
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build`, five runs -> `releaseErrors=0 reserved=18 stock=12 exhausted=2`, `reserved=14 stock=16 exhausted=6`, `reserved=15 stock=15 exhausted=5`, `reserved=17 stock=13 exhausted=3` twice; each run `[PASS] stock == 10 + releases - successful reservations, no release failed` and `[PASS] reservation outbox events match outcomes (one row each)`.
+- [x] AC-10: Given two products, when 20 releases of both run in parallel, half listing them in the
   opposite order, then every release succeeds and no deadlock occurs.
-  - Not yet re-verified after the master merge: each release transaction now starts with the
-    processed-message insert (a different Id per release, so no shared lock). Pre-merge race harness
-    only: `errors=0 stocks=[20,20] deadlocksLogged=0`.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `errors=0 stocks=[20,20] deadlocksLogged=0` -> `[PASS] every release succeeded, no deadlock`.
 
 ## Admin product edits
 
@@ -137,18 +135,18 @@ Harness lines kept below are marked "pre-merge". The unit runs below are on the 
 - [x] AC-18: Given a user with no cart, when 2 to 10 add-to-cart commands for that user arrive at
   the same moment, then all succeed, the user has exactly one `cart_headers` row, and every line is
   in that cart.
-  - Evidence: race harness (pre-merge; `UpsertCart` is unchanged by the merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`, `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`.
-    `dotnet test MangoAspire.sln` on the merged tree -> ShoppingCart.API.Tests `Passed: 23`, Failed: 0. xUnit `HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart`.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` (with `UpsertCart` detaching only its cart entries, `aa0093d`) -> `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`, `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`.
+    `dotnet test MangoAspire.sln` on the merged tree -> ShoppingCart.API.Tests `Passed: 24`, Failed: 0. xUnit `HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart`, and `HandleAsync_When_CartCreatedConcurrently_Then_KeepsOtherPendingChanges` (the recovery keeps a pending outbox message; red with `ChangeTracker.Clear()`).
 - [x] AC-19: Given the ShoppingCart migrations are applied, when a second cart header is inserted
   for a user who already has one, then PostgreSQL rejects it on the unique index
   `ix_cart_headers_user_id`.
-  - Evidence: race harness (pre-merge; the migration is byte-identical after the merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`, `duplicate insert: SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`. Race harness (pre-merge; the migration is byte-identical after the merge) `RACE_PG_PORT=46448 dotnet run --no-build` -> `CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`, `duplicate insert: SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
     xUnit `CartHeaderUserIdIndex_When_ModelBuiltWithNpgsql_Then_IsUnique`.
 - [x] AC-20: Given users with several carts each, when the `AddUniqueCartUserIndex` migration runs,
   then each user keeps one cart (the one with a coupon, then the one with most lines, then the
   lowest id), the other carts' lines move into it with counts per product summed and capped at 100,
   the emptied duplicate headers are deleted, and other users' carts are untouched.
-  - Evidence: race harness (pre-merge; `20261204172822_AddUniqueCartUserIndex.cs` has the same blob, `16c59f3`, before and after the merge) `RACE_PG_PORT=46448 dotnet run --no-build` over seeded duplicates -> `[PASS] one cart per user: coupon first, then most lines, then lowest id`, `[PASS] duplicates' lines merged into the kept cart (counts summed per product, capped at 100); other carts untouched`.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build`, applied alone on a database at master over two duplicate carts -> `duplicate-cart user carts=1 total=5; CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`. Race harness (pre-merge; `20261204172822_AddUniqueCartUserIndex.cs` has the same blob, `16c59f3`, before and after the merge) `RACE_PG_PORT=46448 dotnet run --no-build` over seeded duplicates -> `[PASS] one cart per user: coupon first, then most lines, then lowest id`, `[PASS] duplicates' lines merged into the kept cart (counts summed per product, capped at 100); other carts untouched`.
 
 ## Orders
 
@@ -158,12 +156,9 @@ Harness lines kept below are marked "pre-merge". The unit runs below are on the 
     `dotnet ef migrations script --project src/Services/Orders.API/Orders.API.csproj --startup-project src/Services/Orders.API/Orders.API.csproj` on the merged tree -> `CREATE INDEX ix_order_headers_user_id ON order_headers (user_id);`.
 
 ## Non-functional
-- [ ] Performance: 30 parallel reservations of one product with 10 units sell all 10, with no
+- [x] Performance: 30 parallel reservations of one product with 10 units sell all 10, with no
   reservation running out of attempts.
-  - Not yet re-verified after the master merge: each reservation transaction now also inserts the
-    processed message and an outbox row, so it holds the product's row lock slightly longer and the
-    retry count may change. Pre-merge race harness only:
-    `successes=10 finalStock=0 conflictsRetried=51 exhausted=0`.
+  - Evidence: Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` -> `successes=10 finalStock=0 conflictsRetried=76 exhausted=0` -> `[PASS] all 10 sold, no reservation ran out of attempts` (pre-merge `conflictsRetried=51`; more retries, same outcome).
 - [ ] Performance: by-user cart and order queries use `ix_cart_headers_user_id` and
   `ix_order_headers_user_id` instead of scanning the table.
   - Not yet verified: on a database with enough rows that the planner prefers an index, run
@@ -184,6 +179,7 @@ Harness lines kept below are marked "pre-merge". The unit runs below are on the 
   master. They keep their ids, which sort before master's newer `AddOutbox` /
   `MoveIntegrationEventLogToOutbox`, and touch different tables.
   - Evidence: `dotnet ef migrations list --no-connect` per service -> `20261204174616_AddProductRowVersion` before `20261204181500_AddOutbox`, `20261204172822_AddUniqueCartUserIndex` before `20261204181457_AddOutbox`, `20261204172944_AddOrderHeaderUserIdIndex` before `20261204181508_MoveIntegrationEventLogToOutbox`.
+    Merged-code harness `RACE_PG_PORT=50940 dotnet run --no-build` on real PostgreSQL -> `products pending at master: 20261204174616_AddProductRowVersion`, `shoppingcart pending at master: 20261204172822_AddUniqueCartUserIndex`, `orders pending at master: 20261204172944_AddOrderHeaderUserIdIndex`, each applied by `MigrateAsync` with a `[PASS]`.
     Scratch probe calling the real `NpgsqlMigrator.PopulateMigrations` (not committed) -> `[Products] database at master (20261204181500_AddOutbox applied, ours not): to apply = 20261204174616_AddProductRowVersion`, `[ShoppingCart] database at master (20261204181457_AddOutbox applied, ours not): to apply = 20261204172822_AddUniqueCartUserIndex`, `[Orders] database at master (20261204181508_MoveIntegrationEventLogToOutbox applied, ours not): to apply = 20261204172944_AddOrderHeaderUserIdIndex`; for an empty database each service applies every migration in id order.
 
 ## Out of scope (reminder)
