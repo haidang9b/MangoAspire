@@ -678,6 +678,21 @@ public class CheckoutSagaOrchestratorTests
 
     [Theory]
     [InlineData(OrderStatus.Started)]
+    [InlineData(OrderStatus.StockReservedFailed)]
+    public async Task OnStockReservedAsync_When_PreTokenSagaEventIsOutOfOrder_Then_DoesNothing(OrderStatus status)
+    {
+        // Arrange - the no-token step has the same guard as the paying one.
+        var (saga, _) = CreatePreTokenSaga(status);
+
+        // Act
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+
+        // Assert
+        AssertNoSideEffects(saga, status);
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Started)]
     [InlineData(OrderStatus.StockReserved)]
     [InlineData(OrderStatus.Completed)]
     public async Task OnStockFailedAsync_When_EventIsOutOfOrder_Then_DoesNothing(OrderStatus status)

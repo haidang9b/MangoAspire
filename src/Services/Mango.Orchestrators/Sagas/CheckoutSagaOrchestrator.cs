@@ -121,8 +121,12 @@ public class CheckoutSagaOrchestrator(
                 // rather than leave the stock reserved.
                 if (context is not null && context.PaymentToken is not { Length: > 0 })
                 {
-                    return new SagaStep(OrderStatus.PaymentFailed,
-                        saga => EnqueuePaymentCompensationAsync(saga, MissingPaymentTokenReason));
+                    return new SagaStep(OrderStatus.PaymentFailed, saga =>
+                    {
+                        // In the step, not the chooser, so a replay (which enqueues nothing) logs nothing.
+                        logger.LogWarning("Saga {SagaId}: no payment token (started before SEC-PCI-001); compensating", saga.Id);
+                        return EnqueuePaymentCompensationAsync(saga, MissingPaymentTokenReason);
+                    });
                 }
 
                 return new SagaStep(OrderStatus.StockReserved, async saga =>
