@@ -420,6 +420,46 @@ dead-lettered after it, card data included, so purging earlier is not enough.
 WAL archives and database backups taken before the change still contain card data; expire them
 under your retention policy.
 
+## Business-Invalid Commands
+
+A saga step that throws is dead-lettered, and the orchestrator never hears back, so the saga waits
+for ever with whatever it already holds. A step that cannot act on a command therefore answers with
+its failure event instead (BUG-COUPON-001). Only a command without a `CorrelationId` still fails
+validation: there is no saga to tell.
+
+| Service | Refused input | Answer |
+|---------|---------------|--------|
+| ShoppingCart.API (checkout) | Subtotal or total of zero or less; a coupon whose discount covers the subtotal | `400` before anything is published |
+| Payments.API | No payment token, an order total of zero or less, an empty order id | `PaymentFailedEvent` with the reason; the saga releases the stock and cancels the order |
+| Products.API (reserve) | No items, or a quantity of zero or less | `StockReservationFailedEvent`; the saga cancels the order |
+
+`ReserveProductStockCommand` and `ReleaseProductStockCommand` sum a product listed twice (two cart
+lines for one product) rather than failing on the duplicate.
+
+## Coupon Uses
+
+Coupon limits (expiry, minimum order, total and per-customer uses) are checked and a use is counted
+**at checkout**, before the saga starts: `CheckoutHandler` calls Coupons.API's internal
+`POST /api/coupon-redemptions` with the cart id and subtotal, and a refusal stops the checkout with
+`400` (see [endpoints.md](api/endpoints.md#couponsapi)). The use is counted once per cart.
+
+A checkout whose saga fails gives the use back:
+
+1. Every compensation path ends in Orders.API's `CancelOrder`, which publishes `OrderCancelledEvent`
+   with the order's `CartId` and `CouponCode` (the cart id comes from the `CartCheckedOutEvent` and
+   is stored on the order).
+2. Coupons.API consumes it from `orders.events` and marks that cart's redemption released, so it no
+   longer counts. `IdentifiedBehavior` records the event id in the same transaction, so a
+   redelivered event gives nothing back twice.
+
+Known limits:
+
+- A saga that fails before Orders creates the order cancels no order, so its use stays counted.
+- If ShoppingCart's own save fails after the use was counted, the use stays counted for that cart;
+  checking out the same cart again reuses it.
+- Orders created before this change carry no cart id; their cancellation gives nothing back, which
+  is correct because nothing was counted for them.
+
 ## Checkout Health Dashboard
 
 `GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)

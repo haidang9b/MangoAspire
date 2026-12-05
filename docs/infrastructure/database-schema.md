@@ -11,8 +11,8 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 - **`openidentitydb`**: Independent schema for the OpenIddict-based authentication service.
 - **`productdb`**: Master schema for Products, Catalog Types and store-wide Settings (see [Store settings](#store-settings)).
 - **`shoppingcartdb`**: Extremely transient database for storing cart session data.
-- **`orderdb`**: Master transaction log managing order states.
-- **`coupondb`**: Coupons (code, fixed discount amount, active flag), managed by admins through Coupons.API. Codes are unique.
+- **`orderdb`**: Master transaction log managing order states. `order_headers.cart_id` (nullable; empty on orders from before BUG-COUPON-001) records the checkout's cart, which `OrderCancelledEvent` carries back to Coupons.API.
+- **`coupondb`**: Coupons (code, fixed discount amount, active flag, and the optional limits: minimum order, expiry, total and per-customer uses), managed by admins through Coupons.API. Codes are unique. `coupon_redemptions` holds one row per checkout that used a coupon, unique per `(coupon_id, cart_id)`; a row counts toward the limits while `released_at` is null and is released when the checkout's order is cancelled. `processed_messages` de-duplicates those cancellations.
 - **`sagaorchestratorsdb`**: Saga state for `Mango.Orchestrators`.
 - **`chatagentdb`**: Conversation history for `ChatAgent.App`.
 

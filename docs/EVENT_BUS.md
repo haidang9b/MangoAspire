@@ -40,7 +40,7 @@ has no database), then publish like this:
 2.  **Routing**: The event's class name (e.g., `OrderCreatedEvent`) is used as the **Routing Key**.
 3.  **Delivery**: The message is sent to a RabbitMQ **Exchange** (named in `appsettings.json`, e.g., `orders-events`).
 4.  **Publisher confirms**: the publish channel has confirms and confirm tracking enabled, so `PublishAsync` completes only when the broker has accepted the message, and throws on a nack.
-5.  **Unroutable messages**: a message the broker confirms but cannot route to any queue (`basic.return` — usually the consumer has not bound its queue on this broker yet) throws `UnroutableEventException`, which the bus does not retry. The outbox keeps such a row `Pending` however long it takes — it is never marked `Failed` — retries it every `RetryMaxDelay` and logs a warning with the event type each time. Routing keys listed in `EventBus:UnroutableEvents` (events with no subscriber, e.g. `OrderCancelledEvent` in Orders.API) count as published instead.
+5.  **Unroutable messages**: a message the broker confirms but cannot route to any queue (`basic.return` — usually the consumer has not bound its queue on this broker yet) throws `UnroutableEventException`, which the bus does not retry. The outbox keeps such a row `Pending` however long it takes — it is never marked `Failed` — retries it every `RetryMaxDelay` and logs a warning with the event type each time. Routing keys listed in `EventBus:UnroutableEvents` (events with no subscriber) count as published instead. No service lists one today: `OrderCancelledEvent`, once listed by Orders.API, is consumed by Coupons.API since BUG-COUPON-001, so an unroutable copy is retried until Coupons.API binds its queue.
 6.  **Resilience**: each attempt may take at most `EventBus:PublishAttemptTimeout` (default 30 s), counted from when it has the publish channel — waiting for another publish does not count; a failed or timed-out attempt is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time (disposed asynchronously); then the exception surfaces to the caller. `PublishAsync(event, cancellationToken)` stops waiting and retrying when the token is cancelled.
 
 ### 2. Subscribing Flow
@@ -119,7 +119,7 @@ Configure the connection settings.
   "SubscriptionClientName": "orders-queue", // Queue Name
   "RetryCount": 5,
   "PublishAttemptTimeout": "00:00:30",      // Optional; per publish attempt
-  "UnroutableEvents": [ "OrderCancelledEvent" ], // Optional; published events nobody subscribes to
+  "UnroutableEvents": [ "SomeUnsubscribedEvent" ], // Optional; published events nobody subscribes to
 
   // Optional; stream consumers only. Defaults shown.
   "Stream": {
