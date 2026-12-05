@@ -518,7 +518,8 @@ public class CheckoutSagaOrchestratorTests
         // Act
         await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(stale.Id));
 
-        // Assert: only the losing attempt enqueued, and its failed save discarded that command.
+        // Assert: only the losing attempt enqueued. The real repository discards that command with
+        // the failed save (SagaRepositoryTests); the mock only shows no second enqueue follows.
         _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id), Times.Exactly(2));
         _savedStatuses.ShouldBeEmpty();
         _calls.ShouldBe(["enqueue CompleteOrderCommand"]);
@@ -540,7 +541,8 @@ public class CheckoutSagaOrchestratorTests
         // Act
         await _orchestrator.OnStockReservedAsync(new StockReservedEvent(stale.Id, stale.OrderId!.Value));
 
-        // Assert: the payment enqueued by the losing attempt went with its failed save.
+        // Assert: only the losing attempt enqueued the payment; the real repository discards it with
+        // the failed save (SagaRepositoryTests).
         _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id), Times.Exactly(2));
         _savedStatuses.ShouldBeEmpty();
         _calls.ShouldBe(["enqueue CreatePaymentCommand"]);
@@ -569,6 +571,28 @@ public class CheckoutSagaOrchestratorTests
     }
 
     [Fact]
+    public async Task OnOrderCreatedAsync_When_FirstSaveConflicts_Then_CommitsOneReserveStockWithStepId()
+    {
+        // Arrange: the real repository and outbox on one context; the first save loses to a
+        // concurrent update, so the retry runs on a cleared change tracker.
+        var databaseName = Guid.NewGuid().ToString();
+        var sagaId = await SeedSagaAsync(databaseName, OrderStatus.Started);
+        var failNextSave = new FailNextSaveInterceptor();
+        await using var dbContext = CreateInMemoryDbContext(databaseName, failNextSave);
+        failNextSave.Exception = new DbUpdateConcurrencyException("xmin changed");
+
+        // Act
+        await CreateOrchestrator(dbContext).OnOrderCreatedAsync(new OrderCreatedEvent(sagaId, Guid.NewGuid()));
+
+        // Assert
+        await using var check = CreateInMemoryDbContext(databaseName);
+        (await check.CheckoutSagaStates.SingleAsync()).StatusId.ShouldBe(OrderStatus.OrderCreated);
+        (await OutboxCommandsAsync<ReserveProductStockCommand>(check)).ShouldHaveSingleItem()
+            .Id.ShouldBe(SagaCommandId.For(sagaId, SagaCommandId.ReserveStock));
+        (await check.Set<OutboxMessage>().CountAsync()).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task OnStockReservedAsync_When_EverySaveConflicts_Then_ThrowsAfterMaxAttemptsAndSavesNothing()
     {
         // Arrange
@@ -579,7 +603,8 @@ public class CheckoutSagaOrchestratorTests
         // Act
         var act = () => _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
 
-        // Assert: each attempt's command went with its failed save.
+        // Assert: one enqueue per attempt; with the real repository each is discarded with its
+        // failed save (SagaRepositoryTests).
         await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
         _sagaRepositoryMock.Verify(r => r.GetAsync(saga.Id), Times.Exactly(CheckoutSagaOrchestrator.MaxTransitionAttempts));
         _savedStatuses.ShouldBeEmpty();
@@ -615,10 +640,17 @@ public class CheckoutSagaOrchestratorTests
         return failing.Object;
     }
 
-    private static SagaDbContext CreateInMemoryDbContext(string? databaseName = null) =>
-        new(new DbContextOptionsBuilder<SagaDbContext>()
-            .UseInMemoryDatabase(databaseName: databaseName ?? Guid.NewGuid().ToString())
-            .Options);
+    private static SagaDbContext CreateInMemoryDbContext(string? databaseName = null, FailNextSaveInterceptor? failNextSave = null)
+    {
+        var options = new DbContextOptionsBuilder<SagaDbContext>()
+            .UseInMemoryDatabase(databaseName: databaseName ?? Guid.NewGuid().ToString());
+        if (failNextSave is not null)
+        {
+            options.AddInterceptors(failNextSave);
+        }
+
+        return new SagaDbContext(options.Options);
+    }
 
     private static async Task<Guid> SeedSagaAsync(string databaseName, OrderStatus status)
     {
