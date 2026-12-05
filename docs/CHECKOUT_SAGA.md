@@ -219,7 +219,9 @@ Each handler compares the saga's status with its step:
 | `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
 
 - **Expected status:** enqueues the step's commands, then saves the new status; both commit in one
-  `SaveChangesAsync`. If that fails, neither is written, and the redelivered event runs the step.
+  `SaveChangesAsync`. If that fails, neither is written. The consumer dead-letters the message on
+  any exception, so the step runs again when it is replayed from the dead-letter queue, or when the
+  broker redelivers it after a crash before the ack.
 - **Already in the new status:** a replay. The step's commands were committed with that status and
   the outbox relay retries them until the broker confirms, so nothing is enqueued or saved.
 - **Any other status:** the event is stale or out of order. It logs at Information, acknowledges
@@ -233,6 +235,8 @@ like a replay. Two errors mean a lost race: a stale `xmin` (`DbUpdateConcurrency
 for two deliveries of the same step, the winner's outbox row with the same command id (a unique
 violation on `pk_outbox_messages`). `SaveAsync` rethrows the second as a
 `DbUpdateConcurrencyException`, so both take the retry path instead of dead-lettering the loser.
+It matches that constraint by name (read from the EF model); any other unique violation propagates
+unchanged.
 
 ### Command ids
 
@@ -276,7 +280,9 @@ processed-message store in Payments.API is a follow-up.
 
 - A replay re-sends nothing. An outbox row that ends `Failed` (`OutboxOptions.MaxAttempts`, about
   an hour of failed publishes) stays unsent until an operator acts on it
-  ([EVENT_BUS.md](EVENT_BUS.md#operating-it)); replaying the event does not help.
+  ([EVENT_BUS.md](EVENT_BUS.md#operating-it)); replaying the event does not help. The row can be
+  retried only while it keeps its payload (`OutboxOptions.FailedContentRetention`, 7 days); after
+  that, finish the step by hand.
 - Sagas saved by code from before the outbox (which saved, then published) may have lost a
   command. A replayed event finds the step's status and does nothing, so such a step is finished by
   hand (see Before deploying).
@@ -287,6 +293,11 @@ processed-message store in Payments.API is a follow-up.
 Master already runs the outbox (REL-OUTBOX-001). This version adds the deterministic command ids and
 the status guards, and closes the window in which a redelivered `OrderCreatedEvent` or
 `StockReservedEvent` reserved stock or charged a second time.
+
+Its migration `20261204172753_AddSagaIdempotency` sorts before `20261204181504_AddOutbox`, which
+master already applied. Apply it with the orchestrator's own `MigrateAsync` (it runs on start) or
+an idempotent script (`dotnet ef migrations script --idempotent`), never a delta script from
+`AddOutbox`: that one is empty and skips this migration.
 
 Drain or inspect the orchestrator's dead-letter queue, `orders-domain.queue.dlx` (bound to the
 fanout exchange `orders-domain.events.dlx`), before this version goes live. Do not replay old

@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:24:32Z
-updatedUtc: 2026-12-05T01:02:20Z
+updatedUtc: 2026-12-05T01:26:20Z
 completedUtc: null
 tags: [checkout-saga, idempotency, rabbitmq, payments, reliability]
 ---
@@ -103,15 +103,28 @@ the hook is gone. The partial unique index needs real Postgres: manual steps bel
   `20261204172753_AddSagaIdempotency` after the branch had been pushed once. The first version
   built the cart index as `status_id NOT IN (4, 6, 7, 8)` and ran a data clean-up that closed older
   unfinished duplicates as `Failed`. A database that applied that version keeps both: EF sees the
-  migration id as applied and never runs the new `Up`. Remedy on such a database: roll back to the
-  previous migration with `dotnet ef database update 20260206121627_Init --project
-  src/Services/Mango.Orchestrators/Mango.Orchestrators.csproj --startup-project
-  src/Services/Mango.Orchestrators/Mango.Orchestrators.csproj --connection "<that database>"`. This
-  runs `Down`, which drops both indexes and the `source_event_id` column. Then update again, either
-  with the same command without the migration name or by restarting the orchestrator
-  (`MigrateDatabaseAsync`). `Down` does not undo the clean-up, so rows it closed stay `Failed`. As
-  far as the lead knows, no database has applied the first version.
-- **Replay limits** (`docs/CHECKOUT_SAGA.md` → Known limits): replay recovery only covers a publish
+  migration id as applied and never runs the new `Up`. Remedy on such a database (revised in the
+  review follow-ups): replace the index by hand, in one transaction, so a failure keeps the old one:
+  ```sql
+  -- Rows that would block the new index; resolve them by hand first.
+  SELECT cart_id, count(*) FROM checkout_saga_states
+  WHERE status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL
+  GROUP BY cart_id HAVING count(*) > 1;
+
+  BEGIN;
+  DROP INDEX ix_checkout_saga_states_cart_id;
+  CREATE UNIQUE INDEX ix_checkout_saga_states_cart_id ON checkout_saga_states (cart_id)
+      WHERE status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL;
+  COMMIT;
+  ```
+  Do **not** roll back with `dotnet ef database update 20260206121627_Init` any more: since the
+  merge it also runs `AddOutbox`'s `Down`, which drops `outbox_messages` and every unsent command in
+  it. Rows the old clean-up closed stay `Failed`. As far as the lead knows, no database has applied
+  the first version.
+- ~~**Replay limits**~~ — superseded by the merge with master (Decisions → Merge with master): the
+  outbox, publisher confirms and the Polly fix landed with REL-OUTBOX-001, a replay now enqueues
+  nothing, and `IdentifiedBehavior` records inside the transaction, so the one-replica limit is
+  gone. Kept for history: replay recovery only covers a publish
   that throws. A message lost after `PublishAsync` returns needs publisher confirms plus the outbox
   (REL-OUTBOX-001). REL-OUTBOX-001 also replaces Polly's synchronous `Execute` overload in
   `RabbitMQEventBus.PublishAsync`; until then, async publish failures are not retried. Duplicate
@@ -119,21 +132,12 @@ the hook is gone. The partial unique index needs real Postgres: manual steps bel
   `IdentifiedBehavior` checks and records processed messages outside the handler's transaction.
 
 ### Deploy step
-Before deploying, drain or inspect the orchestrator's dead-letter queue `orders-domain.queue.dlx`
-(fanout exchange `orders-domain.events.dlx`; the name comes from
-`EventBus:SubscriptionClientName` = `orders-domain.queue` in
-`src/Services/Mango.Orchestrators/appsettings.json`). Do not replay old messages blindly:
-- An old `PaymentFailedEvent`: the previous code published release-stock and cancel-order with
-  random ids before saving. A replay now publishes them again under deterministic ids, so stock can
-  be released twice. Check the saga and stock first.
-- An old `StockReservationFailedEvent` whose saga holds legacy `Failed`: code from before
-  CHECKOUT-HEALTH-001 (`3a19370`) saved `Failed` before publishing `CancelOrderCommand`. The
-  replay is dropped, and if the cancel was lost the order stays `Processing`; cancel it by hand.
-  Master at `194aba7` saves `StockReservedFailed` there, and a replay on such a saga re-publishes
-  the cancel.
-- An old `CartCheckedOutEvent`: legacy sagas have no `source_event_id`; the cart rule refuses the
-  replay if the cart's saga is running or completed, and otherwise starts a new saga.
-The same steps are in `docs/CHECKOUT_SAGA.md` → Before deploying.
+Follow `docs/CHECKOUT_SAGA.md` → "Before deploying": it is the maintained version (rewritten for
+the outbox at the merge with master, where a replay re-sends nothing), and it covers the
+orchestrator's dead-letter queue `orders-domain.queue.dlx` (fanout exchange
+`orders-domain.events.dlx`, from `EventBus:SubscriptionClientName` = `orders-domain.queue` in
+`src/Services/Mango.Orchestrators/appsettings.json`) and how to apply the migration. The pre-merge
+version of this step said a replay re-publishes the cancel; that is no longer true.
 - **Expected merge conflicts:** `SagaDbContextModelSnapshot.cs` (SEC-PCI-001, REL-OUTBOX-001);
   `CheckoutSagaOrchestrator.cs` `OnStockReservedAsync` (SEC-PCI-001 changes the
   `CreatePaymentCommand` arguments next to the new `Id` initialiser); the `CardNumber`/`CVV`
@@ -291,6 +295,19 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
         `.agent/memory/domains/checkout-saga.md` → Idempotency (REL-SAGA-001); the stale "Known doc
         drift" note is gone because the doc is fixed. `scripts/sync-agent-harness.ps1 -Check`:
         `harness check: OK`
+- [x] **Step 5 — Review follow-ups (code review of `d57fa84`; PR #53 merged as `bb6706f`)**
+  - [x] I1: lost-race translation limited to named constraints — `SaveAsync` only
+        `pk_outbox_messages`, `TryStartAsync` only the saga's two unique indexes, names read from
+        the EF model; dead insert branch in `SaveAsync` removed
+  - [x] M1/M2: ticket's Deploy step points to the doc; Replay limits marked superseded; rollback
+        remedy replaced with hand-written DDL
+  - [x] M3/M6: `docs/CHECKOUT_SAGA.md` (dead-letter wording, `FailedContentRetention`, idempotent
+        migration script) and the spec's constraints
+  - [x] M4: TryStartAsync 23505 tests, InMemory retry test with the real repository and outbox,
+        test comments no longer overclaim
+  - [x] M5: spec outcome says one charge per saga from the orchestrator
+  - [x] Verification and spec ACs (AC-9 reworded, AC-15 to AC-19 appended) — Session Log
+        (2026-12-05, review follow-ups)
 
 ## Links
 - Branch: `fix/REL-SAGA-001-idempotent-saga` (from `origin/master` at `194aba7`; master has since
@@ -299,7 +316,8 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   `85069c0` docs(checkout-saga), `24e400e` review fix, `55bfccd` docs; after the merge with master:
   `f3fa1f2` (merge), `23202cc` fix(checkout-saga), `1fe4c56` docs(checkout-saga), `b6b7d79`
   docs(specs), then the ticket update
-- PRs: #53
+- PRs: #53 (merged as `bb6706f`); review follow-ups on `fix/REL-SAGA-001-review-followups`
+  (from `bb6706f`), no PR opened by instruction
 - Spec: [specs/saga-idempotency/](../../../specs/saga-idempotency/spec.md) (written after
   implementation, at the merge)
 - Files:
@@ -475,6 +493,32 @@ rebase. Conflicts: `docs/CHECKOUT_SAGA.md`, `SagaDbContextModelSnapshot.cs`, `Sa
   memory updated. `IdentifiedBehavior` now runs inside the transaction on master, so the old
   "one replica, dispatch concurrency 1" limit is gone from the docs.
 
+### Review follow-ups (code review of `d57fa84`, 2026-12-05)
+PR #53 was merged (`bb6706f`) while the review ran; the review approved it with findings, fixed on
+`fix/REL-SAGA-001-review-followups`.
+- **I1 — only named constraints are a lost race.** `SagaRepository.SaveAsync` translates a 23505
+  only when `PostgresException.ConstraintName` is the outbox primary key; `TryStartAsync` returns
+  `false` only for the saga's two unique indexes (`source_event_id`, partial `cart_id`). Any other
+  unique violation (the saga or outbox primary key in a start, a saga index in an update, a future
+  index, no constraint name) propagates unchanged, so an integrity error is not retried three times
+  and dead-lettered as "a concurrent update". Names are read from the EF model
+  (`FindPrimaryKey().GetName()`, `GetIndexes()…GetDatabaseName()`), not literals; a unit test pins
+  the Npgsql model's names to what PostgreSQL 16 reported (`pk_outbox_messages`,
+  `ix_checkout_saga_states_cart_id`, `ix_checkout_saga_states_source_event_id`), and the scratch run
+  shows `PostgresException.ConstraintName` carries them. TryStartAsync was limited rather than kept:
+  its outbox row's id derives from a fresh random saga id, so an outbox or saga primary-key
+  collision there is a bug, not a duplicate checkout. Rejected: matching `TableName` (would include
+  the saga primary key); literals (silently drift if a name changes).
+- **Dead insert branch removed.** Only the orchestrator calls `SaveAsync`, always after `GetAsync`;
+  sagas start only through `TryStartAsync`. A missing saga now throws `InvalidOperationException`
+  instead of being inserted without the duplicate checks.
+- **Test helper.** `FailNextSaveInterceptor` moved from a nested class in `SagaRepositoryTests` to
+  `tests/Services/Mango.Orchestrators.Tests/FailNextSaveInterceptor.cs`, so the orchestrator's
+  InMemory retry test uses the same one.
+- **Docs kept tight** (PR #55 / SEC-PCI-001 edits the same files in parallel): only the lines the
+  review named in `docs/CHECKOUT_SAGA.md` plus one paragraph in "Before deploying", one bullet in
+  the memory file.
+
 ## Gotchas
 - Npgsql maps `IsRowVersion()` on a `uint` to `xmin` (type `xid`) even under the snake-case naming
   convention. The scaffolded migration contains `AddColumn("xmin", ...)`, but the Npgsql SQL
@@ -491,6 +535,12 @@ rebase. Conflicts: `docs/CHECKOUT_SAGA.md`, `SagaDbContextModelSnapshot.cs`, `Sa
   `DbUpdateConcurrencyException`: the batch's `UPDATE … WHERE xmin` affects 0 rows, and the
   `INSERT` of the same command id then fails, which is what EF reports.
 - `git show origin/master:<path>` in Git Bash needs `MSYS_NO_PATHCONV=1`, or the path is mangled.
+- `IKey.GetName()` / `IIndex.GetDatabaseName()` work on the runtime model, but EF InMemory has no
+  relational naming: its model says `PK_outbox_messages` and `IX_CheckoutSagaState_CartId` (no
+  DbSet table name, even with `UseSnakeCaseNamingConvention`). Tests that fake a Postgres error
+  read the names from the test context's model; one test checks the Npgsql model's real names.
+- `dotnet ef migrations script 20261204181504_AddOutbox` (a delta from master's last migration) is
+  empty because `AddSagaIdempotency` sorts earlier; use `--idempotent` or `MigrateAsync`.
 - A scratch Postgres without Docker: `initdb -U postgres --auth=trust` into a temp folder and
   `pg_ctl -o "-p 55433"`; `pg_ctl start -w` holds the calling shell's pipe until the server stops.
 
@@ -578,3 +628,43 @@ rebase. Conflicts: `docs/CHECKOUT_SAGA.md`, `SagaDbContextModelSnapshot.cs`, `Sa
 - Commits: `f3fa1f2` merge, `23202cc` fix(checkout-saga) same-step outbox id collision,
   `1fe4c56` docs(checkout-saga) EVENT_BUS/memory, `b6b7d79` docs(specs), then this ticket update.
   Pushed to `origin/fix/REL-SAGA-001-idempotent-saga` (PR #53), no force.
+
+### 2026-12-05 (review follow-ups)
+- PR #53 merged as `bb6706f` during the review of `d57fa84` (approved, findings I1, M1–M6).
+  Branch `fix/REL-SAGA-001-review-followups` from `origin/master` at `bb6706f`. Decisions → Review
+  follow-ups.
+- Red checks: matching any 23505 again (old filter) -> `Failed!  - Failed:     7, Passed:    73`
+  (`SaveAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged` ×4,
+  `TryStartAsync_When_OtherUniqueViolation_Then_RethrowsUnchanged` ×3); no tracker clear on a
+  concurrency conflict -> `Failed!  - Failed:     2, Passed:    78`
+  (`OnOrderCreatedAsync_When_FirstSaveConflicts_Then_CommitsOneReserveStockWithStepId`,
+  `SaveAsync_When_ConcurrencyConflict_Then_ClearsTrackerSoNoEnqueuedCommandIsSavedLater`). Green after.
+- Scratch Postgres 16, a separate cluster on port 55437 (scratchpad `rel-saga-followup/`, stopped
+  afterwards), database migrated with `dotnet ef database update` (`Done.`), throwaway console
+  program against this branch:
+  - `1 SAME-STEP RACE: loser returned normally`, `1 SAME-STEP RACE: saga Completed, complete-order rows 1`,
+    `1 RAW: DbUpdateException <- PostgresException 23505 constraint=pk_outbox_messages`
+  - `2 START RACE: A started = True`, `2 START RACE: B started = False, B tracked entries = 0`,
+    `2 RAW: DbUpdateException <- PostgresException 23505 constraint=ix_checkout_saga_states_cart_id`
+  - `3 OTHER VIOLATION: SaveAsync threw DbUpdateException <- PostgresException 23505 constraint=ix_checkout_saga_states_cart_id`
+    (a failed saga moved back to active while its cart has an active saga: propagated, not retried)
+  - `dotnet ef migrations script 20261204181504_AddOutbox`: a 3-byte file (BOM only).
+    `dotnet ef migrations script --idempotent` applied with `psql` to a master-state database
+    (Init + AddOutbox): history `20260206121627_Init`, `20261204172753_AddSagaIdempotency`,
+    `20261204181504_AddOutbox`; indexes `ix_checkout_saga_states_cart_id`,
+    `ix_checkout_saga_states_source_event_id`, `pk_checkout_saga_states`.
+  - Rollback remedy DDL (Risks) on a database with the first version's index
+    (`WHERE (status_id <> ALL (ARRAY[4, 6, 7, 8]))`): duplicates query `(0 rows)`, then
+    `BEGIN` / `DROP INDEX` / `CREATE INDEX` / `COMMIT` -> `... WHERE ((status_id <> ALL (ARRAY[4, 6, 8])) AND (source_event_id IS NOT NULL))`;
+    `outbox_table_kept 1`.
+- `dotnet build MangoAspire.sln --no-incremental`: `108 Warning(s)`, `0 Error(s)`; warning lines
+  identical to the `d57fa84` build (= `bb6706f`'s tree): 0 new.
+- `dotnet test MangoAspire.sln`: 490 passed, 0 failed (Payments.API.Tests 2,
+  Mango.Infrastructure.Tests 35, Coupons.API.Tests 43, EventBus.RabbitMQ.Tests 11, Orders.API.Tests 9,
+  Mango.Orchestrators.Tests 80, Products.API.Tests 74, ShoppingCart.API.Tests 19,
+  ChatAgent.App.Tests 217), e.g.
+  `Passed!  - Failed:     0, Passed:    80, Skipped:     0, Total:    80, Duration: 3 s - Mango.Orchestrators.Tests.dll (net11.0)`.
+- `dotnet format --verify-no-changes MangoAspire.sln --include <5 changed .cs files>`: exit 0.
+- `dotnet ef migrations has-pending-model-changes` (saga): `No changes have been made to the model since the last migration.`
+- `scripts/sync-agent-harness.ps1 -Check`: `harness check: OK`.
+- Not run (instruction): AppHost, Docker, e2e; no PR opened.

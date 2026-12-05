@@ -9,8 +9,9 @@ Shouldly in `tests/Services/Mango.Orchestrators.Tests`:
   real `SagaRepository` and `DbContextOutbox` for multi-delivery flows (one `SagaDbContext` per
   delivery where the scope matters).
 - `Repositories/SagaRepositoryTests.cs`: `TryStartAsync` rules, and the change-tracker clearing on a
-  refused start or a failed save, with a save interceptor that throws the exceptions Postgres
-  raises.
+  refused start or a failed save, with a save interceptor (`FailNextSaveInterceptor`) that throws
+  the exceptions Postgres raises, constraint name included; which unique violations count as a lost
+  race; and the constraint names of a Npgsql-configured model.
 - `Sagas/SagaCommandIdTests.cs`: determinism and the RFC 4122 test vector.
 - `tests/EventBus.RabbitMQ.Tests/RabbitMQEventBusTests.cs`: the removed fault hook.
 
@@ -37,6 +38,11 @@ against the AppHost.
 | AC-12 |              |             |     x      |   x    |     |
 | AC-13 |      x       |             |            |        |     |
 | AC-14 |              |             |            |        |  x  |
+| AC-15 |      x       |             |            |   x    |     |
+| AC-16 |      x       |             |            |   x    |     |
+| AC-17 |      x       |             |            |        |     |
+| AC-18 |      x       |             |            |        |     |
+| AC-19 |              |             |            |   x    |     |
 
 ## Scenarios
 - Priority 1 (main flow): a new checkout starts one saga and commits its `CreateOrderCommand`; each

@@ -2,7 +2,7 @@
 
 **Status:** in-review
 **Owner:** Dang Phan
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-05 (review follow-ups)
 
 > Written after implementation, from the ticket's Plan, Decisions and verification evidence, once
 > the branch was merged with master's transactional outbox (REL-OUTBOX-001); the acceptance
@@ -28,8 +28,9 @@ together. Without deterministic ids and status guards it could not stop a redeli
 change closes that window.
 
 ## User & outcome
-- **Shopper:** one checkout gives one order, one stock reservation and one charge, however often
-  the broker redelivers a message or the checkout button is pressed.
+- **Shopper:** one checkout gives one order, one stock reservation and one charge per saga from the
+  orchestrator (one `CreatePaymentCommand`), however often the broker redelivers a saga event or the
+  checkout button is pressed. Payments.API itself does not de-duplicate yet (see Out).
 - **Operator:** a redelivered, late or out-of-order saga event is logged and acknowledged with no
   side effect, and the dead-letter queue no longer fills with checkouts that contain a magic string.
 
@@ -64,12 +65,16 @@ change closes that window.
 - **Migration order:** `20261204172753_AddSagaIdempotency` sorts before master's
   `20261204181504_AddOutbox` although it merges after it. It keeps its timestamp: the branch was
   pushed, and the AppHost's Postgres is persistent, so a database may already have applied it. EF
-  Core applies a pending migration that sorts before an applied one.
+  Core applies a pending migration that sorts before an applied one. Deploy with `MigrateAsync`
+  (the orchestrator runs it on start) or `dotnet ef migrations script --idempotent`, never a delta
+  script from `AddOutbox`: that one is empty and skips `AddSagaIdempotency`.
 - **Outbox:** the orchestrator's commands and the saga state share the scoped `SagaDbContext`, so
   one `SaveChangesAsync` writes both. The outbox relay delivers each committed command at least
   once; consumers de-duplicate on the command id (`IdentifiedBehavior`, inside the transaction).
 - **Architecture:** `Mango.Orchestrators` keeps its sanctioned saga repository; Postgres-specific
-  error handling stays in it.
+  error handling stays in it. It treats a unique violation as a lost race only on the constraints
+  named in the EF model: `pk_outbox_messages` when saving a step, the saga's two unique indexes when
+  starting a saga. Any other unique violation propagates.
 - No new endpoint, no frontend change, no new configuration.
 
 ## Open questions
