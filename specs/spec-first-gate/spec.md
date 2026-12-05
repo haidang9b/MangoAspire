@@ -42,8 +42,9 @@ evidence, as a finding.
   user-facing behaviour.
 - The approval gate itself (`status: awaiting_approval`, then approval): unchanged.
 - Writing specs for the grandfathered tickets.
-- Checking that a spec is approved, or that its content fits the change. The lint checks only that
-  the spec exists, is linked and is complete; the reviewer judges the content.
+- Checking in the lint that a spec is approved, that its content fits the change, or that it was
+  committed before the code. The lint checks only that the spec exists, is linked and is complete;
+  the reviewer judges the content and checks the commit order (AC-14).
 
 ## Constraints & assumptions
 - Harness and docs only: no change under `src/` or `tests/Services/`.

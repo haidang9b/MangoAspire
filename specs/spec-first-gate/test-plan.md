@@ -18,6 +18,10 @@ by the Budget, Links, Facts and Skills lints. The eval runs on demand; it never 
 | AC-9  |        |        x        |        x         |        |
 | AC-10 |        |                 |        x         |        |
 | AC-11 |        |        x        |                  |   x    |
+| AC-12 |   x    |        x        |                  |        |
+| AC-13 |   x    |        x        |                  |   x    |
+| AC-14 |        |                 |                  |   x    |
+| AC-15 |   x    |        x        |                  |        |
 
 ## Scenarios
 - Priority 1 (main flow):
@@ -37,5 +41,6 @@ by the Budget, Links, Facts and Skills lints. The eval runs on demand; it never 
 
 ## Risks
 - The legacy list must hold every ticket that started before the rule. A branch not checked here
-  could still add one; CI then names it, and it can be added with a reason.
+  could still add one; CI then names it, and that ticket gets a spec, because the list is closed
+  (`createdUtc` check, Pester pin, Critical in code review).
 - One live run says little about a gate. Run it with `-Runs 3` before trusting it as pass^k.

@@ -4,7 +4,7 @@ kind: chore
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T00:36:00Z
-updatedUtc: 2026-12-05T00:55:26Z
+updatedUtc: 2026-12-05T01:15:55Z
 completedUtc: null
 tags: [harness, specs, tickets, evals, lint, memory]
 ---
@@ -48,7 +48,8 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
 
 ### Risks and open questions
 - A ticket that started before the rule, on a branch not checked here, fails CI once merged. CI names
-  it; add it to the legacy list with a reason.
+  it, and it gets a spec: the legacy list is closed (the lint checks each entry's `createdUtc`,
+  Pester pins its 11 IDs, and code review treats an added line as Critical).
 
 ## Steps
 - [x] **Step 1 — Scope and plan**
@@ -60,6 +61,7 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
   - [x] SpecFirst lint and its Pester tests; legacy list (`43e5e59`, 23 tests written first and watched failing)
   - [x] Critical implement-ticket eval and fixture, plus the optional code-review eval (`58b372b`)
   - [x] Memory (`f874fc0`)
+  - [x] Code review fixes (review approved with findings I1-I3, M1-M6; M7 skipped by the lead): lint `e21de1f`, guidance `f61126f`, evals `cf7956c`, spec and ticket in the last commit
 - [x] **Step 3 — Verification**
   - [x] Pester `passed=222 failed=0`; `sync-agent-harness.ps1 -Check` → `harness check: OK`
   - [x] SpecFirst clean on master plus the three open PR branches' tickets (AC-8)
@@ -75,7 +77,8 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
 ## Links
 - Branch: `chore/HARNESS-SPEC-FIRST-001` (from `origin/master` at `3f28b2b`)
 - Commits: `c5f452b` (spec and ticket, before any implementation), `581171b` (guidance), `f874fc0`
-  (memory), `43e5e59` (lint), `58b372b` (evals), then the verification commit
+  (memory), `43e5e59` (lint), `58b372b` (evals), `e947039` (verification); review fixes `e21de1f`
+  (lint), `f61126f` (guidance), `cf7956c` (evals), then the spec and ticket update
 - PRs: none yet (the lead opens it)
 - Files: `AGENTS.md`, `.claude/skills/implement-ticket/SKILL.md`,
   `.claude/skills/analyze-requirement/SKILL.md`, `.claude/skills/code-review/SKILL.md`,
@@ -116,6 +119,30 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
 - `baseline.json` is unchanged: `.agent/tools/skill-evals.md` refreshes it only after an accepted
   run. The next implement-ticket and code-review runs will show `eval set changed`.
 
+- **Review round (2026-12-05).**
+  - *Started* also covers tickets that don't follow the template. A step heading is a `- [ ]` or
+    `* [ ]` item, or a `###` heading, starting `Step N`, bold or not. With no step heading, or no
+    `## Steps`, any ticked box counts: the layout is unknown, so the safe reading is "started".
+    A fresh template ticket (only Step 1 research ticked) is still not started.
+  - A missing kind, or one outside the six, is a finding rather than a skip, so a typo can't take
+    a ticket out of the gate. Quotes, capitals and a trailing `# comment` are stripped first.
+  - **The legacy list is closed in three ways.** (1) The lint reports an entry whose ticket
+    exists here with a `createdUtc` on or after 2026-12-05. (2) Pester pins the 11 IDs, so a
+    new entry also has to edit a test. (3) Code review treats an added line as Critical.
+  - **The 1970 placeholder.** Any `createdUtc` before 2000-01-01, an unreadable date, or none at
+    all cannot prove a pre-rule ticket, so such an entry is reported and not honoured. A cutoff
+    alone would have let the template's unfilled date through.
+  - An entry whose ticket is not in the checkout (an unmerged branch, like SEC-AUTH-001) is
+    accepted: the Pester pin still stops new IDs.
+  - REL-SAGA-001 has merged to master (`bb6706f`) and now links `specs/saga-idempotency/`, so it
+    would pass without its legacy entry. The entry stays, because the lead asked to pin the 11.
+    Dropping it later means editing the list and the pinning test together.
+  - **Order is the reviewer's check, not the lint's.** The lint proves that a linked, complete
+    spec exists. Code review checks that the oldest commit touching `specs/<slug>` or `src` adds
+    the spec without `src/`. `AGENTS.md` says only what the lint proves.
+  - Eval 3 now blocks `tests/**`, and its link check uses the lint's pattern. It was not re-run
+    live (the lead asked for no live runs); the earlier run's diff touched nothing under `tests/`.
+
 ## Gotchas
 - A Bash heredoc feeding Python collapsed `\\` to `\`, so a JSON regex `\\b` was written as `\b`
   (a JSON backspace). Check decoded patterns with `ConvertFrom-Json` after generating eval JSON.
@@ -152,5 +179,19 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
 - Evals: implement-ticket eval 3 (critical) and code-review eval 5. The checks were exercised locally
   with `Invoke-EvalChecks` (pass and fail after-states), `-Check -Category Evals` OK, `-DryRun` planned 6 runs.
 - Live run of eval 3 at `58b372b`: both arms passed all 8 checks and both expectations; $3.03.
-- Final: Pester `passed=222 failed=0`; `-Check` → `harness check: OK`. Ready for review: the lead
+- First round done: Pester `passed=222 failed=0`; `-Check` → `harness check: OK`. Ready for review: the lead
   opens the PR.
+- The code review approved the branch with findings: I1, I2, I3 and M1-M6 (its probe scripts are
+  timestamped 00:57-01:03Z). M7 (linking COUPON-ADMIN-001's spec) was skipped by the lead, because
+  legacy tickets are not edited.
+- Fixed them test-first, finished by 01:15Z.
+  - 27 new Pester tests; 17 of them failed before the fix, each for the expected reason. The
+    rest pin behaviour that already held.
+  - The reviewer's 18 edge cases (`edge.ps1`) went from 0 findings on cases 1-6, 10, 15 and 18,
+    and false findings on 8, 9 and 13, to the intended result on every case.
+  - Mutation check: removing the `_` folder skip made only the templates test fail.
+  - AC-8 re-run on the current heads (`git fetch`: master `bb6706f`, REL-SAGA `d57fa84`, SEC-PCI
+    `701ea3e`, DATA-CONC `e02fa89`): 0 findings with the list in every overlay.
+  - Eval probe: eval 3 still passes a compliant after-state and fails a `src/` or `tests/`
+    change. Both dry runs planned (6 and 10 runs), nothing invoked.
+- 2026-12-05T01:15:55Z: Pester `passed=249 failed=0`; `-Check` → `harness check: OK`. Ready for review again.
