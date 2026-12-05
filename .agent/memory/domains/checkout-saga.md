@@ -46,8 +46,8 @@ Note the order: the order is created **before** stock is reserved.
 - `ReleaseProductStock` is an atomic `ExecuteUpdateAsync` increment per product (id order), not a
   read-modify-write: it never conflicts. EF InMemory cannot run `ExecuteUpdate`, so it has no unit
   test; it was proven against Postgres.
-- Admin edits: `ProductDto.Version` → `UpdateProduct.Command.Version` (optional) is set as the
-  token's original value, so a stale admin form → `DataVerificationException` (400). Without it
+- Admin edits: the `Version` on `ProductDto` → the optional `Version` on `UpdateProduct.Command` is
+  set as the token's original value, so a stale admin form → `DataVerificationException` (400). Without it
   (Mango.Web), only the read→save window is checked. `DeleteProduct` conflict → 400 too.
 - Gotcha: `IdentifiedBehavior` sits outside `TxBehavior` and calls `SaveChangesAsync` on the same
   scoped `DbContext` after the handler returns. Entities a handler leaves tracked and modified (for
