@@ -1,11 +1,11 @@
 ---
 id: DATA-CONC-001
 kind: bug
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-05T01:59:38Z
-completedUtc: null
+updatedUtc: 2026-12-05T03:19:13Z
+completedUtc: 2026-12-05T02:59:19Z
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
 
@@ -224,7 +224,7 @@ results are under Session Log.
   docs(memory) ticket + memory · `7fa10a3` fix(products) regenerate migration after rebase ·
   `2233063` docs(ticket) evidence · `7fdac5c` fix(products) address review findings · the ticket
   commit after it
-- PRs: PR #54
+- PRs: PR #54 (squash-merged as `cf97aba`); CI test-order fix on `fix/DATA-CONC-001-orders-model-test-order`
 - Merge with master (`3f28b2b`): merge commit `2f1e5ee`; follow-ups `2a968d2` docs(memory),
   `67b1afe` docs(specs), `e02fa89` docs(ticket)
 - Merge-review fixes and master `bb6706f` (REL-SAGA-001): merge `51d248f`, `5792fec`
@@ -481,6 +481,10 @@ tests. The lead asked for both designs to hold; choices below were mine.
 - ~~Should the admin product form round-trip `Version`?~~ — resolved by review fix 1 for the SPA.
   Mango.Web's admin form still omits it (old behaviour).
 - Saga-state concurrency (the backlog's "and to the saga state") is REL-SAGA-001's, per the brief.
+- Follow-up: `OrdersDbContext.OnModelCreating` sets the process-wide `Npgsql.EnableLegacyTimestampBehavior`
+  switch, but EF's Npgsql type mapping reads it before `OnModelCreating` runs. EF therefore maps
+  `DateTime` with the switch off (as the snapshot does), while the Npgsql ADO layer may see it on.
+  Decide on purpose: drop the switch, or set it at startup and add a migration for the column types.
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -746,3 +750,15 @@ tests. The lead asked for both designs to hold; choices below were mine.
       Payments 2. Total 494, 0 failed.
     - `dotnet format --verify-no-changes --include <the 3 changed .cs files>` → exit 0.
     - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`.
+- 2026-12-05 (lead): CI's `.NET build & test` failed on #54 and then on master `cf97aba`:
+  `OrdersDbContextTests.HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse`
+  was `True` on GitHub only. Root cause: `OrdersDbContext.OnModelCreating` sets the process-wide
+  `Npgsql.EnableLegacyTimestampBehavior` switch, and the provider's type mapping reads it before
+  `OnModelCreating` runs. When an InMemory Orders test builds the model first, the switch is already on
+  for the first Npgsql model, `DateTime` maps differently and the snapshot comparison reports changes.
+  Proof (scratch probe): Npgsql model first -> `pending=False`; switch set first -> `pending=True`;
+  switch set then reset -> `pending=False`. Fix (test only): the model tests run in a non-parallel
+  collection (after the parallel ones) and reset the switch to what the service and dotnet-ef see.
+  Red: with only the collection, the test failed 3/3 locally with CI's exact failure; green: 22/22 in
+  5 runs, and 2/2 alone. PR #54 merged as `cf97aba`; status completed, spec shipped. AC-17 (the stale
+  admin form message) is still a manual browser check.

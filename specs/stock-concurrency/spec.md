@@ -1,6 +1,6 @@
 # Stock concurrency and one cart per user
 
-**Status:** in-review
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-05
 
