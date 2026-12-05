@@ -1,0 +1,132 @@
+# Acceptance criteria
+
+Each item is a checkable, observable statement. If it isn't testable, rewrite it.
+Number ACs once; after approval, never renumber them; append new ones instead. Tick an AC (`[x]`)
+only with cited evidence: a test name, or a command plus its output line. Write it on an indented
+sub-item, with each test or command in backticks:
+
+    - [x] AC-1: Given ..., when ..., then ...
+      - Evidence: `dotnet test` -> Passed: 12. xUnit `Handle_When_Valid_Then_Saves`.
+
+- [x] AC-1: Given a shopper checks out a cart with a card, when ShoppingCart.API publishes
+  `CartCheckedOutEvent`, then the event carries a `tok_…` payment token and the card's last four
+  digits, and has no card number, CVV or expiry field; the token is random, so the same card checked
+  out twice gets two different tokens, and it never contains the card number.
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 29, Failed: 0.
+    xUnit `HandleAsync_When_CheckoutSucceeds_Then_PublishesPaymentTokenAndLast4InsteadOfCard`,
+    `HandleAsync_When_SameCardChecksOutTwice_Then_PublishesDifferentTokens`,
+    `CartCheckedOutEvent_When_Inspected_Then_HasNoCardDataProperty`.
+- [x] AC-2: Given a card number with spaces or dashes, when the checkout handler derives
+  `CardLast4`, then it holds the last four digits only (`4111 1111 1111 1234` gives `1234`); given
+  fewer than four digits, `CardLast4` is `null` and the payment token is still set.
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 29, Failed: 0.
+    xUnit `HandleAsync_When_CheckoutSucceeds_Then_PublishesPaymentTokenAndLast4InsteadOfCard`,
+    `HandleAsync_When_CardNumberHasFewerThanFourDigits_Then_PublishesNullCardLast4`.
+- [x] AC-3: Given a checkout request with an empty card number or an empty CVV, when ShoppingCart.API
+  validates it, then validation fails on that field (returned as `400 Bad Request` by the existing
+  validation pipeline); with both present it passes.
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 29, Failed: 0.
+    xUnit `Validate_When_CardDetailMissing_Then_FailsOnThatField`, `Validate_When_CardDetailsPresent_Then_IsValid`.
+- [x] AC-4: Given a `CartCheckedOutEvent`, when the orchestrator starts the saga, then the stored
+  `context_data` holds the payment token and no card number, CVV or expiry; given an event queued
+  before the change (with card fields), the saga still starts and its stored state holds no card data.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `StartAsync_When_CartCheckedOut_Then_StoresContextWithTokenAndNoCardData`,
+    `StartAsync_When_PreTokenMessageArrives_Then_StartsSagaAndStoresNoCardData`.
+- [x] AC-5: Given a checkout event, when Orders.API creates the order, then the order keeps the
+  card's last four digits only: `OrderHeader` has no card number, CVV, expiry or payment-token
+  property, and the database schema matches that model.
+  - Evidence: `dotnet test tests/Services/Orders.API.Tests/Orders.API.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `HandleAsync_When_ValidCommand_Then_CreatesOrderAndPublishesEvent`,
+    `OrderHeader_When_Inspected_Then_StoresNoCardDataOrToken`.
+    `dotnet ef migrations has-pending-model-changes --project src/Services/Orders.API/Orders.API.csproj --startup-project src/Services/Orders.API/Orders.API.csproj`
+    -> "No changes have been made to the model since the last migration."
+- [x] AC-6: Given a `CreateOrder` command, when Orders.API validates it, then `CardLast4` is accepted
+  only as exactly four ASCII digits or `null`; three digits, five digits, letters or a full card
+  number are rejected.
+  - Evidence: `dotnet test tests/Services/Orders.API.Tests/Orders.API.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `Validate_When_CardLast4Given_Then_ValidOnlyForFourDigitsOrNull`.
+- [x] AC-7: Given stock is reserved, when the orchestrator publishes `CreatePaymentCommand` and
+  Payments.API turns it into `ProcessPayment.Command`, then both carry the payment token and the
+  last four digits, and neither type has a card number, CVV or expiry field.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `OnStockReservedAsync_When_StockReserved_Then_PublishesPaymentCommandWithTokenAndLast4`.
+    `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 16, Failed: 0.
+    xUnit `HandleAsync_When_CommandReceived_Then_SendsProcessPaymentWithTokenAndLast4`,
+    `CreatePaymentCommand_When_Inspected_Then_HasNoCardDataProperty`, `Command_When_Inspected_Then_HasNoCardDataProperty`.
+- [x] AC-8: Given ShoppingCart's checkout command (which still holds the card) or Orders'
+  `CreateOrder.Command`, when the logging, validation and transaction behaviours handle it, then
+  their log entries name the command type and contain no request body: no card number or CVV for
+  checkout, no payment token or e-mail for the order.
+  - Evidence: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 29, Failed: 0.
+    xUnit `HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNoCardData`,
+    `HandleAsync_When_LoggingBehaviorRunsCheckoutCommand_Then_LogsNoCardData`,
+    `HandleAsync_When_ValidationBehaviorRunsCheckoutCommand_Then_LogsNoCardData`.
+    `dotnet test tests/Services/Orders.API.Tests/Orders.API.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `HandleAsync_When_CommandRuns_Then_LogsTypeNameButNoRequestBody`.
+- [x] AC-9: Given a saga started before the change (scrubbed state, no payment token), when its
+  stock is reserved, then the orchestrator publishes no `CreatePaymentCommand`; it releases the
+  stock, cancels the order with the reason `Saga started before SEC-PCI-001: no payment token` and
+  saves `PaymentFailed`. Earlier steps of such a saga (stock reservation) still run without errors.
+  - Evidence: `dotnet test tests/Services/Mango.Orchestrators.Tests/Mango.Orchestrators.Tests.csproj` -> Passed: 17, Failed: 0.
+    xUnit `OnStockReservedAsync_When_ContextPredatesPaymentToken_Then_CompensatesInsteadOfPaying`,
+    `OnOrderCreatedAsync_When_ContextPredatesPaymentToken_Then_ReservesStockWithoutThrowing`,
+    `OnPaymentFailedAsync_When_ContextPredatesPaymentToken_Then_ReleasesStockAndCancelsOrder`.
+- [x] AC-10: Given a `CreatePaymentCommand` without a payment token (queued before the change, card
+  fields included), when Payments.API handles it, then it passes validation, is never charged, and
+  publishes `PaymentFailedEvent` with `Payment declined: no payment token`, even when payments are
+  configured to succeed.
+  - Evidence: `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 16, Failed: 0.
+    xUnit `HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard`,
+    `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`,
+    `HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed`.
+- [ ] AC-11: Given a shopper on Mango.Web's checkout page, when they submit with the card number or
+  the CVV empty, then the browser blocks the submit and no checkout request is sent.
+  - Not yet verified: in Mango.Web, open Cart → Checkout, clear the card number (then, separately,
+    the CVV) and submit; the browser shows its required-field prompt and ShoppingCart.API receives
+    no `POST /api/carts/checkout`.
+- [ ] AC-12: Given a shopper on Mango.Web's checkout page, when ShoppingCart.API rejects the
+  checkout, then the page is shown again with the message "We could not place your order. Please
+  check your details, including the card number and CVV, and try again."
+  - Not yet verified: in Mango.Web, remove the `required` attribute from the CVV input with the
+    browser's dev tools, submit with an empty CVV, and check the message appears in the page's
+    alert banner (`TempData["Error"]`, rendered by `_Layout.cshtml`) above the re-shown form.
+- [ ] AC-13: Given `order_headers` rows written before the change, when the Orders migration
+  `ReplaceCardDataWithLast4` runs, then each row's `card_last4` holds the last four digits of its old
+  card number (separators ignored, `null` below four digits), and the `card_number`, `cvv` and
+  `expiry_month_year` columns are gone.
+  - Not yet verified: on a copy of a pre-change `orderdb` with orders whose card numbers are
+    `4111 1111 1111 1111` and `12-3`, apply the migration; `card_last4` reads `1111` and `NULL`, and
+    `\d order_headers` lists no card column.
+- [ ] AC-14: Given `checkout_saga_states` rows written before the change, when the saga migration
+  `ScrubCardDataFromContext` runs, then no `context_data` holds a `CardNumber`, `CVV` or
+  `ExpiryMonthYear` key, and its other keys are unchanged.
+  - Not yet verified: on a copy of a pre-change `sagaorchestratorsdb`, apply the migration;
+    `SELECT count(*) FROM checkout_saga_states WHERE context_data::jsonb ?| ARRAY['CardNumber','CVV','ExpiryMonthYear']`
+    returns 0, and a sampled row keeps `CartId`, `OrderTotal` and `CartDetails`.
+- [x] AC-15: Given the full stack on a fresh database with every migration applied, when a customer
+  checks out a cart through the gateway, then the saga reaches payment succeeded; and a checkout
+  event in the new shape for more than the stock stops at stock reservation.
+  - Evidence: `pnpm --dir tests/e2e test` -> "22 passed" (run by the lead against this branch on an
+    isolated stack with an empty database): "the saga records how far each checkout got › a checkout
+    through the cart completes and counts as payment succeeded", "› a checkout for more than the stock
+    stops at stock reservation" (the latter publishes the new event shape with `publishCartCheckedOut`).
+
+## Non-functional
+- [x] Security (PCI DSS 3.3.1.2, 3.5.1): no card number, CVV or expiry field remains in Orders.API,
+  Mango.Orchestrators, Payments.API or Mango.Events, outside migration history.
+  - Evidence: `grep -rniE "CardNumber|\bCVV\b|ExpiryMonthYear" src/Services/Orders.API src/Services/Mango.Orchestrators src/Services/Payments.API src/Shared/Mango.Events --include=*.cs --exclude-dir=Migrations --exclude-dir=bin --exclude-dir=obj`
+    -> no output, exit 1 (no matches).
+- [x] Security: no new endpoint or unauthenticated surface; no route, the HTTP checkout contract
+  (`Mango.RestApis`) or the SPA changed.
+  - Evidence: `git diff --name-only origin/master...HEAD -- 'src/**/Routes/**' src/Shared/Mango.RestApis src/UI/mango-ui`
+    -> no output (0 files).
+
+## Out of scope (reminder)
+- A real tokeniser or payment provider; Payments.API stays simulated.
+- Purging dead-letter queues, `VACUUM FULL`, and expiring backups and WAL archives: operator steps
+  in `docs/CHECKOUT_SAGA.md` → "Operator clean-up", tracked under the spec's Open questions.
+- Changing the HTTP checkout contract or the SPA: the card still reaches ShoppingCart.API once.
+- Restoring card data: both migrations are one-way.
+- Completing checkouts started before the change: they are compensated, not paid.
+- The unused DTOs `CheckoutHeaderDto` and `CheckOutCartRequestDto` (CHORE-CLEANUP-001).

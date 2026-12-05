@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:22:37Z
-updatedUtc: 2026-12-04T17:56:58Z
+updatedUtc: 2026-12-05T00:22:09Z
 completedUtc: null
 tags: [pci, checkout, saga, orders, payments, logging, migrations]
 ---
@@ -178,7 +178,8 @@ Out:
     `Behaviours/TransactionBehaviorTests.cs`; Payments `ProcessPaymentTests.cs`, new
     `IntegrationHandlers/CreatePaymentCommandHandlerTests.cs`; Orchestrators
     `CheckoutSagaOrchestratorTests.cs`; e2e helper `tests/e2e/support/api.ts`
-- Docs: `docs/CHECKOUT_SAGA.md`
+- Docs: `docs/CHECKOUT_SAGA.md`; spec `specs/checkout-card-data/` (spec, acceptance criteria,
+  test plan; written after implementation)
 - Memory: `.agent/memory/domains/checkout-saga.md`
 
 ## Decisions
@@ -323,3 +324,12 @@ Review fixes (code review: "merge after fixes"; the lead chose to fix all five):
   tests by temporarily restoring the pre-fix files. Committed as
   `fix(checkout): address SEC-PCI-001 review findings (SEC-PCI-001)`; not pushed. Status stays
   `awaiting_approval`.
+- Spec `specs/checkout-card-data/` added after implementation: the change is user-facing, so
+  implement-ticket Step 1 wanted one, and it had been missed. Written from the Plan, Decisions and
+  evidence above; ACs ticked only with cited evidence. Re-ran for it: the four affected test
+  projects (ShoppingCart 29, Orders 17, Payments 16, Orchestrators 17 passed, 0 failed),
+  `has-pending-model-changes` for Orders and the saga ("No changes have been made to the model
+  since the last migration.") and the card-field grep (no matches); AC-15 cites the lead's e2e run
+  (`pnpm --dir tests/e2e test` -> "22 passed", empty database). Open, with the manual check
+  written on each: AC-11/AC-12 (Mango.Web required fields and error message) and AC-13/AC-14 (data
+  migrations on existing rows).
