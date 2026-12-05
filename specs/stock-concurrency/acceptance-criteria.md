@@ -55,15 +55,14 @@ events as `outbox_messages` rows and ends with `ALL CHECKS PASSED`. It was run a
   strategy re-runs it on the same context, then the stock is decremented once, not twice.
   - Evidence: `dotnet test MangoAspire.sln` on the merged tree -> Products.API.Tests `Passed: 83`, Failed: 0. xUnit `HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce` (also asserts one outbox row).
     Master's `TxBehavior` also clears the change tracker per attempt: xUnit `HandleAsync_When_ExecutionStrategyRetriesAFailedAttempt_Then_RetryStartsWithACleanChangeTracker`.
-- [ ] AC-6: Given a customer whose cart is empty and a product in stock, when they add it to the
+- [x] AC-6: Given a customer whose cart is empty and a product in stock, when they add it to the
   cart and check out, then the checkout completes through payment; and when a checkout asks for more
   than the stock, then it stops at stock reservation.
-  - Not yet re-verified after the master merge: the checkout now runs through the outbox relay.
-    Pre-merge: `pnpm --dir tests/e2e test` -> "47 passed" (the lead's run against this branch
-    before the merge): "a checkout through the cart completes and counts as payment succeeded",
-    "a checkout for more than the stock stops at stock reservation". Re-run
-    `pnpm --dir tests/e2e test` on the merged branch. Unit, merged tree:
-    `HandleAsync_When_StockAvailable_Then_DecreasesStockAndPublishesEvent`,
+  - Evidence: `pnpm --dir tests/e2e test` against this branch at `2b2028a` (merged with master
+    `bb6706f`; the lead's run on an isolated AppHost with throwaway volumes, 2026-12-05) ->
+    `47 passed (59.6s)`, including "a checkout through the cart completes and counts as payment
+    succeeded" and "a checkout for more than the stock stops at stock reservation". Unit, merged
+    tree: `HandleAsync_When_StockAvailable_Then_DecreasesStockAndPublishesEvent`,
     `HandleAsync_When_StockInsufficient_Then_ReturnsErrorAndPublishesFailedEvent`.
 - [x] AC-22: Given a reservation of two products where the second product changes between the
   reservation's read and its save (the first product's `UPDATE` matches, the second's does not),
