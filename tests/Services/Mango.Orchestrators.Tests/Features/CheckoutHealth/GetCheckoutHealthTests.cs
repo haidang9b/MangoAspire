@@ -43,6 +43,33 @@ public class GetCheckoutHealthTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_SagasCompletingOrTimedOut_Then_CountsCompletingAsInProgressAndTimedOutApart()
+    {
+        // Arrange (REL-SAGA-002): CompletingOrder is paid but not confirmed by Orders yet; TimedOut
+        // was compensated by the sweeper.
+        await SeedAsync(OrderStatus.CompletingOrder, 2);
+        await SeedAsync(OrderStatus.TimedOut, 3);
+        await SeedAsync(OrderStatus.Completed, 4);
+
+        // Act
+        var result = await HandleAsync();
+
+        // Assert
+        var health = result.Data.ShouldNotBeNull();
+        health.CheckedOut.ShouldBe(9);
+        health.OrderCreated.ShouldBe(6);        // CompletingOrder + Completed; TimedOut stopped at an unknown step
+        health.StockReserved.ShouldBe(6);
+        health.PaymentSucceeded.ShouldBe(4);    // the Completed tile: only once Orders confirmed
+        health.InProgress.ShouldBe(2);
+        health.FailedByTimeout.ShouldBe(3);
+        health.FailedAtStockReservation.ShouldBe(0);
+        health.FailedAtPayment.ShouldBe(0);
+        health.FailedAtUnknownStep.ShouldBe(0);
+        (health.PaymentSucceeded + health.InProgress + health.FailedAtStockReservation + health.FailedAtPayment
+            + health.FailedAtUnknownStep + health.FailedByTimeout).ShouldBe(health.CheckedOut);
+    }
+
+    [Fact]
     public async Task HandleAsync_When_SagasInUnusedStatuses_Then_CountsThemAsInProgress()
     {
         // Arrange: the saga never sets these today, but a row in them must not be dropped.
@@ -77,6 +104,7 @@ public class GetCheckoutHealthTests
         health.FailedAtStockReservation.ShouldBe(0);
         health.FailedAtPayment.ShouldBe(0);
         health.FailedAtUnknownStep.ShouldBe(0);
+        health.FailedByTimeout.ShouldBe(0);
     }
 
     private Task<Mango.Core.Domain.ResultModel<Mango.Orchestrators.Dtos.CheckoutHealthDto>> HandleAsync()

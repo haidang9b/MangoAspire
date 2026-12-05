@@ -148,6 +148,7 @@
       "description": "Bước mà mỗi lượt thanh toán thất bại không vượt qua được.",
       "failedAtStockReservation": "Giữ hàng trong kho",
       "failedAtPayment": "Thanh toán",
+      "failedByTimeout": "Hết thời gian chờ",
       "failedAtUnknownStep": "Không rõ bước",
       "detail": "{{percent}} số lượt thất bại",
       "unknownHint": "thất bại trước khi hệ thống ghi lại bước",

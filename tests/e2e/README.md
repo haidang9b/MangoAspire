@@ -32,7 +32,7 @@ and set `E2E_BROWSER_CHANNEL=chromium`.
 | File | Covers |
 |---|---|
 | `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each role's cookies and the SPA's sessionStorage (its OIDC user) to `.auth/` (git-ignored). Playwright's storage state leaves sessionStorage out, so specs that open signed-in pages import `test` from `support/fixtures.ts`, which restores it. |
-| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
+| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation that gives the customer the cart back (REL-SAGA-002), the admin dashboard matching the API (including the timed-out bucket), the customer redirect. |
 | `tests/coupons.spec.ts` | COUPON-ADMIN-001: 401 / 403 on the admin coupon endpoints and an open lookup by code; create, duplicate and malformed codes, discount and status changes through the API; a coupon deactivated after it was applied is refused at checkout and on re-apply; the `/admin/coupons` page (create, edit, deactivate, reactivate; malformed codes, extra decimals and duplicate codes caught in the form without a request, in English and Vietnamese) and the customer redirect. |
 | `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
 | `tests/low-stock.spec.ts` | LOW-STOCK-001: `/api/settings` through the gateway (401 anonymous, 403 customer, admin only) and the public `/api/products/stock-levels` (whole catalogue, lowest first, strictly-below flag, 400 on invalid values), the inventory chart against the API (bars, threshold line, summary, "Low stock" icon and text on exactly the low rows), a direct visit styled, 375 px, Vietnamese labels, saving the threshold and seeing it on Inventory at once, the inline rule in EN and VI, a non-400 save failure, and the customer redirect. |
@@ -47,7 +47,9 @@ The tests use the seed **customer** account and change real data:
 - each run empties that customer's cart, then places one order for 1 unit of the first product in
   stock (stock goes down by 1);
 - the over-stock case publishes a `CartCheckedOutEvent` straight to the `carts.events` exchange
-  (the cart rejects more than the stock up front), which creates a cancelled order;
+  (the cart rejects more than the stock up front), which creates a cancelled order; the failed
+  checkout restores that product into the customer's cart (capped at 100), and the test empties the
+  cart again afterwards;
 - the checkout-health counters only ever grow;
 - coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
   made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
@@ -56,6 +58,10 @@ The tests use the seed **customer** account and change real data:
 
 Payment failures are not covered here: they need `PaymentOptions:PaymentSucceeded=false` in
 Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cover that path.
+
+Saga timeouts are not covered either: the default timeout is 15 minutes. To check one by hand, start
+the orchestrator with `SagaTimeout__Timeout=00:00:30` and get a saga stuck (see
+`docs/CHECKOUT_SAGA.md`, Timeouts); `tests/Services/Mango.Orchestrators.Tests` covers each stuck state.
 
 ## Settings
 

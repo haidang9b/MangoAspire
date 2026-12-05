@@ -148,6 +148,7 @@
       "description": "The step each failed checkout could not get past.",
       "failedAtStockReservation": "Stock reservation",
       "failedAtPayment": "Payment",
+      "failedByTimeout": "Timed out",
       "failedAtUnknownStep": "Unknown step",
       "detail": "{{percent}} of failed checkouts",
       "unknownHint": "failed before the step was recorded",

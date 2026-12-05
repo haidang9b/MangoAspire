@@ -8,7 +8,7 @@ import './AdminCheckoutHealthPage.css';
 
 /** The saga's steps, in the order it runs them. */
 const STEPS = ['checkedOut', 'orderCreated', 'stockReserved', 'paymentSucceeded'] as const;
-const FAILURES = ['failedAtStockReservation', 'failedAtPayment', 'failedAtUnknownStep'] as const;
+const FAILURES = ['failedAtStockReservation', 'failedAtPayment', 'failedByTimeout', 'failedAtUnknownStep'] as const;
 
 interface BarRow {
     key: string;
@@ -83,7 +83,7 @@ interface HealthReportProps {
 
 function HealthReport({ health, formatCount, formatPercent }: HealthReportProps) {
     const { t } = useTranslation();
-    const failed = health.failedAtStockReservation + health.failedAtPayment + health.failedAtUnknownStep;
+    const failed = FAILURES.reduce((sum, failure) => sum + health[failure], 0);
 
     const stepRows: BarRow[] = STEPS.map((step, index) => {
         const count = health[step];
