@@ -1,5 +1,7 @@
 ﻿using Microsoft.Extensions.Diagnostics.HealthChecks;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 
 namespace EventBus.RabbitMQ.Tests;
 
@@ -86,6 +88,87 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         // Assert
         consuming.Status.ShouldBe(HealthStatus.Healthy);
         channelClosed.Status.ShouldBe(HealthStatus.Unhealthy);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_ConnectionDropsDuringSetup_Then_WaitsForItAgainAndConsumes()
+    {
+        // Arrange - the connection closes between the IsOpen check and the declares: not a
+        // configuration error, so it must not leave the consumer Failed for good.
+        _connection.SetupSequence(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new AlreadyClosedException(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED")))
+            .ReturnsAsync(_channel.Object);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Healthy);
+        bus.ConsumingSince.ShouldNotBeNull();
+        _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Theory]
+    [InlineData(403, "ACCESS_REFUSED")]
+    [InlineData(406, "PRECONDITION_FAILED")]
+    public async Task StartAsync_When_ChannelRefusesTheSetup_Then_ReportsUnhealthyWithoutRetrying(int replyCode, string replyText)
+    {
+        // Arrange - a channel-level refusal is a configuration error; retrying would not help.
+        _connection
+            .Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Peer, (ushort)replyCode, replyText)));
+        using var bus = CreateBus();
+
+        // Act
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Unhealthy);
+        _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConsumingSince_When_ConsumerStartsThenItsChannelCloses_Then_IsSetResetAndRestarted()
+    {
+        // Arrange - the saga sweeper waits for an unbroken consuming period (REL-SAGA-002, OQ-8).
+        using var bus = CreateBus();
+        var beforeStart = bus.ConsumingSince;
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Act
+        var consuming = bus.ConsumingSince;
+        _channel.SetupGet(c => c.IsOpen).Returns(false);
+        var channelClosed = bus.ConsumingSince;
+        _channel.SetupGet(c => c.IsOpen).Returns(true);
+        var reopened = bus.ConsumingSince;
+
+        // Assert
+        beforeStart.ShouldBeNull();
+        consuming.ShouldNotBeNull();
+        channelClosed.ShouldBeNull();
+        reopened.ShouldNotBeNull();
+        reopened.Value.ShouldBeGreaterThanOrEqualTo(consuming.Value);
+    }
+
+    [Fact]
+    public async Task ConsumingSince_When_SetupFails_Then_StaysNull()
+    {
+        // Arrange
+        _connection
+            .Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        using var bus = CreateBus();
+
+        // Act
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert
+        bus.ConsumingSince.ShouldBeNull();
     }
 
     private static Task<HealthCheckResult> CheckAsync(RabbitMQEventBus bus)

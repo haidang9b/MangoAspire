@@ -32,6 +32,7 @@ public static class RabbitMQDependencyInjectionExtensions
         builder.Services.AddSingleton<IEventBus, RabbitMQEventBus>();
 
         builder.Services.AddSingleton<IHostedService>(sp => (RabbitMQEventBus)sp.GetRequiredService<IEventBus>());
+        builder.Services.AddSingleton<IEventBusConsumerStatus>(sp => (RabbitMQEventBus)sp.GetRequiredService<IEventBus>());
 
         // Served by ServiceDefaults' /health (not /alive): a consumer that could not start fails it.
         builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
