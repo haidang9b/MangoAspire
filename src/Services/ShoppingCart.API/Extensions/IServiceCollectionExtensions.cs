@@ -4,6 +4,7 @@ using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.Outbox;
+using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,9 @@ public static class IServiceCollectionExtensions
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TxBehavior<,>));
+            // Inside the transaction, so RestoreCart's processed-message row commits with the cart.
+            services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
+            services.AddProcessedMessages<ShoppingCartDbContext>();
 
 
             services.AddValidatorsFromAssembly(typeof(Program).Assembly);
