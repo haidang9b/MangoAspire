@@ -1,7 +1,9 @@
-﻿using Mango.Infrastructure.Outbox;
+﻿using EventBus.Events;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using ShoppingCart.API.Features.Carts.Checkout;
+using System.Text.Json;
 
 namespace ShoppingCart.API.Tests.Features.Carts;
 
@@ -248,6 +250,87 @@ public class CheckoutHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_PublishesPaymentTokenAndLast4InsteadOfCard()
+    {
+        // Arrange
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+
+        var published = CaptureEnqueuedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111 1111 1111 1234", "737"), CancellationToken.None);
+
+        // Assert
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.PaymentToken.ShouldNotBeNull();
+        checkedOut.PaymentToken.ShouldStartWith("tok_");
+        checkedOut.PaymentToken.Length.ShouldBeGreaterThan("tok_".Length);
+        checkedOut.PaymentToken.ShouldNotContain("4111111111111234");
+        checkedOut.CardLast4.ShouldBe("1234");
+        JsonSerializer.Serialize(checkedOut).ShouldNotContain("4111111111111234");
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_SameCardChecksOutTwice_Then_PublishesDifferentTokens()
+    {
+        // Arrange - a token derived from the card (e.g. a hash) would repeat; a random one must not.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+
+        var published = CaptureEnqueuedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+
+        // Assert
+        published.Count.ShouldBe(2);
+        published[0].PaymentToken.ShouldNotBe(published[1].PaymentToken);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CardNumberHasFewerThanFourDigits_Then_PublishesNullCardLast4()
+    {
+        // Arrange
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+
+        var published = CaptureEnqueuedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("12-3", "1"), CancellationToken.None);
+
+        // Assert
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.CardLast4.ShouldBeNull();
+        checkedOut.PaymentToken.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Theory]
+    [InlineData("CardNumber")]
+    [InlineData("CVV")]
+    [InlineData("ExpiryMonthYear")]
+    public void CartCheckedOutEvent_When_Inspected_Then_HasNoCardDataProperty(string cardField)
+    {
+        // Arrange
+        var properties = typeof(CartCheckedOutEvent).GetProperties();
+
+        // Act & Assert - the event is stored by the saga and queued in RabbitMQ.
+        properties.ShouldNotContain(p => string.Equals(p.Name, cardField, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task HandleAsync_When_CartNotFound_Then_ThrowsDataVerificationException()
     {
         // Arrange
@@ -271,6 +354,37 @@ public class CheckoutHandlerTests
         // Act & Assert
         await Should.ThrowAsync<DataVerificationException>(async () =>
             await handler.HandleAsync(requestDto, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_OutboxRowHoldsNoCardData()
+    {
+        // Arrange - the real outbox: its row is what outbox_messages stores and the relay publishes.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartAsync(userId, price: 10.00m, count: 1);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, new DbContextOutbox(_dbContext), _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111 1111 1111 1234", "737"), CancellationToken.None);
+
+        // Assert
+        await using var check = CreateContext();
+        var row = await check.Set<OutboxMessage>().SingleAsync();
+        row.Content.ShouldNotBeNull();
+        row.Content.ShouldNotContain("4111111111111234");
+        row.Content.ShouldNotContain("4111 1111 1111 1234");
+        row.Content.ShouldNotContain("12/30");
+        row.Content.ShouldNotContain("CardNumber", Case.Insensitive);
+        row.Content.ShouldNotContain("CVV", Case.Insensitive);
+        row.Content.ShouldNotContain("ExpiryMonthYear", Case.Insensitive);
+
+        var checkedOut = row.Deserialize().ShouldBeOfType<CartCheckedOutEvent>();
+        checkedOut.PaymentToken.ShouldNotBeNull();
+        checkedOut.PaymentToken.ShouldStartWith("tok_");
+        checkedOut.CardLast4.ShouldBe("1234");
     }
 
     [Fact]
@@ -350,6 +464,31 @@ public class CheckoutHandlerTests
             CVV = "1",
             ExpiryMonthYear = "1",
             OrderTotal = 60.00m
+        }
+    };
+
+    private List<CartCheckedOutEvent> CaptureEnqueuedEvents()
+    {
+        var published = new List<CartCheckedOutEvent>();
+        _outboxMock
+            .Setup(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()))
+            .Callback<IntegrationEvent>(e => published.Add((CartCheckedOutEvent)e));
+
+        return published;
+    }
+
+    private static CheckoutDto CreateCheckout(string cardNumber, string cvv) => new()
+    {
+        CheckoutRequestDto = new CheckoutRequestDto
+        {
+            FirstName = "Test",
+            LastName = "User",
+            Email = "test@user.com",
+            Phone = "1234567890",
+            CardNumber = cardNumber,
+            CVV = cvv,
+            ExpiryMonthYear = "12/30",
+            OrderTotal = 10.00m
         }
     };
 

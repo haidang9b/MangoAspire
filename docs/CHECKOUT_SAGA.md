@@ -214,6 +214,7 @@ Each handler compares the saga's status with its step:
 |-------|-----------------|------------|----------|
 | `OrderCreatedEvent` | `Started` | `OrderCreated` | `ReserveProductStockCommand` |
 | `StockReservedEvent` | `OrderCreated` | `StockReserved` | `CreatePaymentCommand` |
+| `StockReservedEvent`, saga without a payment token (see Payment Data) | `OrderCreated` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
 | `StockReservationFailedEvent` | `OrderCreated` | `StockReservedFailed` | `CancelOrderCommand` |
 | `PaymentSucceededEvent` | `StockReserved` | `Completed` | `CompleteOrderCommand` |
 | `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
@@ -319,6 +320,105 @@ messages from it blindly:
 - **`CartCheckedOutEvent`:** sagas saved by the previous code have no `source_event_id`, so a
   replay cannot find its own saga. If that saga is running or completed, the cart rule refuses the
   replay; if it failed, or none was saved, the replay starts a new saga.
+
+## Payment Data
+
+Card details never travel past `ShoppingCart.API`. `POST /api/carts/checkout` still accepts
+`CardNumber`, `CVV` and `ExpiryMonthYear` (`CheckoutRequestDto`); a missing `CardNumber` or `CVV`
+returns `400 Bad Request`. `CheckoutHandler` then replaces the card with two fields:
+
+| Field | Value |
+|-------|-------|
+| `PaymentToken` | A random, opaque `tok_…` value. It is never derived from the card number. |
+| `CardLast4` | The card's last four digits, ignoring spaces and dashes; `null` if it has fewer than four. |
+
+`CartCheckedOutEvent` and `CreatePaymentCommand` carry only these two fields, so the saga's
+`ContextData`, the `outbox_messages` rows that carry them (`content` is the serialised message) and
+the Orders table (`order_headers.card_last4`, validated as four digits) hold no card number, CVV or
+expiry. Payments.API is simulated: it succeeds or fails according to
+`PaymentOptions.PaymentSucceeded`.
+
+In production the browser would send the card to the payment provider's tokenisation endpoint,
+and only the token would reach `ShoppingCart.API`.
+
+### Checkouts started before the token
+
+These data migrations purge card data stored before the change:
+
+| Migration | Service | Rows |
+|-----------|---------|------|
+| `ReplaceCardDataWithLast4` | Orders.API | `order_headers`: backfills `card_last4`, then overwrites and drops the card columns |
+| `ScrubCardDataFromContext` | Mango.Orchestrators | `checkout_saga_states.context_data` |
+| `ScrubCardDataFromOutbox` | ShoppingCart.API | `outbox_messages.content` (`CartCheckedOutEvent`) |
+| `ScrubCardDataFromOutbox` | Mango.Orchestrators | `outbox_messages.content` (`CreatePaymentCommand`, and `CreateOrderCommand`'s nested `Event`) |
+
+The two outbox migrations matter because the relay does not clear such rows on its own: a Failed
+row keeps its payload for `Outbox:FailedContentRetention` (7 days), and a Pending row for an
+unroutable message is never pruned. A scrubbed Pending row is still published, as a message without
+a token.
+
+The three JSON scrubs parse only rows whose text holds a card key, and they read a NUL character (written
+`\u0000`, which PostgreSQL's `jsonb` rejects) as U+FFFD, so one such row cannot stop a service from
+starting. Rows without card keys are never rewritten.
+
+Sagas and messages from that time have no `PaymentToken`, so they cannot pay, but they never strand
+stock:
+
+- Old messages still deserialise; their card fields are ignored and never stored.
+- At the payment step the orchestrator finds no token and runs the payment-failure compensation
+  (release stock, cancel order, status `PaymentFailed`) with the reason
+  `Saga started before SEC-PCI-001: no payment token`. It is one guarded transition from
+  `OrderCreated`, like the other steps (see State guards): one save, deterministic command ids, and
+  a replayed `StockReservedEvent` changes nothing.
+- Payments.API declines a `CreatePaymentCommand` without a token by publishing
+  `PaymentFailedEvent` (`Payment declined: no payment token`) instead of rejecting it, so the saga
+  compensates the same way.
+
+### Operator clean-up
+
+Run these once, **after the new services are deployed and the old backlog has drained** (the
+queues below are empty of pre-change traffic). A message still queued at deploy can be
+dead-lettered after it, card data included, so purging earlier is not enough.
+
+1. Purge the dead-letter queues of the three services that consumed card data: `orders-domain.queue.dlx`
+   (Mango.Orchestrators), `orders.queue.dlx` (Orders.API) and `payments.queue.dlx` (Payments.API).
+   Use the RabbitMQ management UI (Queues → queue → Purge Messages) or:
+
+   ```bash
+   rabbitmqctl purge_queue orders-domain.queue.dlx
+   rabbitmqctl purge_queue orders.queue.dlx
+   rabbitmqctl purge_queue payments.queue.dlx
+   ```
+
+2. Check the outbox. The `ScrubCardDataFromOutbox` migrations strip the card from rows written by
+   a build that had the outbox but not the payment token; a row enqueued by an old instance after
+   they ran would still hold it. Expect 0 in `shoppingcartdb` and `sagaorchestratorsdb`:
+
+   ```sql
+   SELECT count(*) FROM outbox_messages
+   WHERE content LIKE '%"CardNumber"%' OR content LIKE '%"CVV"%' OR content LIKE '%"ExpiryMonthYear"%';
+   ```
+
+   If it is not 0, an old instance wrote those rows after the migration ran. Run the `UPDATE` from
+   that service's `ScrubCardDataFromOutbox` migration again (it touches only rows that still hold a
+   card key, so a repeat is safe), then check again. `dotnet ef migrations script
+   <previous migration> <ScrubCardDataFromOutbox migration>` prints it.
+
+3. Optional: rewrite the tables so old row versions are gone now rather than after autovacuum.
+   `VACUUM FULL` locks the table while it runs.
+
+   ```sql
+   -- orderdb
+   VACUUM FULL order_headers;
+   -- sagaorchestratorsdb
+   VACUUM FULL checkout_saga_states;
+   VACUUM FULL outbox_messages;
+   -- shoppingcartdb
+   VACUUM FULL outbox_messages;
+   ```
+
+WAL archives and database backups taken before the change still contain card data; expire them
+under your retention policy.
 
 ## Checkout Health Dashboard
 

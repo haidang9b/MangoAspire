@@ -73,7 +73,14 @@ public class CheckoutHandler(
                 cartHeader.UserId, checkOutHeader.OrderTotal, orderTotal);
         }
 
-        // 3. Build the event that starts the checkout saga.
+        // 3. Simulated tokenisation: the card stops here. In a real system the browser sends the
+        // card straight to the payment provider and only the token reaches our API. The token is
+        // random, never derived from the card number, so nothing downstream can recover the card.
+        var paymentToken = $"tok_{Guid.NewGuid():N}";
+        var cardLast4 = GetCardLast4(checkOutHeader.CardNumber);
+
+        // 4. Build the event that starts the checkout saga. It carries the token and the last four
+        // digits only, so the outbox row written below holds no card data either.
         var checkedOutEvent = new CartCheckedOutEvent
         {
             UserId = cartHeader.UserId,
@@ -85,10 +92,9 @@ public class CheckoutHandler(
             // Server-computed values, not the client's. Everything downstream — the orchestrator,
             // Orders and Payments — treats this event as authoritative.
             CouponCode = couponCode ?? string.Empty,
-            CardNumber = checkOutHeader.CardNumber,
-            CVV = checkOutHeader.CVV,
+            PaymentToken = paymentToken,
+            CardLast4 = cardLast4,
             DiscountTotal = discountTotal,
-            ExpiryMonthYear = checkOutHeader.ExpiryMonthYear,
             OrderTotal = orderTotal,
             PickupDate = checkOutHeader.PickupDate,
             CartTotalItems = cartHeader.CartDetails.Sum(x => x.Count),
@@ -102,7 +108,7 @@ public class CheckoutHandler(
             }).ToList()
         };
 
-        // 4. Clear the cart and record the event in one SaveChangesAsync: both commit or neither
+        // 5. Clear the cart and record the event in one SaveChangesAsync: both commit or neither
         // does. The outbox relay publishes the event once the transaction has committed.
         dbContext.CartHeaders.Remove(cartHeader);
         outbox.Enqueue(checkedOutEvent);
@@ -110,5 +116,13 @@ public class CheckoutHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return ResultModel<bool>.Create(true);
+    }
+
+    /// <summary>The card's last four digits, ignoring spaces and dashes; null if it has fewer.</summary>
+    private static string? GetCardLast4(string? cardNumber)
+    {
+        var digits = new string((cardNumber ?? string.Empty).Where(char.IsAsciiDigit).ToArray());
+
+        return digits.Length >= 4 ? digits[^4..] : null;
     }
 }

@@ -13,3 +13,15 @@
 # commit that is already in history.
 07004df9c09f069cd52c5d1a2ec7b3a067b67465:docker-compose.yml:curl-auth-user:21
 07004df9c09f069cd52c5d1a2ec7b3a067b67465:docker-compose.yml:curl-auth-user:25
+
+# generic-api-key, SEC-PCI-001 test fixtures, commits 641f08f and 0052dd1. The matched value is
+# `tok_0123456789abcdef0123456789abcdef`, a made-up payment token in unit tests: Payments is
+# simulated, no provider issues tokens, and the value grants nothing. Nothing to rotate. Later
+# commits use `tok_test_0001`, whose entropy (about 2.8) is below the rule's 3.5 threshold, so
+# these six entries only cover the commits already in history.
+641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Mango.Orchestrators.Tests/Sagas/CheckoutSagaOrchestratorTests.cs:generic-api-key:7
+641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Payments.API.Tests/Features/ProcessPaymentTests.cs:generic-api-key:29
+641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Payments.API.Tests/Features/ProcessPaymentTests.cs:generic-api-key:58
+641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Orders.API.Tests/Features/Orders/CreateOrderTests.cs:generic-api-key:35
+641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Payments.API.Tests/IntegrationHandlers/CreatePaymentCommandHandlerTests.cs:generic-api-key:27
+0052dd10cd0d230d1f14aa5ecbb394168cde218a:tests/Services/Orders.API.Tests/Features/Orders/CreateOrderTests.cs:generic-api-key:109

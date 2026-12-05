@@ -10,7 +10,8 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
   commands and reacts to events.
 - `Entities/CheckoutSagaState.cs` — persisted state (`EntityBase<Guid>`): `Id` (= the
   `CorrelationId`), `CartId`, `SourceEventId?` (the `Id` of the `CartCheckedOutEvent`; null on rows from
-  before REL-SAGA-001), `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`),
+  before REL-SAGA-001), `OrderId?`, `UserId`, `ContextData` (JSON of `CartCheckedOutEvent`,
+  PascalCase keys),
   `StatusId` (`OrderStatus` enum, declared in `Enums/CheckoutStatus.cs`; stored as int, so new values
   are appended only), `UpdatedDate`, `Version` (`xmin` concurrency token). `CartCreated` and
   `PaymentInitiated` are never set.
@@ -54,6 +55,39 @@ Note the order: the order is created **before** stock is reserved.
 - Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
   never marked Failed (a warning per attempt), except routing keys listed in
   `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
+
+## Payment data (SEC-PCI-001)
+
+- The card stops at ShoppingCart's `CheckoutHandler`, which publishes a random `PaymentToken`
+  (`tok_…`, never derived from the card) and `CardLast4` instead. The HTTP checkout contract still
+  takes the card, so no client changed.
+- Events, `ContextData`, outbox rows, Orders (`CardLast4` only) and Payments (token only) hold no
+  card data. The saga persists the whole event, and every outbox row stores its message serialised
+  by runtime type (`CreateOrderCommand` nests the event), so any field added to it is stored too.
+- `PaymentToken` is deliberately optional (not `required`) so pre-change rows and messages still
+  deserialise. Scrubbed rows are not like new ones: they have no token and can never pay. At the
+  payment step `OnStockReservedAsync` sends them down the payment-failure compensation
+  (`PaymentFailed`, reason "Saga started before SEC-PCI-001: no payment token"), and Payments
+  declines a token-less `CreatePaymentCommand` with `PaymentFailedEvent` rather than a validation
+  error, because a validation error dead-letters the message and strands the reserved stock.
+  It is one guarded transition `OrderCreated` → `PaymentFailed` (no intermediate `StockReserved`
+  row): `TransitionAsync`'s `chooseStep` overload picks the target status and commands from the
+  loaded saga on each attempt, so the release/cancel use the usual step ids, retry on `xmin`, and a
+  replay is a no-op.
+- Pre-change dead-letter queues need a manual purge after deploy; steps in `docs/CHECKOUT_SAGA.md`.
+  Outbox rows written before the token (master between REL-OUTBOX-001 and SEC-PCI-001) are
+  scrubbed by `ScrubCardDataFromOutbox` (ShoppingCart, saga; the saga one also strips
+  `CreateOrderCommand`'s nested `Event`). The relay alone would not: Failed rows keep `content` 7
+  days and unroutable Pending rows are never pruned. Keys are PascalCase (outbox uses default
+  `System.Text.Json` options); a scrubbed Pending row is published as a token-less message.
+- **`jsonb` rejects `\u0000`** (System.Text.Json's escape for a NUL, which a checkout field can
+  carry). Any SQL that casts these JSON text columns must not hit such a row: the three scrubs parse
+  only rows whose text holds a card key (LIKE) and turn `\u0000` into U+FFFD first, setting
+  escaped backslashes aside as chr(1) so a typed `\\u0000` survives.
+- Migration order: `ReplaceCardDataWithLast4` / `ScrubCardDataFromContext` (`20261204172…`) sort
+  before REL-SAGA-001's `…172753` and REL-OUTBOX-001's `…181…` and were kept that way. They touch
+  other tables, and EF applies every unapplied migration in Id order, so a database already at
+  master runs them after (checked on scratch Postgres). `ScrubCardDataFromOutbox` sorts last.
 
 ## Compensation
 

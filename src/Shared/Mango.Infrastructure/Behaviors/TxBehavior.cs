@@ -3,7 +3,6 @@ using Mediator.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System.Data;
-using System.Text.Json;
 
 namespace Mango.Infrastructure.Behaviors;
 
@@ -31,8 +30,8 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
             return await next();
         }
 
+        // Type name only, never the request body: the checkout command carries the card number.
         _logger.LogInformation("{Prefix} Handled command {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
-        _logger.LogDebug("{Prefix} Handled command {MediatRRequest} with content {RequestContent}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName, JsonSerializer.Serialize(request));
         _logger.LogInformation("{Prefix} Open the transaction for {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
         if (_dbFacadeResolver.Database.CurrentTransaction != null)

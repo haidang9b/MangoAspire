@@ -151,18 +151,14 @@ namespace Orders.API.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<string>("CVV")
-                        .HasColumnType("text")
-                        .HasColumnName("cvv");
-
                     b.Property<string>("CancelReason")
                         .HasColumnType("text")
                         .HasColumnName("cancel_reason");
 
-                    b.Property<string>("CardNumber")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("card_number");
+                    b.Property<string>("CardLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("card_last4");
 
                     b.Property<int>("CartTotalItems")
                         .HasColumnType("integer")
@@ -181,10 +177,6 @@ namespace Orders.API.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("email");
-
-                    b.Property<string>("ExpiryMonthYear")
-                        .HasColumnType("text")
-                        .HasColumnName("expiry_month_year");
 
                     b.Property<string>("FirstName")
                         .IsRequired()

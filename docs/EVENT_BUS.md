@@ -204,7 +204,7 @@ entities or its `Added` outbox rows.
 | --- | --- |
 | `id` | The event's `Id` (primary key) |
 | `event_type` | `Namespace.Type, Assembly`, used to deserialize |
-| `content` | The JSON payload; `NULL` once cleared on an old Failed row. Checkout events still carry card data; never log it |
+| `content` | The JSON payload; `NULL` once cleared on an old Failed row. Holds personal data such as e-mail addresses; never log it. Messages carry no card data, and the `ScrubCardDataFromOutbox` migrations strip it from rows written before that (see [CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#payment-data)) |
 | `state` | `0` Pending, `1` InProgress, `2` Published, `3` Failed |
 | `attempts`, `next_attempt_at`, `last_error` | Retry bookkeeping; `attempts` counts claims; `next_attempt_at` is the claim expiry while InProgress |
 | `created_at`, `published_at` | Indexed with `state` as `(state, created_at)` |

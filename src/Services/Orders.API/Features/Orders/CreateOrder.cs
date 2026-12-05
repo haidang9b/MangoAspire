@@ -25,6 +25,8 @@ public class CreateOrder
             RuleFor(x => x.Event).NotNull();
             RuleFor(x => x.Event.UserId).NotEmpty();
             RuleFor(x => x.Event.Email).NotEmpty().EmailAddress();
+            // Exactly four ASCII digits: anything longer could be more of the card.
+            RuleFor(x => x.Event.CardLast4).Matches("^[0-9]{4}$").When(x => x.Event.CardLast4 is not null);
         }
     }
 
@@ -45,12 +47,10 @@ public class CreateOrder
                 FirstName = @event.FirstName,
                 LastName = @event.LastName,
                 OrderDetails = new List<OrderDetails>(),
-                CardNumber = @event.CardNumber,
+                CardLast4 = @event.CardLast4,
                 CouponCode = @event.CouponCode,
-                CVV = @event.CVV,
                 DiscountTotal = @event.DiscountTotal,
                 Email = @event.Email,
-                ExpiryMonthYear = @event.ExpiryMonthYear,
                 OrderTime = DateTime.Now,
                 OrderTotal = @event.OrderTotal,
                 PaymentStatus = false,

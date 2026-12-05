@@ -24,7 +24,7 @@ public class GetUserOrdersTests
             Id = Guid.NewGuid(),
             UserId = userId,
             Status = Enums.OrderStatus.Processing,
-            CardNumber = "1234",
+            CardLast4 = "1234",
             CouponCode = "DISCOUNT10",
             OrderTotal = 100,
             FirstName = "F",
