@@ -131,7 +131,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
         deliveryTag: 1,
         redelivered: false,
         exchange: "mango",
-        routingKey: "CardPaymentRequestedTestEvent",
+        routingKey: nameof(CardPaymentRequestedTestEvent),
         properties: new BasicProperties(),
         body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(@event)));
 }

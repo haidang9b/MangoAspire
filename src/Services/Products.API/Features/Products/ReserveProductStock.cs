@@ -111,11 +111,12 @@ public class ReserveProductStock
                 // automatic savepoint of its own for the same purpose; this one does not depend on
                 // AutoSavepointsEnabled. Without a transaction (EF InMemory in unit tests) there is
                 // nothing to roll back: SaveChanges is atomic on its own.
-                var transaction = dbContext.Database.CurrentTransaction;
-                var useSavepoint = transaction is { SupportsSavepoints: true };
-                if (useSavepoint)
+                var savepointTx = dbContext.Database.CurrentTransaction is { SupportsSavepoints: true } tx ? tx : null;
+                if (savepointTx is not null)
                 {
-                    await transaction!.CreateSavepointAsync(StockSavepoint, cancellationToken);
+                    // Each conflicting attempt nests another savepoint with the same name. That is
+                    // harmless: Postgres uses the newest one, and commit drops them all.
+                    await savepointTx.CreateSavepointAsync(StockSavepoint, cancellationToken);
                 }
 
                 try
@@ -126,9 +127,9 @@ public class ReserveProductStock
                 {
                     // Another checkout, a release or an admin edit wrote one of these products after
                     // we read it, so our stock figures are stale. Undo whatever this attempt wrote.
-                    if (useSavepoint)
+                    if (savepointTx is not null)
                     {
-                        await transaction!.RollbackToSavepointAsync(StockSavepoint, cancellationToken);
+                        await savepointTx.RollbackToSavepointAsync(StockSavepoint, cancellationToken);
                     }
 
                     // Detach the stale, already-decremented instances now as well: the give-up path
