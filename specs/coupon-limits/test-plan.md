@@ -1,0 +1,63 @@
+# Test plan
+
+## Coverage strategy
+Handlers and validators are unit-tested with xUnit + Moq + Shouldly against EF Core InMemory, in each
+service's `tests/Services/<Area>.API.Tests` project: Coupons (redeem, release, create, update,
+lookups, routes), ShoppingCart (checkout), Payments (decline), Products (reserve, release summing)
+and Orders (cart id on the order and on the cancellation event). The row lock that serialises
+redemptions only runs on a relational provider, so its race is covered by reasoning and the e2e
+suite, not by a unit test. The SPA has no test runner: its AC maps to lint/build and the Playwright
+suite. "Integration" below is `tests/e2e/tests/*.spec.ts`, run by the lead against the live AppHost
+(`pnpm --dir tests/e2e test`); this branch only typechecks it.
+
+| AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
+|-------|--------------|-------------|------------|--------|
+| AC-1  |      x       |             |            |        |
+| AC-2  |      x       |             |            |        |
+| AC-3  |              |      x      |            |        |
+| AC-4  |      x       |      x      |            |        |
+| AC-5  |      x       |             |            |        |
+| AC-6  |      x       |      x      |            |        |
+| AC-7  |      x       |             |            |   x    |
+| AC-8  |      x       |      x      |            |        |
+| AC-9  |      x       |      x      |            |        |
+| AC-10 |      x       |             |            |        |
+| AC-11 |      x       |      x      |            |        |
+| AC-12 |      x       |      x      |            |        |
+| AC-13 |      x       |             |            |   x    |
+| AC-14 |      x       |             |            |        |
+| AC-15 |      x       |             |            |        |
+| AC-16 |      x       |      x      |            |        |
+| AC-17 |              |      x      |     x      |        |
+| AC-18 |      x       |             |            |        |
+| AC-19 |      x       |             |            |        |
+
+## Scenarios
+- Priority 1 (main flow): a checkout with a valid coupon counts one use and publishes the event; a
+  100% coupon is refused at checkout; a zero-total payment command is declined and the saga
+  releases the stock.
+- Priority 2 (validation): expiry, minimum order, total cap, per-customer cap; admin validators for
+  the four new fields; the minimum must exceed the discount.
+- Priority 3 (unhappy / edge): the same cart redeemed twice counts once; a given-back cart is
+  counted again; a cancellation event without a cart id or code does nothing; a duplicate
+  cancellation event does nothing; repeated product ids in reserve and release; non-positive or no
+  items; anonymous redemption call; redemption not exposed by the gateway.
+- Priority 4 (UI): new form fields and list columns on `/admin/coupons`, "Expired" status, EN + VI.
+
+Manual checks for the lead (running stack):
+- AC-7: start the AppHost on a database that master already migrated; the Coupons and Orders
+  services start, and the seeded and existing coupons still apply.
+- AC-13: set `PaymentOptions__PaymentSucceeded=false` on `payments-api`, check out with a coupon
+  that has `maxUsesPerUser = 1`; after the saga fails, the admin list shows 0 uses and the same
+  shopper can use the coupon again.
+
+## Risks
+- The redemption row lock (`SELECT … FOR UPDATE`) cannot run on EF InMemory; two checkouts racing for
+  the last use are covered only by the Postgres behaviour of the lock and by the e2e suite.
+- `ReleaseProductStock` runs `ExecuteUpdate`, which EF InMemory cannot run; only its summing helper
+  is unit-tested.
+- A saga that fails before Orders creates the order never publishes `OrderCancelledEvent`, so its
+  use stays counted; REL-SAGA-002's failure event is the place to give it back too.
+- A use counted for a checkout whose cart save then fails stays counted until the same cart checks
+  out again.
+- The e2e suite needs the Aspire stack and creates `E2E…` coupons and real orders each run.
