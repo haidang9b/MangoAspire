@@ -15,9 +15,12 @@ import '../admin-shared.css';
 import '../AdminProductsPage/AdminProductsPage.css';
 import './AdminCouponsPage.css';
 
+/** Past its expiry: the public lookup and checkout treat it as unavailable, active or not. */
+const isExpired = (coupon: Coupon) => coupon.expiresAt != null && new Date(coupon.expiresAt).getTime() <= Date.now();
+
 export function AdminCouponsPage() {
     const { coupons: couponsService } = useApi();
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const [showForm, setShowForm] = useState(false);
     const [editing, setEditing] = useState<Coupon | null>(null);
     // A set, not a single id: toggling two rows quickly must not unlock the first one early.
@@ -38,6 +41,15 @@ export function AdminCouponsPage() {
     const coupons = data ?? [];
     const activeCount = coupons.filter(c => c.isActive).length;
     const existingCodes = useMemo(() => (data ?? []).map(coupon => coupon.code), [data]);
+
+    const formatExpiry = (expiresAt: string) =>
+        new Date(expiresAt).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
+
+    const formatUses = (coupon: Coupon) =>
+        coupon.maxUses != null ? `${coupon.usedCount ?? 0} / ${coupon.maxUses}` : `${coupon.usedCount ?? 0}`;
+
+    const statusOf = (coupon: Coupon): 'active' | 'inactive' | 'expired' =>
+        !coupon.isActive ? 'inactive' : isExpired(coupon) ? 'expired' : 'active';
 
     const openCreate = () => { setEditing(null); setShowForm(true); };
     const openEdit = (coupon: Coupon) => { setEditing(coupon); setShowForm(true); };
@@ -107,6 +119,9 @@ export function AdminCouponsPage() {
                             <tr>
                                 <th>{t('admin.coupons.code')}</th>
                                 <th className="text-right">{t('admin.coupons.discount')}</th>
+                                <th className="text-right">{t('admin.coupons.minOrder')}</th>
+                                <th className="text-right">{t('admin.coupons.uses')}</th>
+                                <th>{t('admin.coupons.expiresAt')}</th>
                                 <th className="text-center">{t('admin.coupons.status')}</th>
                                 <th className="text-center">{t('admin.coupons.actions')}</th>
                             </tr>
@@ -114,34 +129,51 @@ export function AdminCouponsPage() {
                         <tbody>
                             {coupons.length === 0 ? (
                                 <tr>
-                                    <td colSpan={4} className="admin-table__empty">{t('admin.coupons.empty')}</td>
+                                    <td colSpan={7} className="admin-table__empty">{t('admin.coupons.empty')}</td>
                                 </tr>
                             ) : (
-                                coupons.map(coupon => (
-                                    <tr key={coupon.id} className={coupon.isActive ? undefined : 'coupon-row--inactive'}>
-                                        <td className="admin-table__name coupon-code">{coupon.code}</td>
-                                        <td className="text-right">${coupon.discountAmount.toFixed(2)}</td>
-                                        <td className="text-center">
-                                            <span className={`coupon-status coupon-status--${coupon.isActive ? 'active' : 'inactive'}`}>
-                                                {coupon.isActive ? t('admin.coupons.active') : t('admin.coupons.inactive')}
-                                            </span>
-                                        </td>
-                                        <td className="text-center">
-                                            <div className="admin-table__actions">
-                                                <button className="action-btn action-btn--edit" onClick={() => openEdit(coupon)}>
-                                                    ✏️ {t('common.edit')}
-                                                </button>
-                                                <button
-                                                    className={`action-btn ${coupon.isActive ? 'action-btn--delete' : 'action-btn--activate'}`}
-                                                    onClick={() => toggleActive(coupon)}
-                                                    disabled={togglingIds.has(coupon.id)}
-                                                >
-                                                    {coupon.isActive ? t('admin.coupons.deactivate') : t('admin.coupons.activate')}
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
+                                coupons.map(coupon => {
+                                    const status = statusOf(coupon);
+                                    return (
+                                        <tr key={coupon.id} className={status === 'active' ? undefined : 'coupon-row--inactive'}>
+                                            <td className="admin-table__name coupon-code">{coupon.code}</td>
+                                            <td className="text-right">${coupon.discountAmount.toFixed(2)}</td>
+                                            <td className="text-right coupon-min-order">
+                                                {coupon.minOrderAmount != null ? `$${coupon.minOrderAmount.toFixed(2)}` : t('admin.coupons.none')}
+                                            </td>
+                                            <td className="text-right coupon-uses">
+                                                {formatUses(coupon)}
+                                                {coupon.maxUsesPerUser != null && (
+                                                    <span className="coupon-uses__per-customer">
+                                                        {t('admin.coupons.perCustomer', { count: coupon.maxUsesPerUser })}
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="coupon-expires">
+                                                {coupon.expiresAt ? formatExpiry(coupon.expiresAt) : t('admin.coupons.never')}
+                                            </td>
+                                            <td className="text-center">
+                                                <span className={`coupon-status coupon-status--${status}`}>
+                                                    {t(`admin.coupons.${status}`)}
+                                                </span>
+                                            </td>
+                                            <td className="text-center">
+                                                <div className="admin-table__actions">
+                                                    <button className="action-btn action-btn--edit" onClick={() => openEdit(coupon)}>
+                                                        ✏️ {t('common.edit')}
+                                                    </button>
+                                                    <button
+                                                        className={`action-btn ${coupon.isActive ? 'action-btn--delete' : 'action-btn--activate'}`}
+                                                        onClick={() => toggleActive(coupon)}
+                                                        disabled={togglingIds.has(coupon.id)}
+                                                    >
+                                                        {coupon.isActive ? t('admin.coupons.deactivate') : t('admin.coupons.activate')}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
