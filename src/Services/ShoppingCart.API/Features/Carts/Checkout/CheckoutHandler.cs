@@ -3,7 +3,11 @@ using Mango.Core.Exceptions;
 using Mango.Events.Orders;
 using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Refit;
+using ShoppingCart.API.Dtos;
 using ShoppingCart.API.Services;
+using System.Net;
+using System.Text.Json;
 
 namespace ShoppingCart.API.Features.Carts.Checkout;
 
@@ -21,6 +25,10 @@ public class CheckoutHandler(
     /// in decimal - 18.99 x 3 can legitimately differ by a cent.
     /// </remarks>
     private const decimal TotalComparisonTolerance = 0.01m;
+
+    internal const string OrderTotalNotPositiveMessage = "The order total must be greater than zero.";
+
+    internal const string CouponNotAvailableMessage = "That coupon is no longer available, please review your order.";
 
     public async Task<ResultModel<bool>> HandleAsync(CheckoutDto request, CancellationToken cancellationToken)
     {
@@ -41,6 +49,13 @@ public class CheckoutHandler(
 
         var subtotal = cartHeader.CartDetails.Sum(d => d.Product.Price * d.Count);
 
+        // A total of zero cannot be paid. It used to reach Payments, whose refusal dead-lettered
+        // the payment and left the saga holding the reserved stock for good.
+        if (subtotal <= 0)
+        {
+            throw new DataVerificationException(OrderTotalNotPositiveMessage);
+        }
+
         // 2. The coupon is whatever the cart holds, not whatever the request claims. Reading it
         // from the request let a client omit the code and skip verification altogether.
         var couponCode = cartHeader.CouponCode;
@@ -48,20 +63,21 @@ public class CheckoutHandler(
 
         if (!string.IsNullOrEmpty(couponCode))
         {
-            var couponDto = await couponsApi.GetCouponAsync(couponCode);
-
-            // A null payload means the coupon was withdrawn since it was applied. This branch
-            // previously fell through, and the client's own DiscountTotal was published unchecked.
-            if (couponDto?.Data is null)
-            {
-                throw new DataVerificationException(
-                    "That coupon is no longer available, please review your order.");
-            }
-
-            discountTotal = couponDto.Data.DiscountAmount;
+            // Coupons.API checks every rule (active, expiry, minimum order, a discount below the
+            // subtotal, uses left) and counts this cart's use before anything is published. A
+            // checkout whose saga fails gets the use back when its order is cancelled.
+            var redemption = await RedeemCouponAsync(couponCode, cartHeader.Id, subtotal);
+            discountTotal = redemption.DiscountAmount;
         }
 
-        var orderTotal = Math.Max(0m, subtotal - discountTotal);
+        var orderTotal = subtotal - discountTotal;
+
+        // Coupons.API already refuses a discount that covers the subtotal; this keeps a zero total
+        // out of the event whatever it answers.
+        if (orderTotal <= 0)
+        {
+            throw new DataVerificationException(OrderTotalNotPositiveMessage);
+        }
 
         // Logged rather than rejected for now. The published totals are already the server's, so
         // the security objective is met; promoting this to a hard failure needs the client-side
@@ -116,6 +132,49 @@ public class CheckoutHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return ResultModel<bool>.Create(true);
+    }
+
+    /// <summary>
+    /// Counts the cart's coupon use in Coupons.API. A refusal (400) becomes a 400 here with
+    /// Coupons.API's reason; anything else fails closed, as <c>ApplyCoupon</c> does.
+    /// </summary>
+    private async Task<CouponRedemptionDto> RedeemCouponAsync(string couponCode, Guid cartId, decimal subtotal)
+    {
+        ResultModel<CouponRedemptionDto> result;
+        try
+        {
+            result = await couponsApi.RedeemCouponAsync(new RedeemCouponRequestDto
+            {
+                Code = couponCode,
+                CartId = cartId,
+                Subtotal = subtotal
+            });
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            var refusal = await ReadRefusalAsync(ex);
+            throw new DataVerificationException(refusal ?? CouponNotAvailableMessage, ex);
+        }
+        catch (ApiException ex)
+        {
+            throw new DataVerificationException("Could not verify that coupon right now.", ex);
+        }
+
+        return result?.Data ?? throw new DataVerificationException(CouponNotAvailableMessage);
+    }
+
+    /// <summary>The <c>errorMessage</c> of Coupons.API's 400 body, or null if it has none.</summary>
+    private static async Task<string?> ReadRefusalAsync(ApiException ex)
+    {
+        try
+        {
+            var body = await ex.GetContentAsAsync<ResultModel<string>>();
+            return string.IsNullOrWhiteSpace(body?.ErrorMessage) ? null : body.ErrorMessage;
+        }
+        catch (Exception readError) when (readError is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The card's last four digits, ignoring spaces and dashes; null if it has fewer.</summary>
