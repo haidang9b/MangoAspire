@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:24:32Z
-updatedUtc: 2026-12-04T18:05:30Z
+updatedUtc: 2026-12-05T01:02:20Z
 completedUtc: null
 tags: [checkout-saga, idempotency, rabbitmq, payments, reliability]
 ---
@@ -43,6 +43,10 @@ Verified by reading `master` at `194aba7` (no AppHost run: parallel agents share
   user-typeable text.
 
 ### Fix
+*Updated at the merge with master's outbox: commands are enqueued, not published, and commit with
+the saga's status; a replay enqueues nothing (items 1 and 2 describe the pre-merge re-publish). See
+Decisions → Merge with master.*
+
 1. **Saga start** (`Mango.Orchestrators`): store the source event id on the saga state
    (`SourceEventId`; `CartId` is already stored). A saga already started by the same event and
    still `Started` gets its `CreateOrderCommand` re-published (review fix 1); further on, the
@@ -80,12 +84,12 @@ determinism and the RFC 4122 test vector. `tests/EventBus.RabbitMQ.Tests/RabbitM
 the hook is gone. The partial unique index needs real Postgres: manual steps below.
 
 ### Risks and open questions
-- **Save, then publish** is not atomic. Since review fix 1, a command lost to a failed publish is
-  re-sent when its event comes back; the consumer dead-letters instead of retrying, so that needs a
-  broker redelivery or a dead-letter replay. REL-OUTBOX-001 (transactional outbox) closes the gap.
-- **Re-publishing `CreatePaymentCommand`** (a replayed `StockReservedEvent`, or the loser of a
-  concurrent delivery) charges again in the simulation: Payments has no de-duplication. It is only
-  as safe as the Payments processed-message store follow-up.
+- **Save, then publish** was not atomic on this branch alone. Since the merge with master
+  (REL-OUTBOX-001), a step's status and commands commit in one `SaveChangesAsync`; see Decisions →
+  Merge with master.
+- **`CreatePaymentCommand` delivered twice** (a relay retry after a lost publisher confirm, or a
+  dead-letter replay in Payments) charges again in the simulation: Payments has no de-duplication.
+  Since the merge, a replayed `StockReservedEvent` or the loser of a race enqueues nothing.
 - **Migration conflicts:** SEC-PCI-001 and REL-OUTBOX-001 also add Orchestrator migrations. The
   `SagaDbContextModelSnapshot.cs` must be regenerated at merge (`dotnet ef migrations add` on top of
   the merged branch, or hand-merge the snapshot and keep each migration's `Up`/`Down`).
@@ -170,6 +174,8 @@ The same steps are in `docs/CHECKOUT_SAGA.md` → Before deploying.
   - `OnPaymentSucceededAsync_When_TwoDeliveriesRace_Then_OneTransitionAndBothPublishSameId`: two
     orchestrators on two contexts, `Task.WhenAll`; expect one `Completed` save and the same command
     id from both.
+- ~~Outbox (REL-OUTBOX-001)~~ and ~~processed-message write inside the transaction~~: both landed
+  on master with REL-OUTBOX-001 (its review fix R2) and are merged into this branch.
 - `CompleteOrderCommandHandler` in Orders.API uses the `OrderId` as the processed-message id rather
   than the command id; still idempotent per order, left as is (documented in
   `docs/CHECKOUT_SAGA.md`).
@@ -259,6 +265,8 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
           (`TryStartAsync_When_CartHasRunningOrCompletedSaga_Then_ReturnsFalse(status: Completed)`,
           `StartAsync_When_RefusedEventReplayedAfterCartsSagaCompleted_Then_StartsNoSecondSaga`)
         - all green after the fix.
+  - [x] Merge `origin/master` (`3f28b2b`, REL-OUTBOX-001 transactional outbox) and make both designs
+        hold — Decisions → Merge with master; evidence in Session Log (2026-12-05, merge)
 - [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — first round: 352 passed, 0 failed.
         After the review fixes, `dotnet test MangoAspire.sln`: 362 passed, 0 failed
@@ -288,9 +296,12 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
 - Branch: `fix/REL-SAGA-001-idempotent-saga` (from `origin/master` at `194aba7`; master has since
   gained `7629d78` LOW-STOCK-001, which touches none of these files)
 - Commits: `acba57c` fix(checkout-saga), `dcee870` fix(payments), `aa1b33c` fix(eventbus),
-  `85069c0` docs(checkout-saga), then the review fix `fix(checkout-saga): re-publish step commands
-  on replay (REL-SAGA-001)` (this file's latest commit)
-- PRs: none (not pushed, by instruction)
+  `85069c0` docs(checkout-saga), `24e400e` review fix, `55bfccd` docs; after the merge with master:
+  `f3fa1f2` (merge), `23202cc` fix(checkout-saga), `1fe4c56` docs(checkout-saga), `b6b7d79`
+  docs(specs), then the ticket update
+- PRs: #53
+- Spec: [specs/saga-idempotency/](../../../specs/saga-idempotency/spec.md) (written after
+  implementation, at the merge)
 - Files:
   - `src/Services/Mango.Orchestrators/`: `Sagas/CheckoutSagaOrchestrator.cs`,
     `Sagas/SagaCommandId.cs` (new), `Repositories/ISagaRepository.cs`,
@@ -302,7 +313,9 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   - `tests/Services/Mango.Orchestrators.Tests/`: `Sagas/CheckoutSagaOrchestratorTests.cs`,
     `Sagas/SagaCommandIdTests.cs` (new), `Repositories/SagaRepositoryTests.cs` (new)
   - `tests/EventBus.RabbitMQ.Tests/RabbitMQEventBusTests.cs`
-- Docs: `docs/CHECKOUT_SAGA.md`
+- Docs: `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md` (Known limits → merge order),
+  `specs/saga-idempotency/spec.md`, `specs/saga-idempotency/acceptance-criteria.md`,
+  `specs/saga-idempotency/test-plan.md`
 - Memory: `.agent/memory/domains/checkout-saga.md`
 
 ## Decisions
@@ -352,7 +365,9 @@ orchestrator log should show no "ignoring" or "replayed" line for a single check
   (nothing needs it). The unit test is replaced by one proving a body containing the text is handled
   normally; `OnMessageReceived_When_HandlerThrows_Then_LogsOmitCardData` still proves the failure
   path's logging is clean.
-- **No spec:** a bug ticket with no new user-facing behaviour (implement-ticket Step 1).
+- **No spec** at first: a bug ticket with no new user-facing behaviour (implement-ticket Step 1).
+  Superseded at the merge: specs are becoming mandatory for bug tickets, so
+  `specs/saga-idempotency/` was written after implementation.
 - **Branch base:** kept at `194aba7` rather than rebasing on `7629d78`; that commit touches none
   of these files.
 
@@ -402,6 +417,64 @@ untouched, as instructed. Two details in the notes were checked against the code
   `source_event_id`), which the notes did not ask for, because a replayed old checkout can now
   start a new saga.
 
+### Merge with master (REL-OUTBOX-001, 2026-12-05)
+Master (`3f28b2b`) merged the transactional outbox before this PR. Merged with `git merge`, no
+rebase. Conflicts: `docs/CHECKOUT_SAGA.md`, `SagaDbContextModelSnapshot.cs`, `SagaDbContext.cs`,
+`CheckoutSagaOrchestrator.cs`; `CheckoutSagaOrchestratorTests.cs` auto-merged but did not compile.
+- **Composition.** Each step enqueues its commands (`IOutbox.EnqueueAsync`, deterministic ids) and
+  *then* saves: `TransitionAsync` takes the step's enqueue as a delegate and calls it inside its
+  retry loop, after the guard and before `SaveAsync`. `StartAsync` enqueues `CreateOrderCommand`
+  before `TryStartAsync`. Status and commands commit in one `SaveChangesAsync` (shared scoped
+  `SagaDbContext`), so "state saved but commands lost" can no longer happen.
+- **Replay = no-op (changes review fix 1).** A saga already in the step's result status, or a
+  `CartCheckedOutEvent` whose saga exists, is logged and acknowledged; nothing is enqueued or saved.
+  Why: the commands were committed with that status, and the relay retries them until the broker
+  confirms, so at-least-once delivery of commands is the outbox's job now. Re-enqueueing would be a
+  no-op while the outbox row exists (`EnqueueAsync` skips a stored Id in any state, `Failed`
+  included, so it would not rescue a failed row either), and after the Published row is pruned
+  (1 day) it would re-send an already-confirmed command: a second charge in Payments, which does
+  not de-duplicate, and for sagas from before this PR a command whose original had a random id, so
+  no consumer could recognise it. Rejected: keep re-enqueueing (no gain, those two risks);
+  re-enqueue only for sagas without an outbox row (needs a query per replay to rescue only
+  pre-outbox sagas, which the deploy note handles by hand).
+- **No stale state between attempts.** A failed save leaves nothing behind: `SagaRepository.SaveAsync`
+  clears the change tracker on a lost race (the stale saga *and* that attempt's `Added` outbox
+  rows), the retry reloads, and a transition that is still due enqueues again.
+  `TryStartAsync` now also clears the tracker when its pre-check refuses a start, so the
+  `CreateOrderCommand` enqueued for it is never written by a later save in the same scope.
+- **Same-step race = lost race.** Two deliveries of the same step both read the old status, and
+  both enqueue the same deterministic command id before either commits. Checked on a scratch
+  Postgres 16: the loser's `SaveChanges` does not throw `DbUpdateConcurrencyException`, it throws
+  `DbUpdateException` <- `PostgresException 23505` on `pk_outbox_messages`, which bypassed the
+  `xmin` retry and would dead-letter the loser. `SaveAsync` now rethrows a unique violation as
+  `DbUpdateConcurrencyException` (after clearing the tracker), so the loser reloads, sees the
+  replay and returns normally. On the update path the only unique key a saga save can hit is the
+  outbox id, and that collides only when a concurrent transaction committed the same step.
+  Rejected: catching it in the orchestrator (Npgsql types belong in the one repository); explicit
+  transaction with two saves to force the `UPDATE` first (widens `ISagaRepository`, changes
+  master's one-save design).
+- **Migration order: keep `20261204172753_AddSagaIdempotency` as is** (no re-timestamp). It sorts
+  before master's `20261204181504_AddOutbox`, but EF Core applies every unapplied migration in id
+  order, so it applies on a database already at master. A re-timestamp would break any database
+  that already applied the pushed branch's id (the AppHost's Postgres is persistent): EF would run
+  `AddColumn source_event_id` again. The two migrations touch different tables. Verified on
+  scratch Postgres for empty, master-state and branch-state databases (Session Log).
+- **Snapshot:** took master's `SagaDbContextModelSnapshot.cs`, then regenerated it with a throwaway
+  `dotnet ef migrations add ThrowawaySnapshotRegen` (its `Up` equalled `AddSagaIdempotency`'s
+  exactly) and deleted the two throwaway files; not hand-merged.
+- **Tests adapted, none dropped:** publish assertions became `IOutbox.EnqueueAsync` assertions
+  (`It.IsAny<CancellationToken>()`); "re-publishes on replay" became "enqueues nothing on replay";
+  "publish failed after save, then redelivered" became "enqueue failed before save, then redelivered
+  in a new scope" (InMemory, real `DbContextOutbox`); the race tests assert the loser's discarded
+  enqueue and the re-enqueue on retry. Master's enqueue-before-save tests kept (`StartAsync`'s now
+  ends in `TryStartAsync`). New `SagaRepositoryTests` for the tracker clearing and the 23505
+  translation.
+- **Docs:** `docs/CHECKOUT_SAGA.md` merges master's Reliable Publishing with this branch's
+  Idempotency section (replay, Known limits and Before deploying rewritten for the outbox);
+  `docs/EVENT_BUS.md` merge-order note says this PR closes the duplicate-reservation/charge window;
+  memory updated. `IdentifiedBehavior` now runs inside the transaction on master, so the old
+  "one replica, dispatch concurrency 1" limit is gone from the docs.
+
 ## Gotchas
 - Npgsql maps `IsRowVersion()` on a `uint` to `xmin` (type `xid`) even under the snake-case naming
   convention. The scaffolded migration contains `AddColumn("xmin", ...)`, but the Npgsql SQL
@@ -414,6 +487,12 @@ untouched, as instructed. Two details in the notes were checked against the code
   that regenerates the snapshot produces the same lines.
 - The harness Facts check rejects backticked `Type.Member` names that do not occur verbatim in the
   source (`CartCheckedOutEvent.Id`).
+- With the outbox, a same-step race on Postgres surfaces as 23505 on `pk_outbox_messages`, not as
+  `DbUpdateConcurrencyException`: the batch's `UPDATE … WHERE xmin` affects 0 rows, and the
+  `INSERT` of the same command id then fails, which is what EF reports.
+- `git show origin/master:<path>` in Git Bash needs `MSYS_NO_PATHCONV=1`, or the path is mangled.
+- A scratch Postgres without Docker: `initdb -U postgres --auth=trust` into a temp folder and
+  `pg_ctl -o "-p 55433"`; `pg_ctl start -w` holds the calling shell's pipe until the server stops.
 
 ## Open Questions
 ## Blockers
@@ -452,3 +531,50 @@ untouched, as instructed. Two details in the notes were checked against the code
   Red/green evidence in Step 2. Payments idempotency key, hook removal, docs and memory.
 - Verification: build 0 errors / 108 warnings (baseline), tests 352/0, format exit 0, harness
   check OK. Status `awaiting_approval` (PR review). Not pushed.
+
+### 2026-12-05 (merge with master)
+- `git fetch origin`; `git merge origin/master` (`3f28b2b`). Resolved as in Decisions → Merge with
+  master. Snapshot regenerated with a throwaway migration, then
+  `dotnet ef migrations has-pending-model-changes --project src/Services/Mango.Orchestrators --startup-project src/Services/Mango.Orchestrators`:
+  `No changes have been made to the model since the last migration.`
+- Scratch Postgres 16 (`initdb` + `pg_ctl` on port 55433 in the session scratchpad, no Docker,
+  stopped afterwards). Databases prepared with `dotnet ef migrations script` output:
+  - empty -> `dotnet ef database update`: `Applying migration '20260206121627_Init'.`,
+    `Applying migration '20261204172753_AddSagaIdempotency'.`, `Applying migration '20261204181504_AddOutbox'.`, `Done.`
+  - master state (Init + AddOutbox, plus two legacy rows for one cart):
+    `Applying migration '20261204172753_AddSagaIdempotency'.`, `Done.`; `legacy_rows 2` after.
+  - pre-merge branch state (Init + AddSagaIdempotency): `Applying migration '20261204181504_AddOutbox'.`, `Done.`
+  - All three end with the same history and indexes, incl. `ix_checkout_saga_states_cart_id ...
+    WHERE ((status_id <> ALL (ARRAY[4, 6, 8])) AND (source_event_id IS NOT NULL))`.
+  - Manual index SQL (Plan → Manual verification) on the master-state database: running and
+    completed saga for one cart -> `ERROR:  duplicate key value violates unique constraint "ix_checkout_saga_states_cart_id"`;
+    after status 8 -> `INSERT 0 1`; same source event ->
+    `ERROR:  duplicate key value violates unique constraint "ix_checkout_saga_states_source_event_id"`;
+    two legacy rows -> `INSERT 0 2`; `xmin` 780 -> 783 after an update.
+  - Same-step race (throwaway console program in the scratchpad: B enqueues, A runs
+    `OnPaymentSucceededAsync` and commits, then B saves): raw EF ->
+    `RAW: DbUpdateException <- PostgresException: 23505: duplicate key value violates unique constraint "pk_outbox_messages"`.
+    Orchestrator without the translation -> `ORCHESTRATOR: loser threw DbUpdateException <- PostgresException`;
+    with it -> `ORCHESTRATOR: loser returned normally`,
+    `ORCHESTRATOR: saga status Completed, complete-order outbox rows 1`.
+- Red checks: without the tracker clear on a refused start, 3 tests fail
+  (`TryStartAsync_When_Refused_Then_DiscardsCommandsEnqueuedForTheStart`,
+  `StartAsync_When_RefusedEventReplayedAfterCartsSagaCompleted_Then_StartsNoSecondSaga`,
+  `StartAsync_When_CartCheckedOutTwiceWithNewEventId_Then_StartsOneSagaAndCreatesOneOrder`);
+  without the 23505 translation, `SaveAsync_When_StepCommandIdAlreadyCommitted_Then_ThrowsConcurrencyExceptionAndClearsTracker`
+  fails. Green after.
+- `dotnet build MangoAspire.sln --no-incremental`: `108 Warning(s)`, `0 Error(s)`; origin/master
+  built the same way from a `git archive` copy: `108 Warning(s)`, `0 Error(s)`; the two sets of
+  warning lines are identical (0 new).
+- `dotnet test MangoAspire.sln`: 478 passed, 0 failed (Mango.Infrastructure.Tests 35,
+  Coupons.API.Tests 43, EventBus.RabbitMQ.Tests 11, Payments.API.Tests 2, Mango.Orchestrators.Tests 68,
+  Orders.API.Tests 9, ShoppingCart.API.Tests 19, Products.API.Tests 74, ChatAgent.App.Tests 217), e.g.
+  `Passed!  - Failed:     0, Passed:    68, Skipped:     0, Total:    68, Duration: 2 s - Mango.Orchestrators.Tests.dll (net11.0)`.
+  Build and tests re-run on the final HEAD (`b6b7d79`) with the same results.
+- `dotnet format --verify-no-changes MangoAspire.sln --include <15 .cs files changed against origin/master>`:
+  exit 0 (after folding one expression lambda into a block).
+- `scripts/sync-agent-harness.ps1 -Check` and `-Check -Category Specs`: `harness check: OK`.
+- Not run (lead's instruction): AppHost, Docker, Playwright e2e (AC-14 in the spec stays open).
+- Commits: `f3fa1f2` merge, `23202cc` fix(checkout-saga) same-step outbox id collision,
+  `1fe4c56` docs(checkout-saga) EVENT_BUS/memory, `b6b7d79` docs(specs), then this ticket update.
+  Pushed to `origin/fix/REL-SAGA-001-idempotent-saga` (PR #53), no force.
