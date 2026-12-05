@@ -26,6 +26,11 @@ sub-item, with each test or command in backticks:
     `ProcessPayment.Command` has no `Id`; the look-up is by `CorrelationId` or `OrderId`
     (`FindRecordedAsync`). Red check: with the look-up disabled, 8 tests failed, among them both
     `SameCommandDeliveredTwice` cases (`Failed!  - Failed:     8, Passed:    34`).
+    Live, lead e2e at `9fcd992` (2026-12-05): a `CreatePaymentCommand` for the completed saga
+    `8d44892f-5a3a-436a-b21b-9ada8d049b3d`, re-published with a new message id through the RabbitMQ
+    management API to `orders-domain.events` / `CreatePaymentCommand` (`{"routed":true}`), left
+    `payments` at 1 row for that correlation, `outbox_messages` at 2 rows in total (unchanged),
+    `payments.queue` at 0 and `payments.queue.dlx` at 0.
 - [x] AC-3: Given a `CreatePaymentCommand` without a payment token, when it is delivered twice, then
   it is declined once with `Payment declined: no payment token`, no charge runs, and the repeat
   returns the same decline.
@@ -51,14 +56,18 @@ sub-item, with each test or command in backticks:
   unchanged: a missing payment token still passes and an order total of 0 still fails.
   - Evidence: xUnit `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`
     (3 cases, unchanged from master); `ProcessPayment.Validator` is not in this branch's diff.
-- [ ] AC-7: Given Payments.API, when it starts, then it uses its own database `paymentdb`, declared
+- [x] AC-7: Given Payments.API, when it starts, then it uses its own database `paymentdb`, declared
   in the AppHost beside the other `postgres.AddDatabase(...)` resources, and applies the `Init`
   migration (the `payments` and `outbox_messages` tables); the model has no pending changes. (OQ-1)
-  - Evidence: partial. xUnit `HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse`
+  - Evidence: xUnit `HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse`
     (no pending changes; `Init` is listed); `src/Mango.AppHost/AppHost.cs` declares
-    `postgres.AddDatabase("paymentdb")` and `payments-api` waits for and references it.
-    Pending lead e2e/manual — start the AppHost and check that `payments-api` starts healthy and
-    `paymentdb` has `payments`, `outbox_messages` and `__EFMigrationsHistory` with `20261205062755_Init`.
+    `postgres.AddDatabase("paymentdb")` and `payments-api` waits for and references it. Lead e2e at
+    `9fcd992` (AppHost from this worktree, Duende, 2026-12-05): `payments-api` running; `paymentdb`
+    has `payments`, `outbox_messages` and `__EFMigrationsHistory` = `20261205062755_Init`. On the
+    shared dev volume `paymentdb` was first not created (a `template1` collation-version mismatch,
+    see `docs/infrastructure/database-schema.md` → New databases on an existing dev volume); the
+    lead created it with
+    `create database paymentdb template template0`, after which Payments.API started and migrated.
 - [x] AC-8: Given a payment claim that fails on any unique constraint other than the two payment
   indexes, when the handler saves it, then the error propagates instead of being treated as a
   repeat. (OQ-1)
@@ -94,13 +103,21 @@ sub-item, with each test or command in backticks:
   only the first delivery's result event. (OQ-4)
   - Evidence: xUnit `HandleAsync_When_SameCommandDeliveredTwice_Then_ChargesOnceAndReturnsTheSameResult`
     (one outbox row, `Id` = the payment's), `HandleAsync_When_TokenlessCommandDeliveredTwice_Then_DeclinesOnceAndReturnsTheSameDecline`.
-- [ ] AC-14: Given the AppHost running from this branch, when a shopper completes a checkout, then
+    Live, lead e2e at `9fcd992` (2026-12-05): a `CreatePaymentCommand` for the completed saga
+    `8d44892f-5a3a-436a-b21b-9ada8d049b3d`, re-published with a new message id through the RabbitMQ
+    management API to `orders-domain.events` / `CreatePaymentCommand` (`{"routed":true}`), left
+    `payments` at 1 row for that correlation, `outbox_messages` at 2 rows in total (unchanged),
+    `payments.queue` at 0 and `payments.queue.dlx` at 0.
+- [x] AC-14: Given the AppHost running from this branch, when a shopper completes a checkout, then
   the saga reaches `Completed`, `paymentdb.payments` holds one `Succeeded` row for its
   `CorrelationId`, and that payment's outbox row is `Published`. (OQ-1, OQ-2)
-  - Evidence: pending lead e2e/manual — run the checkout e2e, then in `paymentdb` check
-    `SELECT status, count(*) FROM payments WHERE correlation_id = '<saga id>' GROUP BY status` gives
-    one `1` (Succeeded) row and `SELECT state FROM outbox_messages WHERE id = '<payment id>'` gives
-    `2` (Published); the saga row in `sagaorchestratorsdb` is `Completed`.
+  - Evidence: lead e2e at `9fcd992` (2026-12-05): `pnpm --dir tests/e2e test` -> `47 passed (43.2s)`,
+    including `checkout-health.spec.ts:39` "a checkout through the cart completes and counts as
+    payment succeeded". Saga `8d44892f-5a3a-436a-b21b-9ada8d049b3d` has `status_id = 7`
+    (Completed); `paymentdb.payments` holds one row for that correlation id, status `1`, amount
+    `12.99`; its outbox row `48d764ab-…` is a `PaymentSucceededEvent` with state `2` (Published),
+    1 attempt and `published_at` set. The saga stranded by the first run, while `paymentdb` was
+    missing (`a8db96a4-…`), completed once Payments.API came up.
 
 ## Non-functional
 - [x] Security: no new HTTP endpoint; payments store no card data and no payment token (AC-9).

@@ -19,6 +19,37 @@ All relational stores are backed by **PostgreSQL** and modeled with Entity Frame
 
 Only one of `identitydb` / `openidentitydb` is in use per run, determined by the `IdentityType` switch — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). Both databases are declared in `Mango.AppHost`, but only the selected provider's project is started and referenced.
 
+### New databases on an existing dev volume
+
+The AppHost's PostgreSQL keeps its data in the persistent volume `mango-postgres-data`, and Aspire
+creates each `postgres.AddDatabase(...)` database with `CREATE DATABASE` when that resource starts.
+On a volume written under an older image, the statement can fail with
+`template database "template1" has a collation version mismatch`: the volume's `template1` records
+the collation version of the OS it was created on (for example 2.41), and the current
+`pgvector/pgvector:pg18` image provides another (2.36). Aspire does not surface the failure. The
+database is never created, and a project that `WaitFor`s it never starts: Payments.API waits for
+`paymentdb`, so checkouts stay `StockReserved` with their payment command queued. A fresh volume is
+unaffected.
+
+To check, read the PostgreSQL container's log, or run the `CREATE DATABASE` yourself:
+
+```powershell
+docker ps --filter "name=postgres" --format "{{.Names}}"
+docker logs <postgres-container> 2>&1 | Select-String "collation version"
+docker exec -it <postgres-container> psql -U postgres -c "CREATE DATABASE paymentdb"
+```
+
+To fix it, either refresh the template's recorded collation version, so Aspire's own creation
+succeeds on the next start, or create the missing database from `template0`:
+
+```sql
+ALTER DATABASE template1 REFRESH COLLATION VERSION;
+-- or
+CREATE DATABASE paymentdb TEMPLATE template0;
+```
+
+Once the database exists, the waiting project starts, applies its migrations and drains its queue.
+
 ### Store settings
 
 `productdb.settings` holds store-wide, typed key/value settings, edited on the SPA's admin settings page (`/admin/settings`).
@@ -67,6 +98,8 @@ data or payment token.
 | `created_at` | `timestamptz` | When the payment was claimed. |
 
 The `Init` migration creates `payments` and `outbox_messages`; Payments.API applies it on start.
+If Payments.API never starts on an existing dev volume, `paymentdb` may not have been created: see
+[New databases on an existing dev volume](#new-databases-on-an-existing-dev-volume).
 
 ## Caching Tier
 Read-heavy paths sit behind `ICacheManager`, backed by `HybridCache`. Today this is an in-process (L1) cache per service instance with no external dependency; adding an `IDistributedCache` (for example Redis) introduces the shared L2 tier without touching handler code. See [Backend Services](../backend/services.md#caching).

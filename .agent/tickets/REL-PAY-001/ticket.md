@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:22:23Z
-updatedUtc: 2026-12-05T06:53:34Z
+updatedUtc: 2026-12-05T07:23:40Z
 completedUtc: null
 tags: [payments, idempotency, checkout-saga, outbox, reliability]
 ---
@@ -180,6 +180,13 @@ Validation → Tx.
         findings (`FINALNEWLINE`, `CHARSET`) in files this branch does not touch (Identity.API,
         OpenIdentity.App, ChatAgent.App, Mango.Web, Products/Orders DTOs, Mango.Core).
         `HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse` passes.
+  - [x] Lead e2e on the running AppHost (AC-7, AC-14) — the lead, at `9fcd992`, 2026-12-05: the
+        first run had 46 passed and 1 failed, because `paymentdb` was never created (Gotchas →
+        collation); after `create database paymentdb template template0`, re-run
+        `pnpm --dir tests/e2e test` -> `47 passed (43.2s)`; AC-7 and AC-14 evidence in the spec
+  - [x] Lead live duplicate check (AC-2, AC-13) — `CreatePaymentCommand` re-published with a new
+        message id for a completed saga: still 1 payment row, outbox total unchanged at 2,
+        `payments.queue` 0, `payments.queue.dlx` 0
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/CHECKOUT_SAGA.md` (Reliable Publishing,
         Command ids, Payments rewritten with the repeat table and a deploy note, Known limits),
@@ -190,11 +197,14 @@ Validation → Tx.
         `.agent/memory/domains/checkout-saga.md` → Idempotency → Payments.API (natural-key
         idempotency, claim-before-charge, decline-path gotcha); `sync-agent-harness.ps1 -Check`:
         `harness check: OK`
+  - [x] Document the e2e environment gotcha — `docs/infrastructure/database-schema.md` → New
+        databases on an existing dev volume; `.agent/memory/stack.md` (index line updated)
 
 ## Links
 - Branch: `fix/REL-PAY-001-payment-idempotency` (from `origin/master` at `2237ea0`)
 - Commits: `c4560fc` docs(specs), `5fbd422` fix(payments), `58a239c` docs(payments), `e37147d`
-  docs(tickets); review fixes: `fix(payments): apply review fixes to the payment handler`, `docs(payments): apply review fixes to spec and docs`
+  docs(tickets); review fixes: `881dd77` fix(payments), `9fcd992` docs(payments); e2e evidence:
+  `docs(payments): record e2e evidence and the dev-volume collation gotcha`
 - PRs: none (the lead opens it after review and e2e)
 - Files:
   - `src/Services/Payments.API/`: `Features/ProcessPayment.cs`, `Entities/Payment.cs` (new),
@@ -212,7 +222,7 @@ Validation → Tx.
 - Docs: [specs/payment-idempotency/](../../../specs/payment-idempotency/spec.md),
   `docs/CHECKOUT_SAGA.md`, `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`,
   `docs/architecture/overview.md`, `docs/infrastructure/database-schema.md`
-- Memory: `.agent/memory/domains/checkout-saga.md`
+- Memory: `.agent/memory/domains/checkout-saga.md`, `.agent/memory/stack.md` (dev-volume gotcha)
 
 ## Decisions
 - **OQ-1 to OQ-4** are decided in `specs/payment-idempotency/open-questions.md` (the user's blanket
@@ -285,6 +295,13 @@ invariant fault, not a business error) and the `AsNoTracking` entity read.
 - **The parallel agents share the session scratchpad:** another agent overwrote
   `baseline-warnings.txt` mid-run; the warning comparison normalises the worktree prefix. Use
   ticket-prefixed scratch file names.
+- **A new database on the shared dev volume can silently never be created** (lead e2e, 2026-12-05):
+  `mango-postgres-data`'s `template1` records collation version 2.41, while the current
+  `pgvector/pgvector:pg18` image's OS provides 2.36, so Aspire's `CREATE DATABASE paymentdb` failed
+  ("template database "template1" has a collation version mismatch") and `payments-api` waited on
+  `WaitFor(paymentdb)` for ever. Fix: `ALTER DATABASE template1 REFRESH COLLATION VERSION`, or
+  `CREATE DATABASE paymentdb TEMPLATE template0`. Fresh volumes are unaffected. Documented in
+  `docs/infrastructure/database-schema.md` and `.agent/memory/stack.md`.
 - **EF InMemory enforces no unique index**, so the claim race is simulated with a
   `SaveChangesInterceptor` that commits the winner through a second context and throws PostgreSQL's
   23505 (as in `UpsertCartTests`).
@@ -321,3 +338,11 @@ the lead accepted the simulated AC-4/AC-5 evidence for now (2026-12-05 review tr
   `Passed!  - Failed:     0, Passed:    42`; `dotnet format --verify-no-changes` on the changed
   paths exit 0; `sync-agent-harness.ps1 -Check`: `harness check: OK`. Status stays
   `awaiting_approval`.
+- Lead e2e at `9fcd992` passed. Payments.API did not start on the first run because `paymentdb` was
+  never created (`template1` collation-version mismatch on the shared dev volume); the lead created
+  it from `template0`, after which Payments.API migrated, drained the queued command and completed
+  the stranded saga. Re-run: `pnpm --dir tests/e2e test` -> `47 passed (43.2s)`. A live duplicate
+  `CreatePaymentCommand` (new message id) charged nothing and wrote nothing. AC-7 and AC-14 ticked,
+  and the live duplicate check added to AC-2 and AC-13: all 14 ACs met. Gotcha documented in
+  `docs/infrastructure/database-schema.md` and `.agent/memory/stack.md`. Status stays
+  `awaiting_approval`: waiting on the PR merge.
