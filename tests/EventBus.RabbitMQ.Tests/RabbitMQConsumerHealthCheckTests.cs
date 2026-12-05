@@ -14,7 +14,11 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
     private readonly RecordingLogger<RabbitMQEventBus> _logger = new();
     private readonly Mock<IConnection> _connection = new();
     private readonly Mock<IChannel> _channel = new();
+    private readonly ManualTimeProvider _clock = new(new DateTimeOffset(2026, 12, 5, 12, 0, 0, TimeSpan.Zero));
     private readonly ServiceProvider _provider;
+
+    /// <summary>The consumer the bus registered, once <c>basic.consume</c> was called.</summary>
+    private IAsyncBasicConsumer? _consumer;
 
     public RabbitMQConsumerHealthCheckTests()
     {
@@ -24,10 +28,23 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
             .Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_channel.Object);
 
+        // The broker answers basic.consume with consume-ok, which marks the consumer as running.
+        _channel
+            .Setup(c => c.BasicConsumeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<bool>(), It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, bool _, string _, bool _, bool _, IDictionary<string, object?>? _, IAsyncBasicConsumer consumer, CancellationToken _) =>
+            {
+                _consumer = consumer;
+                await consumer.HandleBasicConsumeOkAsync(ConsumerTag);
+                return ConsumerTag;
+            });
+
         var services = new ServiceCollection();
         services.AddSingleton(_connection.Object);
         _provider = services.BuildServiceProvider();
     }
+
+    private const string ConsumerTag = "ctag-1";
 
     public void Dispose() => _provider.Dispose();
 
@@ -113,6 +130,7 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
     [Theory]
     [InlineData(403, "ACCESS_REFUSED")]
     [InlineData(406, "PRECONDITION_FAILED")]
+    [InlineData(530, "NOT_ALLOWED")]
     public async Task StartAsync_When_ChannelRefusesTheSetup_Then_ReportsUnhealthyWithoutRetrying(int replyCode, string replyText)
     {
         // Arrange - a channel-level refusal is a configuration error; retrying would not help.
@@ -141,17 +159,103 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
 
         // Act
         var consuming = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(5));
         _channel.SetupGet(c => c.IsOpen).Returns(false);
         var channelClosed = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(1));
         _channel.SetupGet(c => c.IsOpen).Returns(true);
         var reopened = bus.ConsumingSince;
 
-        // Assert
+        // Assert - the period restarts when the channel is back, it does not carry on.
         beforeStart.ShouldBeNull();
-        consuming.ShouldNotBeNull();
+        consuming.ShouldBe(_clock.Start);
         channelClosed.ShouldBeNull();
-        reopened.ShouldNotBeNull();
-        reopened.Value.ShouldBeGreaterThanOrEqualTo(consuming.Value);
+        reopened.ShouldBe(_clock.Start + TimeSpan.FromMinutes(6));
+    }
+
+    [Fact]
+    public async Task ConsumingSince_When_ChannelShutsDownAndRecoversBetweenTwoReads_Then_StartsALaterPeriod()
+    {
+        // Arrange - the client recovers the channel before anyone reads IsOpen; only the shutdown
+        // event shows there was a break.
+        using var bus = CreateBus();
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var consuming = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Act
+        _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+            new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
+        var afterBreak = bus.ConsumingSince;
+
+        // Assert
+        consuming.ShouldBe(_clock.Start);
+        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task ConsumingSince_When_BrokerCancelsTheConsumer_Then_IsNullAndHealthIsUnhealthy()
+    {
+        // Arrange (review M-a): an open channel is not enough; e.g. the queue was deleted.
+        using var bus = CreateBus();
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Act
+        await _consumer.ShouldNotBeNull().HandleBasicCancelAsync(ConsumerTag);
+
+        // Assert
+        bus.ConsumingSince.ShouldBeNull();
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Unhealthy);
+    }
+
+    [Fact]
+    public async Task ConsumingSince_When_ConsumerIsCancelledAndRegisteredAgainBetweenTwoReads_Then_StartsALaterPeriod()
+    {
+        // Arrange - only the consumer's unregistration shows there was a break.
+        using var bus = CreateBus();
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var consuming = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var consumer = _consumer.ShouldNotBeNull();
+
+        // Act
+        await consumer.HandleBasicCancelAsync(ConsumerTag);
+        await consumer.HandleBasicConsumeOkAsync(ConsumerTag);
+        var afterBreak = bus.ConsumingSince;
+
+        // Assert
+        consuming.ShouldBe(_clock.Start);
+        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task StartAsync_When_ABindingFailsBecauseTheConnectionClosed_Then_DropsThatChannelAndSetsUpAgain()
+    {
+        // Arrange (review M-d, N-f): the client library closes the connection mid set-up.
+        var binds = 0;
+        _channel
+            .Setup(c => c.QueueBindAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IDictionary<string, object?>?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns(() => ++binds == 2
+                ? Task.FromException(new AlreadyClosedException(new ShutdownEventArgs(ShutdownInitiator.Library, 0, "End of stream")))
+                : Task.CompletedTask);
+        var rabbitMQInfo = new RabbitMQInfo();
+        rabbitMQInfo.EventTypes.Add(("orders.events", typeof(StockReservedTestEvent)));
+        using var bus = CreateBus(rabbitMQInfo);
+
+        // Act
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - the half set-up channel was disposed, a new one consumed only after binding.
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Healthy);
+        _channel.Verify(c => c.DisposeAsync(), Times.Once);
+        _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _channel.Verify(c => c.BasicConsumeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<bool>(), It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -181,11 +285,24 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         return check.CheckHealthAsync(context);
     }
 
-    private RabbitMQEventBus CreateBus() => new(
+    private RabbitMQEventBus CreateBus(RabbitMQInfo? rabbitMQInfo = null) => new(
         _logger,
         _provider,
         Options.Create(new EventBusOptions { SubscriptionClientName = "orders-domain.queue", DomainName = "orders-domain.events" }),
         Options.Create(new EventBusSubscriptionInfo()),
-        Options.Create(new RabbitMQInfo()),
-        new RabbitMQTelemetry());
+        Options.Create(rabbitMQInfo ?? new RabbitMQInfo()),
+        new RabbitMQTelemetry(),
+        _clock);
+
+    /// <summary>A clock the test moves by hand; timers (the set-up retry delay) still run in real time.</summary>
+    private sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+
+        public DateTimeOffset Start { get; } = start;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
 }
