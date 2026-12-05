@@ -53,6 +53,41 @@ public class CancelOrderTests
         _outboxMock.Verify(x => x.EnqueueAsync(It.Is<OrderCancelledEvent>(e => e.OrderId == orderId && e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData("DISCOUNT10", true)]
+    [InlineData("", false)]
+    public async Task HandleAsync_When_OrderCancelled_Then_EventCarriesCartIdAndCouponCode(string couponCode, bool hasCartId)
+    {
+        // Arrange - Coupons.API gives the checkout's coupon use back from these two fields. Orders
+        // from before BUG-COUPON-001 have no cart id.
+        var orderId = Guid.NewGuid();
+        Guid? cartId = hasCartId ? Guid.NewGuid() : null;
+        _dbContext.OrderHeaders.Add(new OrderHeader
+        {
+            Id = orderId,
+            UserId = "user1",
+            CartId = cartId,
+            Status = Enums.OrderStatus.Processing,
+            OrderTotal = 100,
+            FirstName = "F",
+            LastName = "L",
+            Email = "E",
+            CouponCode = couponCode,
+            OrderDetails = new List<OrderDetails>()
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new CancelOrder.Handler(_dbContext, _outboxMock.Object);
+        var command = new CancelOrder.Command { OrderId = orderId, CorrelationId = Guid.NewGuid() };
+
+        // Act
+        await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<OrderCancelledEvent>(e =>
+            e.OrderId == orderId && e.CartId == cartId && e.CouponCode == couponCode), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task HandleAsync_When_OrderDoesNotExist_Then_ReturnsError()
     {

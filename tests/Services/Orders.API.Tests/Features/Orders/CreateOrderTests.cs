@@ -70,6 +70,38 @@ public class CreateOrderTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task HandleAsync_When_EventCarriesCartId_Then_StoresItOnTheOrder()
+    {
+        // Arrange - the cart id goes back out on OrderCancelledEvent so Coupons.API can give the
+        // failed checkout's coupon use back.
+        var handler = new CreateOrder.Handler(_dbContext, _outboxMock.Object);
+        var cartId = Guid.NewGuid();
+        var command = new CreateOrder.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            Event = new CartCheckedOutEvent
+            {
+                CartId = cartId,
+                UserId = "user-123",
+                FirstName = "John",
+                LastName = "Doe",
+                Email = "john.doe@example.com",
+                CouponCode = "SAVE10",
+                OrderTotal = 90m,
+                PaymentToken = "tok_test_0001",
+                CartDetails = [new CartCheckedOutEvent.CartDetailsDto { ProductId = Guid.NewGuid(), Count = 1 }]
+            }
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        var savedOrder = await _dbContext.OrderHeaders.SingleAsync(x => x.Id == result.Data);
+        savedOrder.CartId.ShouldBe(cartId);
+    }
+
     [Theory]
     [InlineData("CardNumber")]
     [InlineData("CVV")]

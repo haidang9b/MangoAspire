@@ -44,6 +44,7 @@ public class CreateOrder
                 Id = Guid.NewGuid(),
                 CartTotalItems = @event.CartTotalItems,
                 UserId = @event.UserId,
+                CartId = @event.CartId,
                 FirstName = @event.FirstName,
                 LastName = @event.LastName,
                 OrderDetails = new List<OrderDetails>(),
