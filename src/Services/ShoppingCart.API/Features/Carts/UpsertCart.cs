@@ -101,8 +101,10 @@ public class UpsertCart
                     // A concurrent request for the same user created the cart between our read and
                     // our insert; the unique index on cart_headers.user_id rejected ours. EF rolled
                     // the insert back to its savepoint, so the transaction is still usable: add the
-                    // line to the winner's cart instead of failing the request.
-                    dbContext.ChangeTracker.Clear();
+                    // line to the winner's cart instead of failing the request. Only our rejected
+                    // cart entities are dropped; a blanket ChangeTracker.Clear() would also drop
+                    // anything else pending on this context, such as an enqueued outbox message.
+                    DetachCartEntries();
 
                     var existingHeader = await dbContext.CartHeaders
                         .FirstAsync(h => h.UserId == currentUser.UserId, cancellationToken);
@@ -118,6 +120,19 @@ public class UpsertCart
             }
 
             return ResultModel<bool>.Create(true);
+        }
+
+        private void DetachCartEntries()
+        {
+            foreach (var entry in dbContext.ChangeTracker.Entries<CartDetails>().ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            foreach (var entry in dbContext.ChangeTracker.Entries<CartHeader>().ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
         }
 
         private async Task AddOrIncrementLineAsync(CartHeader cartHeader, Command request, CancellationToken cancellationToken)

@@ -1,4 +1,6 @@
-﻿using Microsoft.EntityFrameworkCore.Diagnostics;
+﻿using EventBus.Events;
+using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
@@ -284,6 +286,46 @@ public class UpsertCartTests
         line.ProductId.ShouldBe(productId);
         line.Count.ShouldBe(2);
     }
+
+    [Fact]
+    public async Task HandleAsync_When_CartCreatedConcurrently_Then_KeepsOtherPendingChanges()
+    {
+        // Arrange: something else on the same unit of work (here an outbox message) is pending when
+        // the concurrent-cart recovery runs. Only the rejected cart entities may be dropped.
+        var userId = "test-user-id";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+
+        var productId = await SeedProductAsync();
+        var winningCartId = Guid.NewGuid();
+        var interceptor = new ConcurrentCartCreationInterceptor(async () =>
+        {
+            await using var otherRequest = CreateDbContext();
+            otherRequest.CartHeaders.Add(new CartHeader { Id = winningCartId, UserId = userId, CouponCode = string.Empty });
+            await otherRequest.SaveChangesAsync();
+        });
+        await using var handlerContext = CreateDbContext(interceptor);
+        var pendingEvent = new PendingTestEvent();
+        new DbContextOutbox(handlerContext).Enqueue(pendingEvent);
+        var handler = new UpsertCart.Handler(handlerContext, _currentUserContextMock.Object);
+
+        var command = new UpsertCart.Command
+        {
+            Cart = new AddToCartRequestDto { ProductId = productId, Count = 1, CouponCode = null }
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        interceptor.ViolationsRaised.ShouldBe(1);
+
+        await using var reader = CreateDbContext();
+        (await reader.Set<OutboxMessage>().SingleAsync()).Id.ShouldBe(pendingEvent.Id);
+        (await reader.CartDetails.Where(d => d.CartHeaderId == winningCartId).ToListAsync()).ShouldHaveSingleItem();
+    }
+
+    private sealed record PendingTestEvent : IntegrationEvent;
 
     [Fact]
     public async Task HandleAsync_When_OtherUniqueConstraintViolated_Then_RethrowsDbUpdateException()
