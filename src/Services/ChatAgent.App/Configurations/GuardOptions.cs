@@ -19,16 +19,16 @@ public class GuardOptions
     public string? ModelId { get; set; }
 
     /// <summary>
-    /// What to do when a guard model gives no reply - the call failed, timed out or came back
-    /// empty. Open (default) means a transient Azure failure degrades the guard rather than
-    /// taking the whole chat down; closed means an unverifiable answer is never shown.
+    /// What to do when a guard model gives no reply - the call failed or timed out. Open
+    /// (default) means a transient Azure failure degrades the guard rather than taking the whole
+    /// chat down; closed means an unverifiable answer is never shown.
     /// </summary>
     /// <remarks>
     /// Covers an unavailable model and nothing wider. A reply that arrives without a usable
-    /// verdict - no JSON, or a category or verdict outside the expected set - blocks the question
-    /// or rejects the draft whatever this says: both guards read text an attacker can write, so an
-    /// unusable reply is what a successful injection against them looks like, whereas an attacker
-    /// cannot make Azure unreachable.
+    /// verdict - empty, no JSON, or a category or verdict outside the expected set - blocks the
+    /// question or rejects the draft whatever this says: both guards read text an attacker can
+    /// write, so an unusable reply is what a successful injection against them looks like,
+    /// whereas an attacker cannot make Azure unreachable.
     /// </remarks>
     public bool FailOpen { get; set; } = true;
 

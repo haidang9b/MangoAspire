@@ -287,10 +287,11 @@ public class RelevanceGuard : IRelevanceGuard
 
         var raw = await _chatClient.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(raw))
+        if (raw is null)
         {
-            // No reply at all: the call failed, timed out or came back empty. An unavailable
-            // model is the one case FailOpen covers.
+            // No reply at all: the call failed or timed out. An unavailable model is the one case
+            // FailOpen covers. An empty reply is not this case: it came from a model that
+            // answered, and is handled as an unusable verdict below.
             _logger.LogWarning("Relevance guard model gave no reply; fail-open is {FailOpen}.", _options.FailOpen);
 
             return _options.FailOpen
@@ -313,13 +314,13 @@ public class RelevanceGuard : IRelevanceGuard
             case "unsafe":
                 return GuardVerdict.Block(GuardCategory.Unsafe, reason);
             default:
-                // The model answered, but not with a verdict: no JSON, no category, or a label
-                // outside the four. That is not an outage, and the classifier reads customer text,
-                // so an unusable reply is what a successful injection against it looks like.
-                // Blocked whatever FailOpen says.
+                // The model answered, but not with a verdict: an empty reply, no JSON, no
+                // category, or a label outside the four. That is not an outage, and the classifier
+                // reads customer text, so an unusable reply is what a successful injection against
+                // it looks like. Blocked whatever FailOpen says.
                 _logger.LogWarning(
                     "Relevance guard returned an unusable verdict {Category}; blocking regardless of fail-open.",
-                    category ?? "(none)");
+                    GuardChatClient.ForLog(category));
 
                 return GuardVerdict.Block(GuardCategory.OffTopic, "unusable verdict");
         }

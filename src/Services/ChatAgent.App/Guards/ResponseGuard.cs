@@ -131,10 +131,10 @@ public class ResponseGuard : IResponseGuard
 
         var raw = await _chatClient.CompleteAsync(systemPrompt, userPrompt, cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(raw))
+        if (raw is null)
         {
-            // No reply at all: the call failed, timed out or came back empty. An unavailable
-            // model is the one case FailOpen covers; a reply without a verdict is handled below.
+            // No reply at all: the call failed or timed out. An unavailable model is the one case
+            // FailOpen covers; a reply without a verdict, empty included, is handled below.
             _logger.LogWarning("Response guard model gave no reply; fail-open is {FailOpen}.", _options.FailOpen);
 
             // Fail-open covers an unavailable model, not an unmet deterministic finding: a soft
@@ -176,13 +176,13 @@ public class ResponseGuard : IResponseGuard
                 return ReviewVerdict.Reject(_options.UnverifiedMessage, reason);
 
             default:
-                // No JSON, no verdict, "revised" with no replacement text, or an unrecognised
-                // verdict. The model answered, so this is not an outage, and the reviewer reads
-                // retrieved text that may carry an injection; derailing it must not ship the draft
-                // unreviewed. Rejected whatever FailOpen says.
+                // An empty reply, no JSON, no verdict, "revised" with no replacement text, or an
+                // unrecognised verdict. The model answered, so this is not an outage, and the
+                // reviewer reads retrieved text that may carry an injection; derailing it must not
+                // ship the draft unreviewed. Rejected whatever FailOpen says.
                 _logger.LogWarning(
                     "Response guard returned an unusable verdict {Verdict}; rejecting regardless of fail-open.",
-                    verdict ?? "(none)");
+                    GuardChatClient.ForLog(verdict));
 
                 return ReviewVerdict.Reject(_options.UnverifiedMessage, "unusable verdict");
         }

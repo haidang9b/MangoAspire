@@ -1,4 +1,5 @@
 ﻿using ChatAgent.App.Configurations;
+using ChatAgent.App.Guards.Input;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel.ChatCompletion;
 using System.Text.Json;
@@ -33,8 +34,19 @@ public class GuardChatClient
         _logger = logger;
     }
 
-    /// <returns>The model's raw reply, or null if the call failed.</returns>
-    /// <remarks>Virtual so guard behaviour can be tested without a live deployment.</remarks>
+    /// <returns>
+    /// The model's raw reply, or null only if the call failed or timed out. A successful call
+    /// always returns a string, empty if the model sent no content.
+    /// </returns>
+    /// <remarks>
+    /// <para>Virtual so guard behaviour can be tested without a live deployment.</para>
+    /// <para>
+    /// The null/empty distinction carries <see cref="GuardOptions.FailOpen"/>: null means "the
+    /// model is unavailable", which is the one case fail-open covers. An empty reply came from a
+    /// model that answered, and an attacker can ask for one ("reply with a single space"), so the
+    /// guards treat it as an unusable verdict.
+    /// </para>
+    /// </remarks>
     public virtual async Task<string?> CompleteAsync(
         string systemPrompt,
         string userPrompt,
@@ -61,7 +73,7 @@ public class GuardChatClient
                 kernel: null,
                 cancellationToken: timeoutCts.Token);
 
-            return response.Content;
+            return response.Content ?? string.Empty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -126,4 +138,14 @@ public class GuardChatClient
             && element.ValueKind == JsonValueKind.String
                 ? element.GetString()
                 : null;
+
+    /// <summary>Longest model-written value a guard puts in a log line.</summary>
+    public const int MaxLoggedValueChars = 64;
+
+    /// <summary>
+    /// A model-written value cut down for a log line. The model's output can be steered by
+    /// customer text, so it is never logged at full length.
+    /// </summary>
+    public static string ForLog(string? value)
+        => value is null ? "(none)" : PromptFormatValidator.Truncate(value, MaxLoggedValueChars);
 }

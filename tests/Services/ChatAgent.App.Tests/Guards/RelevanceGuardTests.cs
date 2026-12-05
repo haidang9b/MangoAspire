@@ -193,19 +193,25 @@ public class RelevanceGuardTests
         verdict.Category.ShouldBe(GuardCategory.OffTopic);
     }
 
-    [Fact]
-    public async Task EvaluateAsync_When_ModelReplyIsEmptyAndFailOpenIsTrue_Then_AllowsTheQuestion()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task EvaluateAsync_When_ModelReplyIsEmptyAndFailOpenIsTrue_Then_BlocksTheQuestion(string reply)
     {
         // Arrange
+        // An empty reply came from a model that answered - and a customer can ask the classifier
+        // for one ("reply with a single space"). Only a failed or timed-out call (null) is the
+        // outage FailOpen covers.
         await using var dbContext = CreateDbContext();
-        var chatClient = CreateChatClient("   ");
+        var chatClient = CreateChatClient(reply);
         var guard = CreateGuard(dbContext, chatClient, new GuardOptions { FailOpen = true });
 
         // Act
         var verdict = await guard.EvaluateAsync("Explain quantum physics", []);
 
         // Assert
-        verdict.Allowed.ShouldBeTrue();
+        verdict.Allowed.ShouldBeFalse();
+        verdict.Category.ShouldBe(GuardCategory.OffTopic);
     }
 
     [Fact]

@@ -252,6 +252,25 @@ public class ResponseGuardTests
         result.Content.ShouldBe("fallback");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ReviewAsync_When_ReviewerReplyIsEmptyAndFailOpenIsTrue_Then_RejectsTheDraft(string reply)
+    {
+        // Arrange
+        // An empty reply came from a reviewer that answered; only a failed or timed-out call
+        // (null) is the outage FailOpen covers.
+        var options = new GuardOptions { FailOpen = true, UnverifiedMessage = "fallback" };
+        var guard = CreateGuard(CreateChatClient(reply), options);
+
+        // Act
+        var result = await guard.ReviewAsync("how much is pho?", Draft, Grounding());
+
+        // Assert
+        result.Kind.ShouldBe(ReviewVerdictKind.Rejected);
+        result.Content.ShouldBe("fallback");
+    }
+
 }
 
 public class GroundingContextTests
