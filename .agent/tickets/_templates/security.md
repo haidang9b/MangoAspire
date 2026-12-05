@@ -21,6 +21,9 @@ struck through as skipped. Do not maintain progress anywhere else.
 ## Plan
 *Approved by the user before Step 2 starts.*
 
+### Requirement
+Spec: `specs/<slug>/` — the threat, the acceptance criteria and the test plan live there.
+
 ### Threat / goal
 *What vulnerability, exposure, or hardening gap this addresses, and its severity.*
 
@@ -39,6 +42,7 @@ struck through as skipped. Do not maintain progress anywhere else.
 ## Steps
 - [ ] **Step 1 — Scope and plan**
   - [ ] Define the vulnerability/hardening goal and scope
+  - [ ] Write `specs/<slug>/` (analyze-requirement)
   - [ ] Write the plan above
   - [ ] Plan approved by the user
 - [ ] **Step 2 — Execute**

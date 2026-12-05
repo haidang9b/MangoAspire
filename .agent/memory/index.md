@@ -34,6 +34,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 
 - Build / test / lint command reference → `.agent/memory/ops/commands.md`
 - "Am I done?" checklist per change type → `.agent/memory/ops/task-completion.md`
+- Delegating a ticket to a subagent: what it sees, why a brief must name the spec step, the
+  2026-12-04 lesson → `.agent/memory/ops/delegation.md`
 - Serena MCP, dev scripts, harness generation → `.agent/tools/`
 - How to write and prune memory → `.agent/memory/MEMORY_GUIDE.md`
 

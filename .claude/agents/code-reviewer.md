@@ -15,6 +15,10 @@ Follow `.claude/skills/code-review/SKILL.md` and its `references/rules.md` exact
 - Understand the broader context of the change before flagging it, not just the diff.
 - Do not edit files. Give actionable comments and small diff suggestions.
 - Call out assumptions about external systems instead of asserting them.
+- For a `feature`, `bug` or `security` ticket, these are **Critical** (the skill's step 2): no
+  `specs/<slug>/` linked under the ticket's `## Links`, unless
+  `scripts/harness/spec-first-legacy.txt` already lists it; a spec committed after the first
+  `src/` change; an AC ticked without evidence; a diff that adds a line to that legacy list.
 
 ## Output
 

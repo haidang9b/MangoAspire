@@ -28,10 +28,12 @@ and commit.
 
 ## Step 1 — Spec and plan
 
-1. **`feature` tickets:** read and follow `.claude/skills/analyze-requirement/SKILL.md`. It writes
+1. **Spec, mandatory for `feature`, `bug` and `security`:** read and follow
+   `.claude/skills/analyze-requirement/SKILL.md`, even when users can't see the change. It writes
    `specs/<slug>/` (spec, acceptance criteria, test plan) from `specs/_template/`. Record
-   `specs/<slug>/` under `## Links` → Docs. Other kinds draft `## Plan` from their template
-   sections; they write a spec only if they change user-facing behaviour.
+   `specs/<slug>/` under `## Links` → Docs. A ticket from an older template may lack the spec task:
+   add it to Step 1. `chore`, `refactor` and `spike` write a spec only if they change user-facing
+   behaviour. Every kind drafts `## Plan` from its template sections.
 2. **Context search:** the backend `Features/` and `Routes/` slices and the frontend components and
    Context that this touches. Record them under `## Links` → Files.
 3. **Clarify:** present the open questions; log unanswered ones under `## Open Questions`.
@@ -76,6 +78,11 @@ Follow `## Steps` → Step 2 and the spec's ACs. Check each task's box as you go
 
 ## Safety
 
-- **Gatekeeper:** do not start Step 2 until the plan (and spec) is approved.
+- **Gatekeeper:** do not start Step 2 until the plan is approved and, for `feature`, `bug` and
+  `security` tickets, `specs/<slug>/` exists, is linked under `## Links` and is approved. `-Check`
+  (SpecFirst) fails a started ticket without one.
+- **Delegating:** a brief that hands a ticket, or part of one, to a subagent names the ticket file
+  and this Step 1 spec step, or the approved spec to implement. A subagent follows only the steps
+  its brief or `AGENTS.md` names.
 - **Skipping is explicit:** strike a task through with `— skipped: <reason>`; never check it silently.
 - **Fail fast:** a failing test or an unmet AC stops the workflow with a recorded blocker.
