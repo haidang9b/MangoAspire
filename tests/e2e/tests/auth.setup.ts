@@ -1,8 +1,9 @@
+import { writeFileSync } from 'node:fs';
 import { test as setup, expect } from '@playwright/test';
-import { accounts, roles, storageStatePath } from '../support/env';
+import { accounts, roles, sessionStoragePath, storageStatePath } from '../support/env';
 
 // Logs in through the real identity provider (Duende and OpenIddict share the login form)
-// and saves each role's browser storage for the other tests.
+// and saves each role's browser storage and the SPA's sessionStorage for the other tests.
 for (const role of roles) {
     setup(`log in as ${role}`, async ({ page }) => {
         const account = accounts[role];
@@ -15,5 +16,6 @@ for (const role of roles) {
 
         await expect(page.getByRole('button', { name: /logout/i })).toBeVisible({ timeout: 60_000 });
         await page.context().storageState({ path: storageStatePath(role) });
+        writeFileSync(sessionStoragePath(role), await page.evaluate(() => JSON.stringify(window.sessionStorage)));
     });
 }

@@ -6,6 +6,8 @@ export interface AuthContextValue {
     user: User | null;
     userInfo: UserInfo | null;
     isLoading: boolean;
+    /** Set while this tab, or another tab, signs out; route guards must not start a sign-in then. */
+    isSigningOut: boolean;
     login: () => Promise<void>;
     logout: () => Promise<void>;
 }

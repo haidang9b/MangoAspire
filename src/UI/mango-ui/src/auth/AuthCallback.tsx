@@ -3,8 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import { userManager } from './authConfig';
 
 /**
+ * Where to go after sign-in: the page that started it (`url_state`), if it is a path on this
+ * origin. `//host` and `/\host` are protocol-relative URLs to another site, so they and anything
+ * else fall back to `/` rather than act as an open redirect.
+ */
+function returnPath(urlState: string | undefined): string {
+    if (urlState?.startsWith('/') && !urlState.startsWith('//') && !urlState.startsWith('/\\')) {
+        return urlState;
+    }
+    return '/';
+}
+
+/**
  * Rendered at /callback after the identity server redirects back.
- * Calls signinRedirectCallback(), then redirects to /.
+ * Calls signinRedirectCallback(), then returns to the page that started the sign-in.
  */
 export function AuthCallback() {
     const handled = useRef(false);
@@ -16,8 +28,8 @@ export function AuthCallback() {
 
         userManager
             .signinRedirectCallback()
-            .then(() => {
-                navigate('/');
+            .then((user) => {
+                navigate(returnPath(user.url_state));
             })
             .catch((err) => {
                 console.error('OIDC callback error:', err);

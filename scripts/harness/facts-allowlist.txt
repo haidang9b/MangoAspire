@@ -32,6 +32,8 @@ CartItemsJson  # docs/CHECKOUT_SAGA.md field that does NOT exist on CheckoutSaga
 PaymentId  # docs/CHECKOUT_SAGA.md field that does NOT exist on CheckoutSagaState (memory warns)
 RequireClaim  # the scope-policy trap memory warns against; the code uses a whitespace-splitting assertion
 Microsoft.AspNetCore.WebUtilities  # vulnerable transitive package memory warns about; deliberately not referenced
+DisableRollingRefreshTokens  # OpenIddict option memory records as NOT called (refresh-token rotation stays on)
+RefreshTokenUsage  # Duende client option memory records as NOT set for mango-spa (defaults to ReUse)
 
 # Tool names
 Grep  # Claude Code tool name in the Serena MCP notes

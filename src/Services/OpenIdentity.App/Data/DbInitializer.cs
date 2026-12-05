@@ -201,7 +201,14 @@ public class DbInitializer(
 
         // Mango SPA — Authorization Code + PKCE (public client)
         var spaClientId = configuration["OpenIddict:Clients:MangoSpa:ClientId"] ?? "mango-spa";
-        if (await applicationManager.FindByClientIdAsync(spaClientId) == null)
+        var spaClient = await applicationManager.FindByClientIdAsync(spaClientId);
+        if (spaClient != null)
+        {
+            // Databases seeded before SEC-SPA-001 lack the permission the SPA needs to revoke
+            // its tokens on sign-out.
+            await AddMissingPermissionAsync(spaClient, Permissions.Endpoints.Revocation);
+        }
+        else
         {
             var redirectUri = configuration["OpenIddict:Clients:MangoSpa:RedirectUri"] ?? "http://localhost:5173/callback";
             var silentRedirectUri = configuration["OpenIddict:Clients:MangoSpa:SilentRedirectUri"] ?? "http://localhost:5173/silent-callback";
@@ -218,6 +225,7 @@ public class DbInitializer(
                     Permissions.Endpoints.Authorization,
                     Permissions.Endpoints.EndSession,
                     Permissions.Endpoints.Token,
+                    Permissions.Endpoints.Revocation,
                     Permissions.GrantTypes.AuthorizationCode,
                     Permissions.GrantTypes.RefreshToken,
                     Permissions.ResponseTypes.Code,
@@ -237,5 +245,18 @@ public class DbInitializer(
                 Requirements = { Requirements.Features.ProofKeyForCodeExchange }
             });
         }
+    }
+
+    private async Task AddMissingPermissionAsync(object application, string permission)
+    {
+        if (await applicationManager.HasPermissionAsync(application, permission))
+        {
+            return;
+        }
+
+        var descriptor = new OpenIddictApplicationDescriptor();
+        await applicationManager.PopulateAsync(descriptor, application);
+        descriptor.Permissions.Add(permission);
+        await applicationManager.UpdateAsync(application, descriptor);
     }
 }
