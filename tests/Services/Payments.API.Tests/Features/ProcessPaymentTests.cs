@@ -99,9 +99,11 @@ public class ProcessPaymentTests
         // Assert - declined, so the saga compensates; not a thrown error that dead-letters it.
         result.IsError.ShouldBeTrue();
         result.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingPaymentTokenReason);
+        // Called with CancellationToken.None, so a cancellable token proves the publish is bounded.
         _eventBusMock.Verify(x => x.PublishAsync(It.Is<PaymentFailedEvent>(e =>
-            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.MissingPaymentTokenReason)), Times.Once);
-        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>()), Times.Never);
+            e.CorrelationId == correlationId && e.Reason == ProcessPayment.Handler.MissingPaymentTokenReason),
+            It.Is<CancellationToken>(t => t.CanBeCanceled)), Times.Once);
+        _eventBusMock.Verify(x => x.PublishAsync(It.IsAny<PaymentSucceededEvent>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]

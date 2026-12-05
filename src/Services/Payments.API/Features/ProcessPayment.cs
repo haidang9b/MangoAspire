@@ -44,14 +44,6 @@ public class ProcessPayment
             logger.LogInformation("Processing payment for Order {OrderId}, Amount: {Amount}",
                 request.OrderId, request.OrderTotal);
 
-            // Declined, not rejected: PaymentFailedEvent lets the saga release stock and cancel.
-            if (string.IsNullOrWhiteSpace(request.PaymentToken))
-            {
-                logger.LogWarning("Payment declined for order {OrderId}: no payment token", request.OrderId);
-                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, MissingPaymentTokenReason));
-                return ResultModel<bool>.Create(false, true, MissingPaymentTokenReason);
-            }
-
             // Simulate payment processing delay
             await Task.Delay(100, cancellationToken);
 
@@ -59,6 +51,14 @@ public class ProcessPayment
             // otherwise hold this consumer for minutes.
             using var publishTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             publishTimeout.CancelAfter(TimeSpan.FromSeconds(60));
+
+            // Declined, not rejected: PaymentFailedEvent lets the saga release stock and cancel.
+            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            {
+                logger.LogWarning("Payment declined for order {OrderId}: no payment token", request.OrderId);
+                await eventBus.PublishAsync(new PaymentFailedEvent(request.CorrelationId, MissingPaymentTokenReason), publishTimeout.Token);
+                return ResultModel<bool>.Create(false, true, MissingPaymentTokenReason);
+            }
 
             if (options.CurrentValue.PaymentSucceeded)
             {
