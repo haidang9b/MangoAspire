@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-05T10:00:00Z
+updatedUtc: 2026-12-05T00:25:20Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
