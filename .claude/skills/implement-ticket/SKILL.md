@@ -36,7 +36,8 @@ and commit.
    behaviour. Every kind drafts `## Plan` from its template sections.
 2. **Context search:** the backend `Features/` and `Routes/` slices and the frontend components and
    Context that this touches. Record them under `## Links` → Files.
-3. **Clarify:** present the open questions; log unanswered ones under `## Open Questions`.
+3. **Clarify:** for every open question, read and follow
+   `.claude/skills/analyze-open-questions/SKILL.md`, then present its one-line OQ report.
 4. **Pause:** set `status: awaiting_approval` and wait. On approval, check the Step 1 tasks, set
    `status: in_progress`, and set the spec's `**Status:** approved`.
 
@@ -49,6 +50,8 @@ Follow `## Steps` → Step 2 and the spec's ACs. Check each task's box as you go
 - **Pipeline:** Logging → Validation → Tx behaviours. Throw `DataVerificationException` for
   business errors (handled by `GlobalExceptionHandler`).
 - Keep `Program.cs` thin (`AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()`).
+- **Open questions:** never build a recommended option in place of a decision. Tag work that needs
+  an open OQ `waits on OQ-n`; a new undecided point goes through `analyze-open-questions` first.
 
 ## Step 3 — Verification
 

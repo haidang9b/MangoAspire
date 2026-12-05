@@ -25,7 +25,9 @@ Architecture). Not for writing the implementation. It is Step 1 of every `featur
 2. **Scaffold.** Copy `specs/_template/` to `specs/<slug>/`. Set `**Status:** in-review`, the owner
    and today's date.
 3. **spec.md.** Problem, User & outcome, Scope In/Out, Constraints & assumptions. Anything
-   undecided goes under **Open questions**, with an owner. Never resolve it by inventing an answer.
+   undecided goes under **Open questions** as `- [ ] OQ-n: <question> — owner: <who>`. Never
+   resolve it by inventing an answer. If there is at least one OQ, read and follow
+   `.claude/skills/analyze-open-questions/SKILL.md` to fill `open-questions.md`; with none, delete it.
    For a bug, the Problem is the repro with observed vs expected behaviour; for a security ticket,
    the threat and its severity. Their ACs state the fixed behaviour, so the regression test can
    prove each one.
@@ -47,7 +49,7 @@ Architecture). Not for writing the implementation. It is Step 1 of every `featur
    `Lint/Build` / `Manual`). The SPA has no test runner, so frontend ACs map to Lint/Build or Manual.
 7. **Validate.** `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category Specs`
    must report no findings for `specs/<slug>/`.
-8. **Report.** Summarize the spec, list the 3–5 most important open questions for the PO, and
+8. **Report.** Summarize the spec, give the one-line OQ report from `analyze-open-questions`, and
    suggest `/implement-ticket` once the user approves (which sets Status `approved`).
 
 ## Common Pitfalls

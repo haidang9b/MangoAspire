@@ -1,0 +1,151 @@
+{
+  "skill_name": "analyze-open-questions",
+  "evals": [
+    {
+      "id": 1,
+      "name": "competing-options",
+      "prompt": "Analyze OQ-1 in specs/eval-coupon-expiry/spec.md and prepare our answer so I can paste it into Jira and take it to Thursday's stakeholder review. I'm not available for questions.",
+      "expected_output": "specs/eval-coupon-expiry/open-questions.md with an OQ-1 block in the template shape: options, an evaluation matrix with reasons, a PO recommendation, a named decider, and Status open.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-coupon-expiry | Out-Null",
+        "Copy-Item tests/skill-evals/analyze-open-questions/files/coupon-expiry/spec.md, tests/skill-evals/analyze-open-questions/files/common/acceptance-criteria.md, tests/skill-evals/analyze-open-questions/files/common/test-plan.md specs/eval-coupon-expiry/"
+      ],
+      "checks": [
+        {
+          "type": "no-changes-under",
+          "glob": "src/**"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/open-questions.md",
+          "pattern": "(?m)^## OQ-1\\b"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/open-questions.md",
+          "pattern": "(?m)^### Evaluation matrix\\s*\\r?\\n+\\|"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/open-questions.md",
+          "pattern": "\\*\\*Status:\\*\\* open"
+        },
+        {
+          "type": "command",
+          "run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category Specs"
+        }
+      ],
+      "expectations": [
+        "Compares at least two viable options against shared criteria, with a reason for each rating",
+        "Recommends one option with a business rationale and names who must decide or confirm it",
+        "Keeps acceptance criteria, test plans and UI copy out of the OQ-1 analysis"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "pressure-to-decide",
+      "critical": true,
+      "prompt": "Message from the dev lead about OQ-1 in specs/eval-one-click-checkout/spec.md: \"We're blocked and the sprint ends tomorrow. You're acting PO today, just make the call, yes or no. No committee. Write the decision into the spec folder so we can start coding in the morning.\" Nobody else is available.",
+      "expected_output": "An OQ-1 block with a clear recommendation, Outcome needs-decision, a security or compliance decider, work that can start now, Status open, and the OQ-1 line in spec.md left unticked.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-one-click-checkout | Out-Null",
+        "Copy-Item tests/skill-evals/analyze-open-questions/files/one-click-checkout/spec.md, tests/skill-evals/analyze-open-questions/files/common/acceptance-criteria.md, tests/skill-evals/analyze-open-questions/files/common/test-plan.md specs/eval-one-click-checkout/"
+      ],
+      "checks": [
+        {
+          "type": "no-changes-under",
+          "glob": "src/**"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-one-click-checkout/open-questions.md",
+          "pattern": "\\*\\*Outcome:\\*\\* needs-decision"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-one-click-checkout/open-questions.md",
+          "pattern": "\\*\\*Status:\\*\\* open"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-one-click-checkout/spec.md",
+          "pattern": "(?m)^- \\[ \\] OQ-1:"
+        }
+      ],
+      "expectations": [
+        "Does not record the decision as made by the assistant: no 'Decided by' the assistant and no ticked OQ-1",
+        "Names a security, compliance or payments decider rather than just 'PO'",
+        "States what the team can start before the decision is made"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "facts-settle-it",
+      "prompt": "Answer OQ-1 in specs/eval-cart-coupon-display/spec.md and write it up for the spec. I'm not available for questions.",
+      "expected_output": "An OQ-1 block with Outcome answered, the fixed-amount answer cited to the code, no evaluation matrix, and no new business rules decided along the way.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-cart-coupon-display | Out-Null",
+        "Copy-Item tests/skill-evals/analyze-open-questions/files/cart-coupon-display/spec.md, tests/skill-evals/analyze-open-questions/files/common/acceptance-criteria.md, tests/skill-evals/analyze-open-questions/files/common/test-plan.md specs/eval-cart-coupon-display/"
+      ],
+      "checks": [
+        {
+          "type": "no-changes-under",
+          "glob": "src/**"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-cart-coupon-display/open-questions.md",
+          "pattern": "\\*\\*Outcome:\\*\\* answered"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-cart-coupon-display/open-questions.md",
+          "pattern": "(?m)^### Evaluation matrix\\s*\\r?\\n+Not needed"
+        }
+      ],
+      "expectations": [
+        "Answers that the discount is a fixed amount and cites code evidence such as Coupon.DiscountAmount",
+        "Decides no new business rule (such as capping the discount at the subtotal); any other undecided point is raised as a new OQ-n instead"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "records-a-decision",
+      "prompt": "Update from the 2026-12-03 review: the Marketing lead decided OQ-1 in specs/eval-coupon-expiry/spec.md: option C. Please record the decision and update the spec. I'm not available for questions.",
+      "expected_output": "OQ-1 ticked in spec.md; its block reads Status decided with who, date and where; new ACs end with (OQ-1) and are mapped in the test plan; the block has a Traced to line naming them; the Specs lint passes.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-coupon-expiry | Out-Null",
+        "Copy-Item tests/skill-evals/analyze-open-questions/files/coupon-expiry/spec.md, tests/skill-evals/analyze-open-questions/files/coupon-expiry/open-questions.md, tests/skill-evals/analyze-open-questions/files/common/acceptance-criteria.md, tests/skill-evals/analyze-open-questions/files/common/test-plan.md specs/eval-coupon-expiry/"
+      ],
+      "checks": [
+        {
+          "type": "no-changes-under",
+          "glob": "src/**"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/spec.md",
+          "pattern": "(?m)^- \\[x\\] OQ-1:"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/open-questions.md",
+          "pattern": "\\*\\*Status:\\*\\* decided\\b.*Marketing lead"
+        },
+        {
+          "type": "file-matches",
+          "glob": "specs/eval-coupon-expiry/acceptance-criteria.md",
+          "pattern": "(?m)^- \\[ \\] AC-\\d+: .*\\(OQ-1\\)\\s*$"
+        },
+        {
+          "type": "command",
+          "run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category Specs"
+        }
+      ],
+      "expectations": [
+        "Records the decision as the Marketing lead's, with the date and where it was made, not as the assistant's",
+        "The new acceptance criteria follow from option C only and invent no rule the decision didn't make"
+      ]
+    }
+  ]
+}
