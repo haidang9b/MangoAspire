@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:23:00Z
-updatedUtc: 2026-12-04T17:47:00Z
+updatedUtc: 2026-12-05T00:21:00Z
 completedUtc: null
 tags: [spa, oidc, tokens, openiddict, duende]
 ---
@@ -184,7 +184,7 @@ lands on Home.
   `src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs`,
   `tests/e2e/support/{api.ts,env.ts,fixtures.ts}`, `tests/e2e/tests/{auth.setup.ts,regressions.spec.ts}`;
   checked, unchanged: `src/Services/Identity.API/sd.json`, `Extensions/IdentityServerExtensions.cs`
-- Docs: `tests/e2e/README.md`
+- Docs: `tests/e2e/README.md`; spec `specs/spa-token-storage/` (added after implementation)
 - Memory: `.agent/memory/domains/frontend-spa.md`, `.agent/memory/domains/identity.md`,
   `.agent/memory/index.md`; `scripts/harness/facts-allowlist.txt` (two option names memory
   records as absent)
@@ -238,8 +238,9 @@ lands on Home.
   `.auth/<role>.session.json`; the shared `test` fixture seeds it with `addInitScript` (only keys
   not already present, so a renewed user in the same tab is kept); `regressions.spec.ts` now
   imports that `test`.
-- **No spec under `specs/`:** security hardening with no new feature; the only user-visible change
-  (a new tab needs a sign-in round-trip) is recorded here.
+- **No spec under `specs/`** (reversed): implement-ticket Step 1 asks non-feature tickets for a spec
+  when they change user-facing behaviour, and this one does. `specs/spa-token-storage/` was added
+  after implementation (see Session Log).
 
 ### Review fixes (code review, 2026-12-05)
 1. **Sign-out reaches the other tabs** (medium). `logout` posts `signed-out` on a
@@ -320,3 +321,8 @@ lands on Home.
   (TEST-INT-001). `isSigningOut` is state rather than the suggested ref (see Decisions). Lint,
   build, e2e typecheck, solution build (108 warnings, unchanged) and harness check green; no `.cs`
   changed. AppHost and Playwright still not run.
+- Spec added after implementation: `specs/spa-token-storage/` (spec, acceptance criteria, test plan),
+  written from the Plan, Decisions and verification evidence. AC-1, AC-2, AC-14 and the
+  no-new-dependency check are ticked with evidence (the lead's Playwright runs, 22 passed under
+  OpenIddict and under Duende, and the storage the setup project saved); AC-3 to AC-13 and the
+  revoked-refresh-token check wait for the manual steps.
