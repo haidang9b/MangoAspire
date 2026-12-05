@@ -116,8 +116,9 @@ public class ChatHistoryMemoryStorageTests
     public async Task GetChatHistoryAsync_When_IdleLongerThanTheSlidingExpiry_Then_ReloadsFromTheDatabase()
     {
         // Arrange
+        // Default options: a 30-minute sliding expiry.
         var clock = new ManualTimeProvider();
-        using var storage = CreateStorage(new ChatHistoryOptions { CacheSlidingExpirationMinutes = 30 }, clock);
+        using var storage = CreateStorage(timeProvider: clock);
         await storage.GetChatHistoryAsync("user-1");
 
         // Act
@@ -133,7 +134,7 @@ public class ChatHistoryMemoryStorageTests
     {
         // Arrange
         var clock = new ManualTimeProvider();
-        using var storage = CreateStorage(new ChatHistoryOptions { CacheSlidingExpirationMinutes = 30 }, clock);
+        using var storage = CreateStorage(timeProvider: clock);
         await storage.GetChatHistoryAsync("user-1");
 
         // Act
