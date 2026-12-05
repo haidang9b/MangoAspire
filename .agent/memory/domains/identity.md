@@ -51,6 +51,21 @@ OpenIddict's own userinfo endpoint (Duende cannot revoke JWT access tokens at al
   `AllowedCorsOrigins`, so no change was needed. Duende 7 defaults `RefreshTokenUsage` to `ReUse`:
   `mango-spa` refresh tokens are **not** rotated there (open question in SEC-SPA-001).
 
+## JwtBearer claim mapping in the APIs (SEC-CHAT-001)
+
+No service sets `MapInboundClaims`, and JwtBearer's default (still `true` in .NET 11) renames the
+token's `sub` to `ClaimTypes.NameIdentifier`. Both providers put the user id in `sub`.
+
+- `CurrentUserContextMiddleware` reads `NameIdentifier`, so the `UserId` of `ICurrentUserContext`
+  is set.
+- Code reading `HttpContext.User.FindFirst("sub")` directly gets null, silently. ChatAgent's rate
+  limiter did, fell back to the client IP, and since every request comes through the gateway, all
+  customers shared one bucket. It now reads `NameIdentifier`, then `sub`.
+- Turning mapping off in one service would break its `ICurrentUserContext` instead; change both
+  together or neither.
+- To test claim shapes, build the principal with `new JwtBearerOptions().TokenHandlers` rather than
+  a hand-made identity (`tests/Services/ChatAgent.App.Tests/Extensions/RateLimitingExtensionsTests.cs`).
+
 ## Frontends
 
 Neither frontend needed a source change for the switch — both read the resolved endpoint from

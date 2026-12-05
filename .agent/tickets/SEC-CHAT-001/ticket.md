@@ -1,10 +1,10 @@
 ---
 id: SEC-CHAT-001
 kind: security
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-05T06:23:17Z
-updatedUtc: 2026-12-05T06:23:17Z
+updatedUtc: 2026-12-05T06:46:40Z
 completedUtc: null
 tags: [chat-agent, rate-limiting, cost, guards, jwt]
 ---
@@ -136,33 +136,111 @@ Out:
   - [x] Write `specs/<slug>/` (analyze-requirement) — `specs/chat-limits/`
   - [x] Write the plan above
   - [x] Plan approved by the user — approved by the user's blanket approval, 2026-12-05 lead session
-- [ ] **Step 2 — Execute**
-  - [ ] Carry out the planned changes
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Security check clean (scan/audit shows no new findings)
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
+- [x] **Step 2 — Execute**
+  - [x] Carry out the planned changes — limiter partition key and window enforcement (`f3f89a3`),
+        prompt window, output cap and bounded history cache (`7392d04`), guard fail-open limited to
+        a missing reply (`7579a51`), decided defaults pinned (`76417d4`). No edit to
+        `IServiceCollectionExtensions.cs` or `Directory.Packages.props`.
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing —
+        `dotnet test tests/Services/ChatAgent.App.Tests/ChatAgent.App.Tests.csproj`:
+        `Passed!  - Failed: 0, Passed: 256, Skipped: 0, Total: 256` (224 before this ticket);
+        `dotnet test MangoAspire.sln`: 9 projects, 604 passed, 0 failed;
+        `dotnet format --verify-no-changes MangoAspire.sln --include <the 17 changed .cs files>`:
+        exit 0. The whole-solution verify exits 2 on 25 pre-existing findings, none in a file this
+        branch changes (see Gotchas). `sync-agent-harness.ps1 -Check`: `harness check: OK`.
+  - [x] Security check clean (scan/audit shows no new findings) — no new package, no new endpoint;
+        `ChatRoute_When_Mapped_Then_RequiresTheApiScopePolicyAndOneRateLimitPolicy` pins `ApiScope`
+        and a single rate-limit policy on `POST /api/chat`. Red-then-green: the limiter tests
+        failed 3 of 4 on master (Session Log), and the 8 new guard cases failed 8 of 8 against
+        master's guards, passing after the change.
+  - [x] Zero compiler warnings (fix-warnings), if code changed — `dotnet build MangoAspire.sln`:
+        `107 Warning(s)`, `0 Error(s)`, the same as the baseline; the normalised warning list is
+        identical and has no ChatAgent entry
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs`, if applicable — `docs/CHAT_AGENT_RAG.md`: rate limiting (one policy plus the
+        global in-flight bound, partition key order), new "Cost and memory bounds" section,
+        failure behaviour (FailOpen = no reply only), configuration table, testing. The skill's
+        preview step was covered by the user's blanket approval.
+  - [x] Conventional commit created — see Links → Commits
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
+        `identity.md` (JwtBearer `sub` → `NameIdentifier` in the APIs) and its index line;
+        `ops/commands.md` (whole-solution format verify fails on master; new files need a BOM)
   - [x] ~~set activeTicketId~~ — skipped: parallel run (six agents; `.agent/state/current.json` untouched)
+  - [ ] Lead review and e2e (AC-15, AC-16), then ship: spec `shipped`, ticket `completed` —
+        implementation done; waiting on lead review + e2e
 
 ## Links
 - Branch: `fix/SEC-CHAT-001-chat-limits` (from `origin/master` at `2237ea0`)
-- Commits:
-- PRs:
+- Commits: `cfac3ba` docs(specs): add chat-limits spec for SEC-CHAT-001,
+  `f3f89a3` fix(chat-agent): rate-limit chat per customer and enforce the window,
+  `7392d04` fix(chat-agent): bound chat history in memory and in the prompt,
+  `7579a51` fix(chat-agent): limit guard fail-open to a missing model reply,
+  `76417d4` test(chat-agent): pin the decided chat history and output limits,
+  `f6deb5c` docs(chat-agent): document chat limits and guard fail-open,
+  plus the ticket/memory commit that records this
+- PRs: none (the lead opens it after review and e2e)
 - Files: `src/Services/ChatAgent.App/Extensions/RateLimitingExtensions.cs`,
   `src/Services/ChatAgent.App/Routes/ChatRoute.cs`,
   `src/Services/ChatAgent.App/Services/{AgentService,ChatHistoryMemoryStorage,ChatHistoryWindow}.cs`,
-  `src/Services/ChatAgent.App/Guards/{RelevanceGuard,ResponseGuard}.cs`,
+  `src/Services/ChatAgent.App/Guards/{GuardChatClient,RelevanceGuard,ResponseGuard}.cs`,
   `src/Services/ChatAgent.App/Configurations/{AIAgentConfiguration,ChatHistoryOptions,GuardOptions}.cs`,
-  `src/Services/ChatAgent.App/appsettings.json`
-- Docs: `specs/chat-limits/` (spec, acceptance criteria, test plan, open questions)
-- Memory:
+  `src/Services/ChatAgent.App/appsettings.json`;
+  tests in `tests/Services/ChatAgent.App.Tests/{Extensions/RateLimitingExtensionsTests,Configurations/ChatHistoryOptionsTests,Services/ChatHistoryWindowTests,Services/ChatHistoryMemoryStorageTests,Services/AgentServiceHistoryTests,Guards/RelevanceGuardTests,Guards/ResponseGuardTests}.cs`
+- Docs: `specs/chat-limits/` (spec, acceptance criteria, test plan, open questions),
+  `docs/CHAT_AGENT_RAG.md`
+- Memory: `.agent/memory/domains/identity.md`, `.agent/memory/index.md`,
+  `.agent/memory/ops/commands.md`
 
 ## Decisions
+- **The in-flight bound is the global limiter, scoped to endpoints whose policy is `chat`; the
+  window stays the `chat` endpoint policy.** An endpoint gets one policy, so two
+  `RequireRateLimiting` calls cannot work. Rejected: `RateLimiter.CreateChained` per partition (it
+  does not dispose the limiters it wraps, so every sliding window's replenishment timer would leak
+  as partitions come and go); a custom composite limiter (more code for the same result). The
+  middleware takes the global lease first and releases it when the window rejects, so a
+  concurrency rejection spends no window permit (tested). `ChatConcurrencyPolicyName` is removed.
+- **Partition key: `NameIdentifier`, then raw `sub`, then the client IP, as `user:` / `ip:` keys.**
+  `NameIdentifier` matches `CurrentUserContextMiddleware`; `sub` covers a scheme with mapping off;
+  the prefixes keep a subject-less caller out of every customer bucket (OQ-6). The old
+  `Identity.Name` fallback is dropped: a display name is not a unique key. The JWT setup is
+  untouched (SEC-AUTH-002).
+- **History cache: a dedicated `MemoryCache` owned by `ChatHistoryMemoryStorage`, sized in
+  conversations (`Size = 1`).** Not `HybridCache` (copies mutable values; the agent appends in
+  place) and not the shared `IMemoryCache` (a `SizeLimit` there forces a size on every other
+  entry, HybridCache's L1 included). Each conversation is trimmed to `2 x PromptTurns` messages, so
+  the count bounds memory. The storage became `sealed` and `IDisposable`.
+- **Prompt window: newest first, stop at the first message that does not fit** (`ChatHistoryWindow`),
+  so the window is contiguous. The new message is always sent and is not counted.
+- **Output cap via `AzureOpenAIPromptExecutionSettings` with `SetNewMaxCompletionTokensEnabled`,
+  under a local `#pragma warning disable SKEXP0010`**, the same pattern the embedding generator
+  registration uses. `MaxOutputTokens` is an `int` with `0` = no cap, matching the other integer
+  options rather than a nullable that binds awkwardly from JSON.
+- **`TimeProvider` is an optional constructor parameter of `ChatHistoryMemoryStorage`**, adapted
+  to the cache's `ISystemClock`, so sliding expiry is tested without waiting. MS DI fills the
+  default; a test resolves the class from a validating container.
+- **An unusable guard verdict blocks as `GuardCategory.OffTopic`** (the off-topic refusal), the
+  same category the existing fail-closed path uses. `GuardChatClient.ReadString` reads verdict
+  fields tolerantly, so a non-string value no longer throws and fails the turn.
+- **Rate limiter tests drive `UseRateLimiter()` on an `ApplicationBuilder` without a server**, so
+  no TestHost package is needed; the route test reads the real endpoint built by `MapChatRoutes`
+  on `WebApplication.CreateSlimBuilder()`. Principals come from `new JwtBearerOptions().TokenHandlers`.
+- Tests go in the existing `tests/Services/ChatAgent.App.Tests` project.
+
 ## Gotchas
+- The rate limiter middleware applies one `EnableRateLimitingAttribute` per endpoint (the last
+  added); a second `RequireRateLimiting` silently replaces the first.
+- `RateLimiter.CreateChained` does not dispose its inner limiters (probed: the inner limiter still
+  acquires after the chain is disposed).
+- `AzureOpenAIPromptExecutionSettings.SetNewMaxCompletionTokensEnabled` is SKEXP0010 (an error
+  until suppressed).
+- `dotnet format --verify-no-changes MangoAspire.sln` already fails on master with 25 findings in
+  untouched files (`CHARSET` in OpenIdentity.App and three ChatAgent files, `ASP0019` in
+  Identity.API); verify with `--include`. A new `.cs` file needs a UTF-8 BOM.
+- Parallel agents share the session scratchpad: a sibling overwrote `baseline-warnings.txt`
+  mid-run. The comparison still held (107 before and after, identical lists once worktree paths
+  are stripped), but scratch files need ticket-prefixed names.
+
 ## Open Questions
 See `specs/chat-limits/open-questions.md` (OQ-1..OQ-8, all decided 2026-12-05).
 
@@ -192,3 +270,9 @@ See `specs/chat-limits/open-questions.md` (OQ-1..OQ-8, all decided 2026-12-05).
 - Probed `RateLimiter.CreateChained`: it does not dispose its inner limiters, so a chained
   per-user limiter would leak each sliding window's replenishment timer (see Decisions).
 - Spec and OQ-1..OQ-8 written; all decided under the user's blanket approval.
+- Implemented in four commits; the limiter tests went green (7 of 7), and the new guard cases were
+  red against master's guards (8 of 8 failed) before going green.
+- Verification: ChatAgent tests 256 passed; `dotnet test MangoAspire.sln` 604 passed in 9 projects;
+  build 107 warnings, identical to the baseline; format clean on the 17 changed files; harness
+  check OK. AC-1..AC-14 and both non-functional items ticked with evidence.
+- Status `awaiting_approval`: implementation done; waiting on lead review + e2e (AC-15, AC-16).
