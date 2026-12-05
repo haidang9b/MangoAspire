@@ -27,12 +27,24 @@ public interface ICheckoutSagaOrchestrator
     Task OnStockFailedAsync(StockReservationFailedEvent @event);
 
     /// <summary>
-    /// Handles successful payment, completing the saga.
+    /// Handles successful payment: asks Orders to complete the order and waits for its confirmation.
     /// </summary>
     Task OnPaymentSucceededAsync(PaymentSucceededEvent @event);
+
+    /// <summary>
+    /// Handles Orders' confirmation that the order is completed, completing the saga.
+    /// </summary>
+    Task OnOrderCompletedAsync(OrderCompletedEvent @event);
 
     /// <summary>
     /// Handles payment failure, triggering compensating actions.
     /// </summary>
     Task OnPaymentFailedAsync(PaymentFailedEvent @event);
+
+    /// <summary>
+    /// Times out a saga the sweeper found waiting since before <paramref name="stuckSince"/>, if it is
+    /// still waiting: compensates it by state and moves it to TimedOut, or, for a paid saga
+    /// (CompletingOrder), only reports it. Returns <c>true</c> when it compensated.
+    /// </summary>
+    Task<bool> TimeOutAsync(Guid sagaId, DateTime stuckSince);
 }

@@ -87,6 +87,17 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
     }
 
+    public async Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.CheckoutSagaStates
+            .AsNoTracking()
+            .Where(s => CheckoutSagaState.TimeoutStatuses.Contains(s.StatusId) && s.UpdatedDate < stuckSince)
+            .OrderBy(s => s.UpdatedDate)
+            .Select(s => s.Id)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>The outbox's primary key constraint, as PostgreSQL names it in a unique violation.</summary>
     internal static string? OutboxPrimaryKeyName(IModel model)
         => model.FindEntityType(typeof(OutboxMessage))?.FindPrimaryKey()?.GetName();

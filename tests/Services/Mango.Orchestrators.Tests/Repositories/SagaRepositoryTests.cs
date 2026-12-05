@@ -52,6 +52,7 @@ public class SagaRepositoryTests
     [InlineData(OrderStatus.Started)]
     [InlineData(OrderStatus.OrderCreated)]
     [InlineData(OrderStatus.StockReserved)]
+    [InlineData(OrderStatus.CompletingOrder)]
     [InlineData(OrderStatus.Completed)]
     public async Task TryStartAsync_When_CartHasRunningOrCompletedSaga_Then_ReturnsFalse(OrderStatus status)
     {
@@ -71,6 +72,7 @@ public class SagaRepositoryTests
     [InlineData(OrderStatus.StockReservedFailed)]
     [InlineData(OrderStatus.PaymentFailed)]
     [InlineData(OrderStatus.Failed)]
+    [InlineData(OrderStatus.TimedOut)]
     public async Task TryStartAsync_When_CartsEarlierSagaFailed_Then_StartsNewSaga(OrderStatus status)
     {
         // Arrange
@@ -305,6 +307,79 @@ public class SagaRepositoryTests
         sagaUniqueIndexes.ShouldBe(
             ["ix_checkout_saga_states_cart_id", "ix_checkout_saga_states_source_event_id"],
             ignoreOrder: true);
+    }
+
+    [Fact]
+    public void CartIndexFilter_When_ModelIsBuiltForPostgres_Then_LeavesOutEveryFailedStatusIncludingTimedOut()
+    {
+        // Arrange
+        using var dbContext = new ProductDbContextFactory().CreateDbContext([]);
+
+        // Act
+        var filter = dbContext.Model.FindEntityType(typeof(CheckoutSagaState))!.GetIndexes()
+            .Single(index => index.Properties.Single().Name == nameof(CheckoutSagaState.CartId))
+            .GetFilter();
+
+        // Assert: a timed-out saga, like a failed one, lets its cart check out again.
+        filter.ShouldBe("status_id NOT IN (4, 6, 8, 10) AND source_event_id IS NOT NULL");
+    }
+
+    [Fact]
+    public void HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse()
+    {
+        // Arrange - the design-time factory the migrations use; no connection is opened.
+        using var dbContext = new ProductDbContextFactory().CreateDbContext([]);
+
+        // Act
+        var hasPendingChanges = dbContext.Database.HasPendingModelChanges();
+
+        // Assert
+        hasPendingChanges.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FindStuckAsync_When_SagasWaitPastTheCutOff_Then_ReturnsThoseInTimeoutStatusesOldestFirst()
+    {
+        // Arrange
+        var cutOff = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+        var stockReserved = await SeedAtAsync(OrderStatus.StockReserved, cutOff.AddMinutes(-20));
+        var started = await SeedAtAsync(OrderStatus.Started, cutOff.AddMinutes(-60));
+        var orderCreated = await SeedAtAsync(OrderStatus.OrderCreated, cutOff.AddMinutes(-30));
+        var completingOrder = await SeedAtAsync(OrderStatus.CompletingOrder, cutOff.AddMinutes(-1));
+        await SeedAtAsync(OrderStatus.Started, cutOff.AddMinutes(1));            // still within the timeout
+        await SeedAtAsync(OrderStatus.Completed, cutOff.AddMinutes(-90));        // final
+        await SeedAtAsync(OrderStatus.PaymentFailed, cutOff.AddMinutes(-90));    // final
+        await SeedAtAsync(OrderStatus.TimedOut, cutOff.AddMinutes(-90));         // already timed out
+
+        // Act
+        var stuck = await _repository.FindStuckAsync(cutOff, max: 10);
+
+        // Assert
+        stuck.ShouldBe([started, orderCreated, stockReserved, completingOrder]);
+    }
+
+    [Fact]
+    public async Task FindStuckAsync_When_MoreStuckThanTheBatch_Then_ReturnsTheLongestWaiting()
+    {
+        // Arrange
+        var cutOff = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+        var oldest = await SeedAtAsync(OrderStatus.Started, cutOff.AddMinutes(-50));
+        var older = await SeedAtAsync(OrderStatus.Started, cutOff.AddMinutes(-40));
+        await SeedAtAsync(OrderStatus.Started, cutOff.AddMinutes(-30));
+
+        // Act
+        var stuck = await _repository.FindStuckAsync(cutOff, max: 2);
+
+        // Assert
+        stuck.ShouldBe([oldest, older]);
+    }
+
+    private async Task<Guid> SeedAtAsync(OrderStatus status, DateTime updatedDate)
+    {
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid(), status);
+        saga.UpdatedDate = updatedDate;
+        await SeedAsync(saga);
+        return saga.Id;
     }
 
     private static CompleteOrderCommand StepCommand(Guid sagaId) => new(sagaId, Guid.NewGuid())

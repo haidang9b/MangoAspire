@@ -24,4 +24,11 @@ public interface ISagaRepository
     /// are never saved.
     /// </summary>
     Task<bool> TryStartAsync(CheckoutSagaState saga);
+
+    /// <summary>
+    /// Ids of sagas in one of <see cref="CheckoutSagaState.TimeoutStatuses"/> whose last update is
+    /// older than <paramref name="stuckSince"/>, longest-waiting first, at most <paramref name="max"/>.
+    /// Read without tracking: each saga is then timed out in its own scope.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default);
 }

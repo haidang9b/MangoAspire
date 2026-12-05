@@ -11,7 +11,14 @@ public class CheckoutSagaState : EntityBase<Guid>
     /// this list, so changing it needs a migration.
     /// </summary>
     public static readonly OrderStatus[] FailedStatuses =
-        [OrderStatus.StockReservedFailed, OrderStatus.Failed, OrderStatus.PaymentFailed];
+        [OrderStatus.StockReservedFailed, OrderStatus.Failed, OrderStatus.PaymentFailed, OrderStatus.TimedOut];
+
+    /// <summary>
+    /// Statuses in which a saga waits for another service's reply. The timeout sweeper acts on a saga
+    /// left in one of them for longer than <c>SagaTimeout:Timeout</c>.
+    /// </summary>
+    public static readonly OrderStatus[] TimeoutStatuses =
+        [OrderStatus.Started, OrderStatus.OrderCreated, OrderStatus.StockReserved, OrderStatus.CompletingOrder];
 
     public Guid CartId { get; set; }
 

@@ -4,9 +4,9 @@ using System.Text;
 namespace Mango.Orchestrators.Sagas;
 
 /// <summary>
-/// Message ids for the commands the saga publishes. Each id is a name-based (RFC 4122 version 5)
-/// GUID with the saga's <c>CorrelationId</c> as namespace and a fixed step name, so a republished
-/// command keeps its id and the consumer's processed-message check drops it.
+/// Message ids for the commands (and the <c>CheckoutFailedEvent</c>) the saga publishes. Each id is a
+/// name-based (RFC 4122 version 5) GUID with the saga's <c>CorrelationId</c> as namespace and a fixed
+/// step name, so a republished command keeps its id and the consumer's processed-message check drops it.
 /// </summary>
 /// <remarks>Never rename a step: commands already in flight would stop matching.</remarks>
 public static class SagaCommandId
@@ -17,6 +17,9 @@ public static class SagaCommandId
     public const string CompleteOrder = "complete-order";
     public const string CancelOrder = "cancel-order";
     public const string ReleaseStock = "release-stock";
+
+    /// <summary>The saga's <c>CheckoutFailedEvent</c>, which ShoppingCart de-duplicates on its id.</summary>
+    public const string CheckoutFailed = "checkout-failed";
 
     public static Guid For(Guid correlationId, string step)
     {
