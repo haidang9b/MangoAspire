@@ -110,6 +110,11 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   is saved first, and only then is `StockReservedEvent` built, enqueued and saved. So a conflicting
   attempt has no outbox row to undo and the event is written once. Failure paths save the event
   themselves (no stock changed).
+- Each stock save runs after an explicit savepoint (`reserve_product_stock`), rolled back on a
+  conflict. With several products one `UPDATE` can match while another misses; without the rollback
+  the retry re-reads its own uncommitted decrement and takes the stock twice (seen on Postgres with
+  EF's `AutoSavepointsEnabled` off). The same applies to any multi-row optimistic retry inside
+  `TxBehavior`'s transaction.
 - `ReleaseProductStock` is an atomic `ExecuteUpdateAsync` increment per product (id order), not a
   read-modify-write: it never conflicts. EF InMemory cannot run `ExecuteUpdate`, so it has no unit
   test; it was proven against Postgres.
@@ -120,8 +125,12 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   path saves `StockReservationFailedEvent` through the same `DbContext`, or that save replays the
   stale write (and conflicts again).
 - Gotcha: `EnableRetryOnFailure` re-runs `TxBehavior`'s block, and so the handler, on the same
-  `DbContext`. `TxBehavior` clears the change tracker per attempt; the handler's own detach does not
-  rely on it.
+  `DbContext`. The handlers rely on `TxBehavior` rolling the attempt back and clearing the change
+  tracker; `ReserveProductStock`'s `Product` detach is extra defence.
+- Gotcha: `ChangeTracker.Clear()` also drops enqueued outbox messages. Use it only where that is
+  the point (`TxBehavior` per attempt, `SagaRepository` on a lost race); a handler recovering from
+  one failed save detaches only the entities in question (`UpsertCart` detaches its
+  `CartHeader`/`CartDetails` after the unique-index violation).
 - Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
   stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
 
