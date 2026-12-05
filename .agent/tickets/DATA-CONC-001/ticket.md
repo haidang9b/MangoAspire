@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-04T17:25:00Z
-updatedUtc: 2026-12-04T18:12:00Z
+updatedUtc: 2026-12-05T10:00:00Z
 completedUtc: null
 tags: [products, shopping-cart, orders, concurrency, migrations]
 ---
@@ -211,7 +211,7 @@ results are under Session Log.
     `.../Features/Products/{ReserveProductStock,UpdateProduct,DeleteProduct}Tests.cs` (the
     `ReleaseProductStockTests.cs` file is deleted); `tests/Services/ShoppingCart.API.Tests/Data/ShoppingCartDbContextTests.cs`,
     `.../Features/Carts/UpsertCartTests.cs`; `tests/Services/Orders.API.Tests/Data/OrdersDbContextTests.cs`
-- Docs: none
+- Docs: `specs/stock-concurrency/` (spec, acceptance criteria, test plan; added after implementation)
 - Memory: `.agent/memory/domains/checkout-saga.md` (Stock concurrency), `.agent/memory/index.md`
 
 ## Decisions
@@ -433,3 +433,13 @@ results are under Session Log.
     - `pnpm install --dir src/UI/mango-ui --frozen-lockfile`, then `pnpm --dir src/UI/mango-ui lint`
       → `eslint .`, exit 0; `pnpm --dir src/UI/mango-ui build` → `✓ built in 261ms`, exit 0.
     - `./scripts/sync-agent-harness.ps1 -Check` → `harness check: OK`, exit code 0.
+
+### 2026-12-05
+- Spec added after implementation: `specs/stock-concurrency/` (spec, acceptance criteria, test
+  plan). implement-ticket Step 1 asks non-feature tickets for a spec when they change user-facing
+  behaviour, and this one does; that step was missed. The ACs record the behaviour as built and cite
+  the evidence above plus fresh unit runs: `dotnet test` on Products.API.Tests -> `Passed: 52`,
+  ShoppingCart.API.Tests -> `Passed: 21`, Orders.API.Tests -> `Passed: 8`, and the lead's
+  `pnpm --dir tests/e2e test` -> `47 passed` for the uncontended checkout (AC-6). 20 of 21 ACs are
+  ticked. AC-17 (the SPA form sends `version`; a stale save shows the generic error) still needs a
+  manual check. So does the Performance item "by-user queries use the new indexes" (`EXPLAIN`).

@@ -1,0 +1,150 @@
+# Acceptance criteria
+
+Each item is a checkable, observable statement. If it isn't testable, rewrite it.
+Number ACs once; after approval, never renumber them; append new ones instead. Tick an AC (`[x]`)
+only with cited evidence: a test name, or a command plus its output line. Write it on an indented
+sub-item, with each test or command in backticks:
+
+    - [x] AC-1: Given ..., when ..., then ...
+      - Evidence: `dotnet test` -> Passed: 12. xUnit `Handle_When_Valid_Then_Saves`.
+
+"Race harness" below is the real-PostgreSQL scratch harness from the ticket's Session Log
+(2026-12-04, review re-run): a throwaway `pgvector/pgvector:pg18` container, the real handlers
+driven through Identified → Logging → Validation → Tx, run with `RACE_PG_PORT=46448 dotnet run --no-build`.
+It is not committed (TEST-INT-001). Unit test runs were repeated for this spec on 2026-12-05.
+
+## Stock reservation
+
+- [x] AC-1: Given a product with 1 unit in stock, when two checkouts reserve 1 unit of it at the
+  same moment, then exactly one reservation succeeds, `available_stock` ends at 0, and the service
+  publishes one `StockReservedEvent` and one `StockReservationFailedEvent`.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] exactly one of two succeeded, stock 0, one StockReserved + one StockReservationFailed in 25/25 rounds`.
+    `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_ConcurrentReservationTakesLastUnit_Then_PublishesFailedEventAndDoesNotOversell`.
+- [x] AC-2: Given a product with 10 units, when 30 checkouts reserve 1 unit each in parallel, then
+  the number of successful reservations equals 10 minus the final stock, and stock never goes below 0.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `successes=10 finalStock=0 conflictsRetried=51 exhausted=0` -> `[PASS] no oversell`.
+- [x] AC-3: Given another checkout commits a reservation of the same product between a
+  reservation's read and its save, when the reservation saves, then it re-reads the committed stock
+  and reserves from that value (10 − 3 − 4 = 3, not 10 − 4), publishing `StockReservedEvent` once.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_ConcurrentReservationLeavesEnoughStock_Then_RetriesAndReservesFromFreshStock`.
+    Race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `conflictsRetried=51`.
+- [x] AC-4: Given the product changes on every attempt, when a reservation has conflicted 5 times,
+  then it publishes `StockReservationFailedEvent`, returns a failed result, leaves the stock
+  unchanged and leaves no pending change in the context for `IdentifiedBehavior` to write.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_ConflictPersistsOnEveryAttempt_Then_PublishesFailedEventAfterMaxAttempts`.
+    Race harness `RACE_PG_PORT=46448 dotnet run --no-build` (mixed load) -> `[PASS] reservation events match outcomes`.
+- [x] AC-5: Given a reservation whose save failed with a transient error, when the execution
+  strategy re-runs it on the same context, then the stock is decremented once, not twice.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce`.
+- [x] AC-6: Given a customer whose cart is empty and a product in stock, when they add it to the
+  cart and check out, then the checkout completes through payment; and when a checkout asks for more
+  than the stock, then it stops at stock reservation.
+  - Evidence: `pnpm --dir tests/e2e test` -> "47 passed" (the lead's run against this branch on an isolated stack with an empty database): "a checkout through the cart completes and counts as payment succeeded", "a checkout for more than the stock stops at stock reservation".
+    xUnit `HandleAsync_When_StockAvailable_Then_DecreasesStockAndPublishesEvent`, `HandleAsync_When_StockInsufficient_Then_ReturnsErrorAndPublishesFailedEvent`.
+
+## Stock release
+
+- [x] AC-7: Given a product, when 30 releases of it run in parallel, then every release is applied,
+  none fails, and `IdentifiedBehavior` records one processed message per release.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `errors=0 stock=30 processedMessagesRecorded=30` -> `[PASS] every release applied`, `[PASS] IdentifiedBehavior recorded one processed message per release`.
+- [x] AC-8: Given a release that was already applied, when the same message `Id` is delivered
+  again, then the stock is not increased a second time.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `stock=2; second delivery: InvalidCastException (pre-existing IdentifiedBehavior bug)` -> `[PASS] a redelivered release (same Id) is applied once`. The redelivery is dead-lettered by that pre-existing bug; see the spec's Open questions.
+- [x] AC-9: Given a product with 10 units, when 20 releases and 20 reservations of it run at once,
+  then the final stock equals 10 + released − successfully reserved, no release fails, and each
+  reservation's event matches its outcome.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build`, three runs -> `releaseErrors=0 reserved=18 stock=12 exhausted=2`, then `reserved=17 stock=13 exhausted=3` twice; each run `[PASS] stock == 10 + releases - successful reservations` and `[PASS] reservation events match outcomes`.
+- [x] AC-10: Given two products, when 20 releases of both run in parallel, half listing them in the
+  opposite order, then every release succeeds and no deadlock occurs.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `errors=0 stocks=[20,20] deadlocksLogged=0`.
+
+## Admin product edits
+
+- [x] AC-11: Given a product, when it is read as a `ProductDto` (`GetProducts` and `GetProductById`
+  both project it), then its `version` equals the row's `xmin`.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `form opened: stock=10 version=1985 (products.xmin=1985)` -> `[PASS] ProductDto.Version is the row's xmin`.
+- [x] AC-12: Given an admin opened the product form at version V and a checkout has since reserved
+  stock, when `PUT /api/products` is sent with `version` V, then the update is refused with a
+  `DataVerificationException` "This product changed since you opened it. Reload it and try again."
+  (which `GlobalExceptionHandler` returns as HTTP 400), and the stored product, stock included, is
+  unchanged.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_FormVersionIsStale_Then_ThrowsDataVerificationExceptionAndKeepsStock`.
+    Race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `save stale form with version: refused: This product changed since you opened it. Reload it and try again.; stock 7`.
+- [x] AC-13: Given an admin opened the form at the product's current version, when they save with
+  that `version`, then the product is updated.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_FormVersionIsCurrent_Then_UpdatesProduct`.
+    Race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `save reloaded form (version 1987): ok; stock 15`.
+- [x] AC-14: Given a caller that sends no `version` (Mango.Web's admin form), when it updates a
+  product, then the product is updated with the sent values, as before this change.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_ProductExists_Then_UpdatesValuesAndReturnsTrue` (command without `Version`).
+    Race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `save without version (Mango.Web-style caller): ok; stock 9`.
+- [x] AC-15: Given an update sent without `version`, when a checkout reserves stock between the
+  update's read and its save, then the update is refused with a `DataVerificationException` and the
+  reservation and the old values are kept.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_StockReservedConcurrently_Then_ThrowsDataVerificationExceptionAndKeepsReservation`.
+- [x] AC-16: Given a checkout reserves stock between a delete's read and its save, when
+  `DELETE /api/products/{id}` saves, then it is refused with a `DataVerificationException` (HTTP 400
+  through `GlobalExceptionHandler`, not a 500), and the product and the reservation are kept.
+  - Evidence: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj` -> Passed: 52, Failed: 0. xUnit `HandleAsync_When_StockReservedConcurrently_Then_ThrowsDataVerificationExceptionAndKeepsProduct`.
+- [ ] AC-17: Given an admin opens a product's edit form on `/admin/products`, when they save, then
+  the `PUT /api/products` body carries the `version` of the product as loaded; and when the API
+  refuses it as stale, the modal shows the generic error (`common.error`), not the API's message.
+  - Not yet verified: on the running stack, open `/admin/products`, edit a product and save with
+    DevTools open; check the `PUT` body's `version` equals the `version` in the products `GET`
+    response. Then reserve stock for that product (a checkout), save the still-open form again, and
+    check the `PUT` answers 400 and the modal shows the generic error. `pnpm --dir src/UI/mango-ui lint`
+    and `build` only show the payload type-checks.
+
+## Carts
+
+- [x] AC-18: Given a user with no cart, when 2 to 10 add-to-cart commands for that user arrive at
+  the same moment, then all succeed, the user has exactly one `cart_headers` row, and every line is
+  in that cart.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] all 10 requests succeeded, one cart, 10 lines in 10/10 rounds`, `[PASS] both requests succeeded, one cart, total count 2 in 10/10 rounds`.
+    `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj` -> Passed: 21, Failed: 0. xUnit `HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart`.
+- [x] AC-19: Given the ShoppingCart migrations are applied, when a second cart header is inserted
+  for a user who already has one, then PostgreSQL rejects it on the unique index
+  `ix_cart_headers_user_id`.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `CREATE UNIQUE INDEX ix_cart_headers_user_id ON public.cart_headers USING btree (user_id)`, `duplicate insert: SqlState=23505 ConstraintName=ix_cart_headers_user_id`.
+    xUnit `CartHeaderUserIdIndex_When_ModelBuiltWithNpgsql_Then_IsUnique`.
+- [x] AC-20: Given users with several carts each, when the `AddUniqueCartUserIndex` migration runs,
+  then each user keeps one cart (the one with a coupon, then the one with most lines, then the
+  lowest id), the other carts' lines move into it with counts per product summed and capped at 100,
+  the emptied duplicate headers are deleted, and other users' carts are untouched.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` over seeded duplicates -> `[PASS] one cart per user: coupon first, then most lines, then lowest id`, `[PASS] duplicates' lines merged into the kept cart (counts summed per product, capped at 100); other carts untouched`.
+
+## Orders
+
+- [x] AC-21: Given the Orders migrations are applied, then `order_headers` has a non-unique index
+  `ix_order_headers_user_id` on `user_id`.
+  - Evidence: `dotnet test tests/Services/Orders.API.Tests/Orders.API.Tests.csproj` -> Passed: 8, Failed: 0. xUnit `OrderHeaderUserIdIndex_When_ModelBuiltWithNpgsql_Then_ExistsAndIsNotUnique`.
+    `dotnet ef migrations script` (ticket Session Log) -> `CREATE INDEX ix_order_headers_user_id ON order_headers (user_id);`.
+
+## Non-functional
+- [x] Performance: 30 parallel reservations of one product with 10 units sell all 10, with no
+  reservation running out of attempts.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `successes=10 finalStock=0 conflictsRetried=51 exhausted=0`.
+- [ ] Performance: by-user cart and order queries use `ix_cart_headers_user_id` and
+  `ix_order_headers_user_id` instead of scanning the table.
+  - Not yet verified: on a database with enough rows that the planner prefers an index, run
+    `EXPLAIN SELECT * FROM cart_headers WHERE user_id = '<id>'` and the same on `order_headers`,
+    and check for an Index Scan on each index.
+- [x] Data integrity: `products` gains no physical column, so the Debezium CDC payload is unchanged,
+  and the row-version migration emits no DDL.
+  - Evidence: race harness `RACE_PG_PORT=46448 dotnet run --no-build` -> `[PASS] products table has no physical xmin/version column (CDC payload unchanged)`.
+    `dotnet ef migrations script 20261204150654_AddSettings AddProductRowVersion` (ticket Session Log) -> history row only.
+    xUnit `ProductVersion_When_ModelBuiltWithNpgsql_Then_IsXminConcurrencyToken`.
+- [x] Data integrity: the Products, ShoppingCart and Orders models match their latest migrations.
+  - Evidence: `dotnet ef migrations has-pending-model-changes` for each of the three services (ticket Session Log) -> `No changes have been made to the model since the last migration.`
+    xUnit `HasPendingModelChanges_When_ModelComparedWithLatestMigration_Then_ReturnsFalse` (one per service).
+- [x] Security: no new endpoint, route or gateway change.
+  - Evidence: `git diff --name-only origin/master...HEAD -- 'src/Services/*/Routes' src/Gateway src/Mango.AppHost | wc -l` -> `0`.
+- Accessibility: not applicable; no new UI. The product form only sends one more field.
+
+## Out of scope (reminder)
+- Saga-state concurrency (REL-SAGA-001) and an atomic conditional decrement for reservations.
+- Concurrent adds of the same product to an existing cart (`AddOrIncrementLineAsync`).
+- Showing the API's stale-form message in the SPA, and sending `version` from Mango.Web.
+- A 409 status, `IdentifiedBehavior` fixes, and publishing `StockReservedEvent` after commit
+  (REL-OUTBOX-001).
+- Reversing the cart merge on `Down`.
