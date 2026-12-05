@@ -92,6 +92,7 @@ still probe codes; BUG-COUPON-001's limits address abuse of a found code.
   signed-in caller with the `mango` scope (yes / no)? · **Needed by:** before the SEC-AUTH-001 merge
   is committed on this branch
 - **Until then:** nothing; the merge resolution depends on it.
+- Reverses a shipped spec decision; the lead raises it with the user for explicit confirmation before merge. (COUPON-ADMIN-001, AC-7: "`GET /api/coupons/{code}` stays open".)
 
 ### Information gaps
 - None.
@@ -274,6 +275,7 @@ only because the whole catalogue was public then. Trade-off accepted: the low-st
 - **Decides:** PO, with the security lead · **Question:** Should stock levels be admin-only (yes / no)?
   · **Needed by:** before this branch's PR
 - **Until then:** nothing; the merged code already behaves as A.
+- Reverses a shipped spec decision; the lead raises it with the user for explicit confirmation before merge. (LOW-STOCK-001: stock levels "stay public".)
 
 ### Information gaps
 - None.

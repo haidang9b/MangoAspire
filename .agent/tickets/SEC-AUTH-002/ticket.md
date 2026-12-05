@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T06:26:36Z
-updatedUtc: 2026-12-05T06:51:13Z
+updatedUtc: 2026-12-05T07:20:00Z
 completedUtc: null
 tags: [auth, jwt, audience, orders-api, coupons-api, duende, openiddict, zero-trust]
 ---
@@ -162,8 +162,15 @@ the clients, merging the two admin policies.
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious —
         `identity.md` "Token audience" (`852daed`)
   - [x] Push `fix/SEC-AUTH-002-token-audience` (no PR; the lead reviews and runs e2e)
+  - [x] Review fixes from the lead's triage (2026-12-05) — see Session Log
   - [ ] Lead review, e2e under Duende and OpenIddict, manual checks (AC-5, AC-6, AC-7, AC-10, AC-11,
         AC-12); then spec `shipped`, ticket `completed`
+  - [ ] After merge (backlog item 0, steps 6 and 7; operator steps, not code):
+    - [ ] Restart both identity providers so Duende generates a fresh signing key (the rotation
+          SEC-AUTH-001 relies on: the old key leaves the JWKS)
+    - [ ] Audit Admin accounts in both identity databases (`identitydb` and `openidentitydb`): list
+          every user in the `Admin` role and remove any not from `SeedUsers`. Self-registration granted
+          Admin before SEC-AUTH-001
 
 ## Links
 - Branch: `fix/SEC-AUTH-002-token-audience`, from `origin/fix/SEC-AUTH-001-service-auth` (`15a58e9`)
@@ -184,12 +191,24 @@ the clients, merging the two admin policies.
   `tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs`; `tests/e2e/tests/coupons.spec.ts`,
   `low-stock.spec.ts`, `token-audience.spec.ts`
 - Docs: `specs/token-audience/` (spec, acceptance criteria, test plan, open questions);
-  `docs/api/endpoints.md`, `docs/architecture/overview.md`, `docs/ARCHITECTURE.md`; supersession notes in
-  `specs/coupon-admin/acceptance-criteria.md` (AC-7) and `specs/low-stock-view/spec.md`
+  `docs/api/endpoints.md`, `docs/architecture/overview.md`, `docs/ARCHITECTURE.md`,
+  `docs/infrastructure/database-schema.md`, `docs/CDC.md`, `docs/CHAT_AGENT_RAG.md`, `tests/e2e/README.md`;
+  supersession notes in `specs/coupon-admin/` (AC-7, spec, test-plan) and `specs/low-stock-view/`
+  (spec, AC-15)
 - Memory: `.agent/memory/domains/identity.md` ("Token audience"), `.agent/memory/domains/ui-web.md`,
   `.agent/memory/index.md`
+- Related: `.agent/tickets/SEC-REGISTER-001/ticket.md`, the self-registration Admin hole. SEC-AUTH-001's
+  `80b1cfb` fixes it and lands with this PR, so it is set to `abandoned` (superseded), with what remains
+  listed there
 
 ## Decisions
+- Spec-first waiver (lead, 2026-12-05 review triage): the master merge preceded the spec per the
+  lead's brief. Its behaviour-changing resolutions (coupon lookup scope, `AddAdminPolicy` in the shared
+  extension, the removed anonymous-lookup test) were analysed after the merge as OQ-1/OQ-3 in
+  `specs/token-audience/`.
+- OQ-1 and OQ-3 reverse shipped spec decisions (COUPON-ADMIN-001 AC-7; LOW-STOCK-001 "stays public").
+  The adopted options stay. The lead puts both to the user as explicit yes/no questions before merge.
+
 ### Merge with master (setup)
 - `.agent/state/current.json`: master's. `.gitignore`: union of SEC-AUTH-001's signing-key ignores
   and master's skill-eval results.
@@ -230,10 +249,13 @@ the clients, merging the two admin policies.
 - **Duende resources are built in code** from `ApiAudiences` (`AddInMemoryApiResources`), not added to
   `sd.json`, so they cannot drift from the APIs. `EmitStaticAudienceClaim` stays on (minimal change);
   no API accepts `{issuer}/resources`.
-- **OpenIddict sets the resources unconditionally** (`ApiAudiences.All`) on authorize and on every
-  code/refresh exchange, as it did with `"mango"`. Deriving them from `request.GetScopes()` would
-  break the code exchange, which has no `scope` parameter: OpenIddict restores granted scopes only
-  after the action returns. A refresh of a pre-change token also gains the audiences. The seeded
+- **OpenIddict sets the resources when the token has the `mango` scope** (`ApiAudiences.All`), on
+  authorize and on every code/refresh exchange, matching Duende. *(Changed in review: first written
+  unconditionally, like the old `SetResources("mango")`.)* The exchange cannot use
+  `request.GetScopes()` alone: a code exchange has no `scope` parameter, and OpenIddict restores the
+  granted scopes only after the action returns. So it uses the requested scopes when the request names
+  any (a narrowed refresh), and otherwise the scopes granted in the code or refresh token
+  (`authenticateResult.Principal`). A refresh of a pre-change token also gains the audiences. The seeded
   `mango` scope's `Resources` are kept equal to the same list (exact set, so the legacy `mango`
   resource is dropped), and an existing row is updated, written only when it differs. Tokens do not
   depend on that row, so a seeding failure cannot strip `aud`.
@@ -250,6 +272,15 @@ the clients, merging the two admin policies.
 - **No OpenIdentity.App test project** for the seeding update. Precedent: SEC-SPA-001 deferred
   provider-manager tests to TEST-INT-001, and the token path no longer depends on that row. AC-7
   stays a manual check.
+
+### Follow-ups (not this ticket)
+- Merge the two admin policies: `AuthPolicies.AdminOnly` (`RequireRole`, ordinal match on
+  `ClaimTypes.Role`) and `AuthorizationOptionsExtensions.AdminPolicy` (`"Admin"`: case-insensitive,
+  either `role` or `ClaimTypes.Role`). Both require the `mango` scope, and both are registered by
+  `AddMangoJwtAuthentication()`.
+- Token exchange for service-to-service calls once REFACTOR-IDP-001 leaves one provider (OQ-2).
+- Provider-level tests (OpenIddict resources per scope, seeding update, Admin-free registration):
+  TEST-INT-001; neither provider has a test project.
 
 ## Gotchas
 - **A second merge clash with no textual conflict:** LOW-STOCK-001's `GET /api/products/stock-levels`
@@ -289,3 +320,17 @@ All decided; analysis in `specs/token-audience/open-questions.md`.
   ACs 1–4, 8, 9 and 13 plus both non-functional items are ticked with evidence. AC-5, 6, 7, 10, 11 and
   12 need the running stack.
 - Status `awaiting_approval`: implementation done; waiting on lead review + e2e.
+- Lead review triage (no runtime bug found), fixes applied:
+  - OpenIddict now names the six audiences only when the token has the `mango` scope, like Duende. In
+    the exchange it uses the requested scopes when the request names any, else the scopes granted in
+    the code or refresh token. No OpenIdentity.App test project exists, so the lead's OpenIddict e2e
+    run (AC-5) covers it.
+  - Spec-first waiver and the shipped-spec reversals recorded (Decisions; OQ-1 and OQ-3 blocks).
+  - Stale "public" statements fixed in `docs/infrastructure/database-schema.md` and
+    `tests/e2e/README.md`. Dated supersession notes added in `specs/low-stock-view/`
+    (acceptance-criteria AC-15, spec) and `specs/coupon-admin/` (spec, test-plan).
+  - The CDC snapshot examples in `docs/CDC.md` and `docs/CHAT_AGENT_RAG.md` now send an admin token.
+  - `ProductEndpoints.cs` comments that stock levels are admin-only through the group default.
+  - SEC-REGISTER-001 abandoned as superseded and linked both ways. Neither provider has a test project,
+    so its registration tests go to TEST-INT-001.
+  - Follow-ups and the post-merge operator steps added.
