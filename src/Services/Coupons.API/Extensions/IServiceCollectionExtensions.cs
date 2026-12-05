@@ -1,4 +1,5 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mediator.Extensions;
@@ -38,7 +39,7 @@ public static class IServiceCollectionExtensions
 
         services.AddDocumentApi("Coupons API", "v1", "Coupons API");
 
-        services.AddMangoJwtAuthentication(configuration);
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.Coupons);
 
         return services;
 

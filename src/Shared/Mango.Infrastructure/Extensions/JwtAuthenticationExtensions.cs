@@ -21,8 +21,15 @@ public static class JwtAuthenticationExtensions
         /// <see cref="AuthPolicies"/> plus <see cref="AuthorizationOptionsExtensions.AdminPolicy"/>.
         /// The single place every API configures token validation.
         /// </summary>
-        public IServiceCollection AddMangoJwtAuthentication(IConfiguration configuration)
+        /// <param name="configuration">Supplies <c>ServiceUrls:IdentityApp</c>.</param>
+        /// <param name="audience">
+        /// This API's own audience, one of <see cref="ApiAudiences"/>. A token whose <c>aud</c> does
+        /// not name it is rejected with 401, whoever signed it.
+        /// </param>
+        public IServiceCollection AddMangoJwtAuthentication(IConfiguration configuration, string audience)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(audience);
+
             var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
                 ?? new ServiceUrlsOptions();
 
@@ -32,10 +39,13 @@ public static class JwtAuthenticationExtensions
                     options.Authority = serviceUrls.IdentityApp;
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
-                        // Unchanged from the per-service setups this replaced. Neither provider
-                        // issues a per-API audience yet, so any Mango token is accepted by every
-                        // API; tightening this needs audiences configured in both providers.
-                        ValidateAudience = false
+                        // Both providers name every API in a user token (Duende: one API resource
+                        // per audience holding the mango scope; OpenIddict: the token's resources),
+                        // so the SPA's and Mango.Web's tokens, and user tokens forwarded between
+                        // services, pass. A token issued for another API only, or with no API
+                        // audience at all (client credentials), does not.
+                        ValidateAudience = true,
+                        ValidAudience = audience
                     };
                 });
 

@@ -1,4 +1,5 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.Outbox;
@@ -50,7 +51,7 @@ public static class IServiceCollectionExtensions
 
         services.AddDocumentApi("Products API", "v1", "Products API");
 
-        services.AddMangoJwtAuthentication(configuration);
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.Products);
 
         return services;
     }

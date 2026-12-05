@@ -1,4 +1,5 @@
 ﻿using EventBus.Abstractions;
+using Mango.Core.Auth;
 using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
@@ -67,7 +68,7 @@ public static class IServiceCollectionExtensions
             var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
                 ?? new ServiceUrlsOptions();
 
-            services.AddMangoJwtAuthentication(configuration);
+            services.AddMangoJwtAuthentication(configuration, ApiAudiences.ShoppingCart);
 
             // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection
             // request builder an opt-in package, so the plain overload throws at resolution

@@ -20,7 +20,7 @@ public class AuthorizationPolicyTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddMangoJwtAuthentication(new ConfigurationBuilder().Build());
+        services.AddMangoJwtAuthentication(new ConfigurationBuilder().Build(), ApiAudiences.Products);
         _authorizationService = services.BuildServiceProvider().GetRequiredService<IAuthorizationService>();
     }
 

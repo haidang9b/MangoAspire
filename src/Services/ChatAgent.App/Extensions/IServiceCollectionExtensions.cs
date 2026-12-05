@@ -9,6 +9,7 @@ using ChatAgent.App.Guards.Output;
 using ChatAgent.App.Guards.Untrusted;
 using ChatAgent.App.Plugins;
 using EventBus.Abstractions;
+using Mango.Core.Auth;
 using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
@@ -69,7 +70,7 @@ public static class IServiceCollectionExtensions
 
         services.AddApiServices(configuration);
 
-        services.AddMangoJwtAuthentication(configuration);
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.ChatAgent);
 
         services.AddCurrentUserContext();
 
