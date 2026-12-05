@@ -1,11 +1,11 @@
 ---
 id: SEC-XSS-001
 kind: security
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:20:00Z
-updatedUtc: 2026-12-04T17:42:00Z
-completedUtc: null
+updatedUtc: 2026-12-05T00:23:46Z
+completedUtc: 2026-12-05T00:07:00Z
 tags: [xss, csp, nginx, mango-ui, mango-web, products]
 ---
 
@@ -147,7 +147,7 @@ Out:
   `19003a1` fix(mango-ui): send security headers from nginx,
   `b747131` chore(harness): record SEC-XSS-001 ticket, memory and facts allowlist, plus
   fix(products): address SEC-XSS-001 review findings
-- PRs:
+- PRs: #57 (squash-merged as `4fc3024`); spec added after merge in a docs-only follow-up PR
 - Files: `src/UI/mango-ui/src/components/ProductCard/ProductCard.tsx`,
   `src/UI/mango-ui/src/pages/ProductDetailsPage/ProductDetailsPage.{tsx,css}`,
   `src/UI/mango-ui/src/pages/AdminProductsPage/{ProductFormHelpers.ts,ProductFormModal.tsx}`,
@@ -156,7 +156,8 @@ Out:
   `src/Services/Products.API/Features/Products/{CreateProduct,UpdateProduct}.cs`,
   `tests/Services/Products.API.Tests/Features/Products/{CreateProduct,UpdateProduct}Tests.cs`,
   `scripts/harness/facts-allowlist.txt`
-- Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md` (source of the ticket)
+- Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md` (source of the ticket),
+  `specs/product-description-xss/` (spec, acceptance criteria, test plan)
 - Memory: `.agent/memory/domains/frontend-spa.md`, `.agent/memory/domains/ui-web.md`
 
 ## Decisions
@@ -273,3 +274,10 @@ Out:
   against the old regex (6 failures) and green after. Re-verified: Products tests 41/41, build
   108 warnings identical to the baseline, format, lint and build clean. AppHost and e2e still not
   run. Committed as `fix(products): address SEC-XSS-001 review findings (SEC-XSS-001)`; not pushed.
+- Added `specs/product-description-xss/` after implementation: the Step 1 spec was missed although
+  the ticket changes user-facing behaviour. The ACs record the behaviour as built, ticked only with
+  evidence from Step 3 or re-run now (Products tests 41/41, SPA lint and build, the ESLint stdin
+  probe, the sink grep); AC-3, AC-4 and AC-7 stay open pending an AppHost check. The lead's
+  Playwright run on this branch (`pnpm --dir tests/e2e test`: 22 passed) exercises none of the ACs,
+  so the spec cites it as regression only.
+- 2026-12-05: PR #57 merged into master as `4fc3024`. Spec status set to `shipped`, ticket `completed`.

@@ -1,11 +1,11 @@
 ---
 id: SEC-SPA-001
 kind: security
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T17:23:00Z
-updatedUtc: 2026-12-04T17:47:00Z
-completedUtc: null
+updatedUtc: 2026-12-05T00:23:46Z
+completedUtc: 2026-12-05T00:11:00Z
 tags: [spa, oidc, tokens, openiddict, duende]
 ---
 
@@ -160,7 +160,7 @@ lands on Home.
   - [x] ~~Unit tests for `DbInitializer.AddMissingPermissionAsync`~~ — skipped: OpenIdentity.App
         has no test project, and setting one up (with the OpenIddict managers) belongs to
         TEST-INT-001 (reviewer's call)
-- [ ] **Step 4 — Documentation, memory and completion**
+- [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — no `/docs` page says where tokens are stored
         (`docs/frontend/state-management.md` only names `AuthProvider`); `tests/e2e/README.md`
         updated for the session file
@@ -169,7 +169,7 @@ lands on Home.
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` —
         `frontend-spa.md` (Auth tokens), `identity.md` (revocation and rotation per provider);
         `sync-agent-harness.ps1 -Check`: `harness check: OK`
-  - [ ] PR review and merge (lead) — not pushed, no PR opened, per the brief
+  - [x] PR review and merge (lead) — PR #56, squash-merged as `17d9973`
 
 ## Links
 - Branch: `fix/SEC-SPA-001-spa-token-storage` (from `origin/master` at `194aba7`)
@@ -178,13 +178,13 @@ lands on Home.
   `f7a6d19` test(e2e): restore the SPA's sessionStorage session in signed-in specs;
   `a4e8d9c` docs(memory): record SPA token storage and revocation per provider;
   fix(mango-ui): address SEC-SPA-001 review findings (all `(SEC-SPA-001)`)
-- PRs:
+- PRs: #56 (squash-merged as `17d9973`); spec added after merge in a docs-only follow-up PR
 - Files: `src/UI/mango-ui/src/auth/{authConfig.ts,AuthContext.tsx,AuthContextObject.ts,AuthCallback.tsx,ProtectedRoute.tsx,AdminRoute.tsx}`,
   `src/Services/OpenIdentity.App/Data/DbInitializer.cs`,
   `src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs`,
   `tests/e2e/support/{api.ts,env.ts,fixtures.ts}`, `tests/e2e/tests/{auth.setup.ts,regressions.spec.ts}`;
   checked, unchanged: `src/Services/Identity.API/sd.json`, `Extensions/IdentityServerExtensions.cs`
-- Docs: `tests/e2e/README.md`
+- Docs: `tests/e2e/README.md`; spec `specs/spa-token-storage/` (added after implementation)
 - Memory: `.agent/memory/domains/frontend-spa.md`, `.agent/memory/domains/identity.md`,
   `.agent/memory/index.md`; `scripts/harness/facts-allowlist.txt` (two option names memory
   records as absent)
@@ -238,8 +238,9 @@ lands on Home.
   `.auth/<role>.session.json`; the shared `test` fixture seeds it with `addInitScript` (only keys
   not already present, so a renewed user in the same tab is kept); `regressions.spec.ts` now
   imports that `test`.
-- **No spec under `specs/`:** security hardening with no new feature; the only user-visible change
-  (a new tab needs a sign-in round-trip) is recorded here.
+- **No spec under `specs/`** (reversed): implement-ticket Step 1 asks non-feature tickets for a spec
+  when they change user-facing behaviour, and this one does. `specs/spa-token-storage/` was added
+  after implementation (see Session Log).
 
 ### Review fixes (code review, 2026-12-05)
 1. **Sign-out reaches the other tabs** (medium). `logout` posts `signed-out` on a
@@ -320,3 +321,9 @@ lands on Home.
   (TEST-INT-001). `isSigningOut` is state rather than the suggested ref (see Decisions). Lint,
   build, e2e typecheck, solution build (108 warnings, unchanged) and harness check green; no `.cs`
   changed. AppHost and Playwright still not run.
+- Spec added after implementation: `specs/spa-token-storage/` (spec, acceptance criteria, test plan),
+  written from the Plan, Decisions and verification evidence. AC-1, AC-2, AC-14 and the
+  no-new-dependency check are ticked with evidence (the lead's Playwright runs, 22 passed under
+  OpenIddict and under Duende, and the storage the setup project saved); AC-3 to AC-13 and the
+  revoked-refresh-token check wait for the manual steps.
+- 2026-12-05: PR #56 merged into master as `17d9973`. Spec status set to `shipped`, ticket `completed`.
