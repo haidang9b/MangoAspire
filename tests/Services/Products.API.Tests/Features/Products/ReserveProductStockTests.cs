@@ -106,8 +106,9 @@ public class ReserveProductStockTests
     public async Task HandleAsync_When_ReRunOnSameContextAfterTransientSaveFailure_Then_DecrementsStockOnce()
     {
         // Arrange: a re-run of this handler on the same DbContext, which still tracks the product the
-        // failed run decremented. (TxBehavior also clears the tracker per attempt; the handler does
-        // not rely on it.)
+        // failed run decremented. In production TxBehavior covers this (it rolls the attempt back and
+        // clears the change tracker before retrying); the handler's Product detach is extra defence,
+        // tested here without TxBehavior.
         var correlationId = Guid.NewGuid();
         var productId = await SeedProductAsync(availableStock: 10);
         await using var handlerContext = CreateDbContext(new TransientSaveFailureInterceptor());

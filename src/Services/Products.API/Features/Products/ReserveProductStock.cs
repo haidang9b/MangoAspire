@@ -44,6 +44,11 @@ public class ReserveProductStock
         /// </summary>
         internal const int MaxAttempts = 5;
 
+        /// <summary>
+        /// Savepoint taken before each attempt's stock save, inside <c>TxBehavior</c>'s transaction.
+        /// </summary>
+        private const string StockSavepoint = "reserve_product_stock";
+
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
             var itemsList = request.Items.ToList();
@@ -55,10 +60,11 @@ public class ReserveProductStock
             for (var attempt = 1; ; attempt++)
             {
                 // Start every attempt from committed values. A tracked product would be returned
-                // as-is by the query below, already decremented, if a previous run left it: our
-                // own conflict retry, or a re-run of this handler on the same context. (TxBehavior
-                // also clears the change tracker before each execution-strategy attempt.) Only
-                // Product entries are detached, so nothing else pending is dropped.
+                // as-is by the query below, already decremented, if a previous run left it. Our
+                // conflict retry needs this. A re-run of the whole handler is already covered by
+                // TxBehavior (rollback, and a cleared change tracker on each execution-strategy
+                // attempt); this detach is extra defence there. Only Product entries are detached,
+                // so nothing else pending is dropped.
                 DetachTrackedProducts();
 
                 // Batch query - single database call
@@ -95,7 +101,23 @@ public class ReserveProductStock
 
                 // The stock change is saved on its own, before any event is enqueued: a conflicting
                 // attempt then has no outbox row to undo, and the event is built exactly once, for
-                // the attempt that succeeded.
+                // the attempt that succeeded. Both saves rely on TxBehavior's transaction to commit
+                // together.
+                //
+                // The explicit savepoint matters when several products are reserved: one UPDATE can
+                // match while another finds its xmin moved. Rolling back to it undoes the matched
+                // decrements and releases their row locks, so the retry re-reads committed stock
+                // instead of our own uncommitted decrement (which would be taken twice). EF opens an
+                // automatic savepoint of its own for the same purpose; this one does not depend on
+                // AutoSavepointsEnabled. Without a transaction (EF InMemory in unit tests) there is
+                // nothing to roll back: SaveChanges is atomic on its own.
+                var transaction = dbContext.Database.CurrentTransaction;
+                var useSavepoint = transaction is { SupportsSavepoints: true };
+                if (useSavepoint)
+                {
+                    await transaction!.CreateSavepointAsync(StockSavepoint, cancellationToken);
+                }
+
                 try
                 {
                     await dbContext.SaveChangesAsync(cancellationToken);
@@ -103,10 +125,15 @@ public class ReserveProductStock
                 catch (DbUpdateConcurrencyException ex)
                 {
                     // Another checkout, a release or an admin edit wrote one of these products after
-                    // we read it, so our stock figures are stale and nothing was saved. Detach the
-                    // stale, already-decremented instances now as well: the give-up path below saves
-                    // this same context to write the failure event, which would otherwise replay the
-                    // stale write.
+                    // we read it, so our stock figures are stale. Undo whatever this attempt wrote.
+                    if (useSavepoint)
+                    {
+                        await transaction!.RollbackToSavepointAsync(StockSavepoint, cancellationToken);
+                    }
+
+                    // Detach the stale, already-decremented instances now as well: the give-up path
+                    // below saves this same context to write the failure event, which would
+                    // otherwise replay the stale write.
                     DetachTrackedProducts();
 
                     if (attempt == MaxAttempts)
@@ -120,7 +147,8 @@ public class ReserveProductStock
                         request.CorrelationId, attempt);
 
                     // Every loser of a conflict retries at once and would collide again; jitter
-                    // spreads them out. No row locks are held while waiting.
+                    // spreads them out. No row locks are held while waiting (the savepoint
+                    // rollback released any this attempt took).
                     await Task.Delay(Random.Shared.Next(10, 30) * attempt, cancellationToken);
                     continue;
                 }
