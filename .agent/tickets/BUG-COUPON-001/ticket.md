@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-05T09:00:00Z
-updatedUtc: 2026-12-05T16:00:00Z
+updatedUtc: 2026-12-05T20:00:00Z
 completedUtc: null
 tags: [coupons, checkout, saga, payments, products, spa]
 ---
@@ -125,12 +125,13 @@ New coupon columns must be nullable or have DB defaults (shared dev database).
   - [x] Zero compiler warnings (fix-warnings) — no new ones: 107 before and after (`--no-incremental`), the pre-existing ones untouched
   - [x] Independent code review (code-reviewer agent): verdict approve, no blockers; findings 1–5 fixed or recorded (see Session Log)
   - [x] Lead's review triage (2026-12-05) applied: token-subject unit test, give-back e2e, saga waits in e2e, docs and risk records, nits
-  - [ ] AC-3, AC-8, AC-17 — pending lead e2e (`tests/e2e/tests/coupon-limits.spec.ts`)
+  - [x] Lead e2e at `bd4f3c8`: `pnpm --dir tests/e2e test` -> 57 passed (1.4m); AC-3, AC-7, AC-8, AC-17 and the e2e halves of AC-5 and AC-13 ticked with that evidence
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable
   - [x] Conventional commit created
   - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
-  - [ ] Lead review + e2e, then ship (spec `shipped`, ticket `completed`)
+  - [x] Lead review + e2e — review triage applied; e2e 57 passed
+  - [ ] The user confirms the accepted redemption-endpoint risk and OQ-6; PR merged; then ship (spec `shipped`, ticket `completed`)
 
 ## Links
 - Branch: `fix/BUG-COUPON-001-coupon-limits` (worktree `.claude/worktrees/agent-acebbea8d7e330f3e`, from master `2237ea0`)
@@ -264,3 +265,12 @@ New coupon columns must be nullable or have DB defaults (shared dev database).
      async give-back window and the current-discount retry are documented; AC-5 and AC-13 marked
      Integration; OQ-6 Authority line.
   Status stays `awaiting_approval`: implementation done; waiting on lead review + e2e.
+- Lead e2e at `bd4f3c8` (AppHost from this worktree, Duende, shared dev volume):
+  `pnpm --dir tests/e2e test` -> 57 passed (1.4m), exit 0. All ten `coupon-limits.spec.ts` tests
+  passed, as did `coupons.spec.ts`, `checkout-health.spec.ts` and `low-stock.spec.ts`. Manual probe:
+  `POST https://localhost:7000/api/coupon-redemptions` (gateway) -> 404, and a direct
+  `POST https://localhost:7002/api/coupon-redemptions` without a token -> 401. The migrations applied
+  on the shared volume and existing coupon flows kept working (AC-7). All 19 ACs and both
+  non-functional criteria are now ticked with evidence. No signing-key churn in the worktree.
+  Status stays `awaiting_approval`: waiting on the user's confirmation of the accepted
+  redemption-endpoint risk and OQ-6, and on the PR merge.
