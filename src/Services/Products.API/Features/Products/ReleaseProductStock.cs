@@ -35,36 +35,38 @@ public class ReleaseProductStock
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsList = request.Items.ToList();
-            var productIds = itemsList.Select(i => i.ProductId).ToList();
+            var itemsDict = request.Items.ToDictionary(i => i.ProductId, i => i.Quantity);
 
-            logger.LogInformation("Releasing stock for {Count} products", productIds.Count);
+            logger.LogInformation("Releasing stock for {Count} products", itemsDict.Count);
 
-            // Batch query - single database call
-            var products = await dbContext.Products
-                .Where(p => productIds.Contains(p.Id))
-                .ToListAsync(cancellationToken);
+            var missingProducts = new List<Guid>();
 
-            var itemsDict = itemsList.ToDictionary(i => i.ProductId, i => i.Quantity);
-
-            // Release stock
-            foreach (var product in products)
+            // A release only adds stock, so it is one atomic UPDATE per product
+            // (available_stock = available_stock + n) rather than a read-modify-write: concurrent
+            // releases and reservations queue on the row lock and none can be lost or conflict.
+            // It runs at once inside TxBehavior's transaction and still changes xmin, so a stale
+            // reservation or admin edit of the same product still detects the change. Products are
+            // updated in id order so two multi-product releases lock rows in the same order.
+            foreach (var (productId, quantity) in itemsDict.OrderBy(i => i.Key))
             {
-                if (itemsDict.TryGetValue(product.Id, out var quantity))
+                var updated = await dbContext.Products
+                    .Where(p => p.Id == productId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.AvailableStock, p => p.AvailableStock + quantity), cancellationToken);
+
+                if (updated == 0)
                 {
-                    product.AvailableStock += quantity;
-                    logger.LogInformation("Released {Quantity} of product {ProductId}", quantity, product.Id);
+                    missingProducts.Add(productId);
+                    continue;
                 }
+
+                logger.LogInformation("Released {Quantity} of product {ProductId}", quantity, productId);
             }
 
             // Log missing products (non-blocking)
-            var missingProducts = productIds.Except(products.Select(p => p.Id)).ToList();
-            if (missingProducts.Any())
+            if (missingProducts.Count > 0)
             {
                 logger.LogWarning("Products not found for release: {ProductIds}", string.Join(", ", missingProducts));
             }
-
-            await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<bool>.Create(true);
         }

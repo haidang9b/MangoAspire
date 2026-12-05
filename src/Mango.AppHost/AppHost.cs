@@ -99,7 +99,7 @@ var launchProfileName = ShouldUseHttpForEndpoints() ? "http" : "https";
 var identityEndpoint = identityRef.GetEndpoint(launchProfileName);
 
 // Products and Coupons validate access tokens like every other API: Products for its admin
-// writes, Coupons for every lookup.
+// writes and /api/settings, Coupons for every lookup and its admin endpoints.
 var products = builder.AddProject<Projects.Products_API>("products-api")
     .WaitFor(productdb).WithReference(productdb)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
@@ -242,7 +242,9 @@ else
 
 var sagaOrchestrators = builder.AddProject<Projects.Mango_Orchestrators>("mango-saga-orchestrators")
     .WaitFor(rabbitMq).WithReference(rabbitMq)
-    .WaitFor(sagaorchestratorsdb).WithReference(sagaorchestratorsdb);
+    .WaitFor(sagaorchestratorsdb).WithReference(sagaorchestratorsdb)
+    .WithReference(identityRef)
+    .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
 
 var gateway = builder.AddProject<Projects.Mango_Gateway>("mango-gateway")
@@ -250,7 +252,8 @@ var gateway = builder.AddProject<Projects.Mango_Gateway>("mango-gateway")
     .WithReference(orders)
     .WithReference(shoppingcart)
     .WithReference(coupon)
-    .WithReference(agentApp);
+    .WithReference(agentApp)
+    .WithReference(sagaOrchestrators);
 
 
 var mangoUi = builder.AddExecutable("mango-ui", "pnpm", "../UI/mango-ui", "dev")

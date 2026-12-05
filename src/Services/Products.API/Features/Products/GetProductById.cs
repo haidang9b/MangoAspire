@@ -26,7 +26,8 @@ public class GetProductById
                         CategoryName = x.CatalogType!.Type,
                         Description = x.Description,
                         ImageUrl = x.ImageUrl,
-                        Stock = x.AvailableStock
+                        Stock = x.AvailableStock,
+                        Version = x.Version
                     }).FirstOrDefaultAsync()
 
                     ?? throw new DataVerificationException("Product not found");

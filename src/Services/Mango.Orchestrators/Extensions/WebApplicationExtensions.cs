@@ -1,5 +1,6 @@
 ﻿using Mango.Infrastructure.Extensions;
 using Mango.Orchestrators.Data;
+using Mango.Orchestrators.Routes;
 using Mango.ServiceDefaults;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,11 +26,12 @@ public static class WebApplicationExtensions
 
             app.UseHttpsRedirection();
 
-            app.UseAuthorization();
+            app.UseAuthentication();
             app.UseAuthorization();
             app.UseCurrentUserContext();
 
             app.MapDefaultEndpoints();
+            app.MapCheckoutHealthApi();
             return app;
         }
 

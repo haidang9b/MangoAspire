@@ -1,0 +1,248 @@
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { request, type APIRequestContext, type APIResponse } from '@playwright/test';
+import { accounts, env, sessionStoragePath, type Role } from './env';
+
+export interface ResultModel<T> {
+    data: T;
+    isError: boolean;
+    errorMessage?: string;
+}
+
+export interface CheckoutHealth {
+    checkedOut: number;
+    orderCreated: number;
+    stockReserved: number;
+    paymentSucceeded: number;
+    inProgress: number;
+    failedAtStockReservation: number;
+    failedAtPayment: number;
+    failedAtUnknownStep: number;
+}
+
+export interface Product {
+    id: string;
+    name: string;
+    price: number;
+    stock: number;
+}
+
+interface PagedProducts {
+    data: Product[];
+}
+
+interface CartDetail {
+    id: string;
+}
+
+interface Cart {
+    cartDetails: CartDetail[];
+}
+
+interface OidcUser {
+    access_token: string;
+    profile: { sub: string };
+}
+
+/** The SPA's sessionStorage for this role, saved during setup. */
+export function savedSessionStorage(role: Role): Record<string, string> {
+    return JSON.parse(readFileSync(sessionStoragePath(role), 'utf8')) as Record<string, string>;
+}
+
+/** The OIDC user the SPA stored for this role during setup. */
+export function oidcUser(role: Role): OidcUser {
+    const entry = Object.entries(savedSessionStorage(role)).find(([name]) => name.startsWith('oidc.user:'));
+    if (!entry) throw new Error(`No OIDC session for ${role}; the setup project must run first.`);
+    return JSON.parse(entry[1]) as OidcUser;
+}
+
+async function json<T>(response: APIResponse, what: string): Promise<T> {
+    if (!response.ok()) throw new Error(`${what} failed: ${response.status()} ${await response.text()}`);
+    return (await response.json()) as T;
+}
+
+export async function getCheckoutHealth(admin: APIRequestContext): Promise<CheckoutHealth> {
+    const result = await json<ResultModel<CheckoutHealth>>(await admin.get('/api/checkout-health'), 'GET /api/checkout-health');
+    return result.data;
+}
+
+export async function findProductInStock(api: APIRequestContext): Promise<Product> {
+    const result = await json<ResultModel<PagedProducts>>(
+        await api.get('/api/products', { params: { pageIndex: 1, pageSize: 20 } }), 'GET /api/products');
+    const product = result.data.data.find(p => p.stock > 0);
+    if (!product) throw new Error('No product in stock to check out.');
+    return product;
+}
+
+/** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
+export async function emptyCart(customer: APIRequestContext, role: Role): Promise<void> {
+    const userId = oidcUser(role).profile.sub;
+    const cart = await customer.get(`/api/carts/${userId}`);
+    if (cart.ok()) {
+        const body = (await cart.json()) as ResultModel<Cart | null>;
+        for (const item of body.data?.cartDetails ?? []) {
+            await customer.delete(`/api/carts/item/${item.id}`);
+        }
+    }
+}
+
+export async function addToCart(customer: APIRequestContext, product: Product, count: number): Promise<void> {
+    await json<ResultModel<boolean>>(await customer.post('/api/carts', { data: { productId: product.id, count } }), 'POST /api/carts');
+}
+
+/** Empties the cart, adds `count` of the product and checks out, as the cart page does. */
+export async function checkOutThroughCart(customer: APIRequestContext, role: Role, product: Product, count: number): Promise<APIResponse> {
+    await emptyCart(customer, role);
+    await addToCart(customer, product, count);
+    return checkOut(customer, role, product, count);
+}
+
+/** Checks out whatever the cart holds; `product` and `count` only fill the client-side totals. */
+export async function checkOut(customer: APIRequestContext, role: Role, product: Product, count: number): Promise<APIResponse> {
+    return customer.post('/api/carts/checkout', {
+        data: {
+            discountTotal: 0,
+            orderTotal: Number((product.price * count).toFixed(2)),
+            firstName: 'E2E',
+            lastName: 'Customer',
+            pickupDate: new Date(Date.now() + 86_400_000).toISOString(),
+            phone: '111111111111',
+            email: accounts[role].userName,
+            cardNumber: '4111111111111111',
+            cvv: '123',
+            expiryMonthYear: '12/30',
+            cartTotalItems: count,
+        },
+    });
+}
+
+export interface Coupon {
+    id: string;
+    code: string;
+    discountAmount: number;
+    isActive: boolean;
+}
+
+/**
+ * A code no earlier run has used: coupons cannot be deleted, so each run makes new ones.
+ * Upper-case letters and digits only, as Coupons.API stores them.
+ */
+export function uniqueCouponCode(label: string): string {
+    return `E2E${label}${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`.toUpperCase();
+}
+
+/** The public lookup the cart and checkout use; `null` for an unknown or inactive code. */
+export async function lookUpCoupon(api: APIRequestContext, code: string): Promise<Coupon | null> {
+    const result = await json<ResultModel<Coupon | null>>(await api.get(`/api/coupons/${code}`), `GET /api/coupons/${code}`);
+    return result.data;
+}
+
+export async function createCoupon(admin: APIRequestContext, code: string, discountAmount: number): Promise<string> {
+    const result = await json<ResultModel<string>>(
+        await admin.post('/api/coupons', { data: { code, discountAmount } }), 'POST /api/coupons');
+    return result.data;
+}
+
+export async function setCouponStatus(admin: APIRequestContext, id: string, isActive: boolean): Promise<void> {
+    await json<ResultModel<boolean>>(
+        await admin.put(`/api/coupons/${id}/status`, { data: { isActive } }), `PUT /api/coupons/${id}/status`);
+}
+
+/**
+ * Publishes the CartCheckedOutEvent that ShoppingCart.API sends on checkout, straight to the
+ * broker. Needed only for cases the cart refuses up front, such as more items than in stock;
+ * everything after the cart (the saga, Orders, Products, Payments) still runs for real.
+ */
+export async function publishCartCheckedOut(role: Role, product: Product, count: number): Promise<void> {
+    const cartId = randomUUID();
+    const event = {
+        Id: randomUUID(),
+        CreationDate: new Date().toISOString(),
+        CartId: cartId,
+        UserId: oidcUser(role).profile.sub,
+        CouponCode: '',
+        DiscountTotal: 0,
+        OrderTotal: Number((product.price * count).toFixed(2)),
+        FirstName: 'E2E',
+        LastName: 'Customer',
+        PickupDate: new Date(Date.now() + 86_400_000).toISOString(),
+        Phone: '111111111111',
+        Email: accounts[role].userName,
+        // The event carries a payment token, never the card (SEC-PCI-001).
+        PaymentToken: `tok_${randomUUID().replaceAll('-', '')}`,
+        CardLast4: '1111',
+        CartTotalItems: count,
+        CartDetails: [{ Id: randomUUID(), CartHeaderId: cartId, Count: count, ProductId: product.id }],
+    };
+
+    const broker = await request.newContext({
+        baseURL: env.rabbitMqManagementUrl,
+        httpCredentials: { username: env.rabbitMqUser, password: env.rabbitMqPassword, send: 'always' },
+    });
+    try {
+        // Exchange = ShoppingCart.API's EventBus DomainName; routing key = the event type name.
+        const result = await json<{ routed: boolean }>(await broker.post('/api/exchanges/%2F/carts.events/publish', {
+            data: {
+                properties: { delivery_mode: 2 },
+                routing_key: 'CartCheckedOutEvent',
+                payload: JSON.stringify(event),
+                payload_encoding: 'string',
+            },
+        }), 'RabbitMQ publish');
+        if (!result.routed) throw new Error('CartCheckedOutEvent was not routed: is the orchestrator subscribed?');
+    } finally {
+        await broker.dispose();
+    }
+}
+
+// ── LOW-STOCK-001: store settings and stock levels (Products.API has no auth) ──────────────
+
+export const reorderThresholdKey = 'inventory.reorder_threshold';
+
+export interface Setting {
+    key: string;
+    value: string;
+    valueType: 'Text' | 'Char' | 'Integer' | 'Decimal' | 'Boolean';
+}
+
+export interface StockLevel {
+    id: string;
+    name: string;
+    stock: number;
+    isLowStock: boolean;
+}
+
+export interface StockLevels {
+    reorderThreshold: number;
+    products: StockLevel[];
+}
+
+export async function getSettings(api: APIRequestContext): Promise<Setting[]> {
+    return (await json<ResultModel<Setting[]>>(await api.get('/api/settings'), 'GET /api/settings')).data;
+}
+
+export async function getReorderThreshold(api: APIRequestContext): Promise<Setting> {
+    const setting = (await getSettings(api)).find(s => s.key === reorderThresholdKey);
+    if (!setting) throw new Error(`${reorderThresholdKey} is missing: has the AddSettings migration run?`);
+    return setting;
+}
+
+/** Raw PUT, so callers can assert on rejections as well as successes. */
+export function putSetting(api: APIRequestContext, key: string, value: string): Promise<APIResponse> {
+    return api.put('/api/settings', { data: { key, value } });
+}
+
+export async function setReorderThreshold(api: APIRequestContext, value: number | string): Promise<void> {
+    await json<ResultModel<Setting>>(await putSetting(api, reorderThresholdKey, String(value)), 'PUT /api/settings');
+}
+
+export async function getStockLevels(api: APIRequestContext): Promise<StockLevels> {
+    return (await json<ResultModel<StockLevels>>(await api.get('/api/products/stock-levels'), 'GET /api/products/stock-levels')).data;
+}
+
+/** The catalogue size the paged products endpoint reports, to show stock levels are not paged. */
+export async function countProducts(api: APIRequestContext): Promise<number> {
+    const result = await json<ResultModel<{ count: number }>>(
+        await api.get('/api/products', { params: { pageIndex: 1, pageSize: 10 } }), 'GET /api/products');
+    return result.data.count;
+}

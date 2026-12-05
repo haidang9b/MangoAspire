@@ -1,5 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
-using Orders.API.Services;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore;
 
 namespace Orders.API.Features.Orders;
 
@@ -31,7 +31,7 @@ public class CancelOrder
 
     internal class Handler(
         OrdersDbContext dbContext,
-        IIntegrationEventService integrationEventService
+        IOutbox outbox
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
@@ -47,9 +47,8 @@ public class CancelOrder
             order.PaymentStatus = false;
             order.Status = OrderStatus.Cancelled;
             order.CancelReason = request.CancelReason;
+            await outbox.EnqueueAsync(new OrderCancelledEvent(request.CorrelationId, request.OrderId), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
-
-            await integrationEventService.AddAndSaveEventAsync(new OrderCancelledEvent(request.CorrelationId, request.OrderId));
 
             return ResultModel<bool>.Create(true);
         }

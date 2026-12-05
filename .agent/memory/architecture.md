@@ -19,24 +19,34 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
   - `ChatAgent.App` — RAG chat agent with guardrails (`docs/CHAT_AGENT_RAG.md`).
 - `Shared/` — `Mango.Core`, `Mango.Events`, `Mango.Infrastructure`, `Mango.RestApis`, `Mediator`,
   `Mango.ServiceDefaults`.
-  - Caching: `Mango.Core.Caching.ICacheManager` → `Mango.Infrastructure.Caching.HybridCacheManager`
-    (HybridCache), registered via `AddCacheManager()`.
+  - Caching: `ICacheManager` (`Mango.Core.Caching`) → `HybridCacheManager`
+    (`Mango.Infrastructure.Caching`, HybridCache), registered via `AddCacheManager()`.
+  - Outbox: `IOutbox` → `outbox_messages` + `OutboxRelay` (`Mango.Infrastructure.Outbox`), registered
+    via `AddOutbox<TDbContext>()` plus `OutboxInterceptor` on the context. Handlers in services with a
+    DB enqueue instead of calling `PublishAsync` on `IEventBus`. See `docs/EVENT_BUS.md`.
 - `EventBus`, `EventBus.RabbitMQ`, `EventBus.ServiceBus` — abstracted event bus (`IEventBus`),
   RabbitMQ by default.
 - `UI/mango-ui/` — React 19 + Vite + TypeScript SPA. See
   `.agent/memory/domains/frontend-spa.md`.
 
-## Tests (`tests/Services/`)
+## Tests
 
-`ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`, `Payments.API.Tests`,
-`Products.API.Tests`, `ShoppingCart.API.Tests`. xUnit + Moq + Shouldly.
+- `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`,
+  `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
+- `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry, publisher
+  confirms and retries).
+- `tests/Mango.Infrastructure.Tests/`: shared infrastructure (the outbox), EF InMemory.
+
+All use xUnit + Moq + Shouldly.
 
 ## Project-wide invariants
 
 - Solution file: `MangoAspire.sln` at the repo root.
-- Authoritative agent guidance is `AGENTS.md` + `.agent/`; `CLAUDE.md` is a thin shim importing them.
-- The Claude Code native harness (`.claude/{skills,agents,commands}`) is **generated** from
-  `.agent/`. See `.agent/tools/harness.md`.
+- Agent guidance:
+  - `AGENTS.md` is the always-on index, and `CLAUDE.md` imports it.
+  - Rules, skills and agents live in `.claude/`.
+  - `.github/instructions/` and `.github/agents/` are a generated Copilot mirror.
+  - See `.agent/tools/harness.md`.
 
 ## Deliberate exceptions to the stated rules
 
@@ -44,6 +54,4 @@ These look like violations and are not — do not "fix" them:
 
 - **`Mango.Orchestrators` uses `Repositories/SagaRepository.cs`** even though the rest of the
   codebase forbids the repository pattern. Saga state persistence is the one place it is wanted.
-- **`Coupon.API` (singular) is legacy** and coexists with `Coupons.API` (plural). New work goes in
-  the plural one.
 - `Mango.Common` was removed in commit `2a525cf`; references to it in older docs are stale.

@@ -24,11 +24,16 @@ public record CartCheckedOutEvent : IntegrationEvent
 
     public required string Email { get; set; }
 
-    public required string CardNumber { get; set; }
+    /// <summary>
+    /// Opaque token standing in for the card. Never derived from the card number; the card itself
+    /// never leaves ShoppingCart.API. ShoppingCart always sets it; it is null only for checkouts
+    /// started before SEC-PCI-001, which the saga fails through compensation.
+    /// </summary>
+    /// <remarks>Not <c>required</c>, so those older messages and saga rows still deserialise.</remarks>
+    public string? PaymentToken { get; set; }
 
-    public required string CVV { get; set; }
-
-    public string? ExpiryMonthYear { get; set; }
+    /// <summary>Last four digits of the card, for display only; null when unknown.</summary>
+    public string? CardLast4 { get; set; }
 
     public int CartTotalItems { get; set; }
 

@@ -15,7 +15,8 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
 
     public async Task<TResponse> HandleAsync(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("Handling command {CommandName} ({@Command})", request.GetGenericTypeName(), request);
+        // Type name only, never the request: the checkout command carries the card number.
+        _logger.LogInformation("Handling command {CommandName}", request.GetGenericTypeName());
         TResponse val = await next();
         _logger.LogInformation("Command {CommandName} handled - response: {@Response}", request.GetGenericTypeName(), val);
         return val;

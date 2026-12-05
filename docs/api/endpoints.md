@@ -74,4 +74,35 @@ Build any new scope-based policy on `RequireMangoScope()`. A plain `policy.Requi
 
 Audiences are not validated yet (`ValidateAudience = false`): neither provider issues a per-API audience, so any Mango access token is accepted by every API.
 
+### Admin Policy
+Admin-only endpoints use the shared `Admin` policy from `Mango.Infrastructure.Extensions.AuthorizationOptionsExtensions` (register it with `options.AddAdminPolicy()`, require it with `RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy)`): the `mango` scope (whitespace-split, as above) **and** the admin role. The role arrives as `role`, or as `ClaimTypes.Role` once JwtBearer maps inbound claims, and its letter case differs between providers, so the policy accepts either claim type and compares case-insensitively. Both providers put the role in the access token.
+
+## Coupons.API
+
+Base path `/api/coupons`, routed by the gateway's `coupons-route`. Every endpoint returns a `ResultModel<T>`.
+
+| Method | Path | Auth | Request | Response `data` |
+|--------|------|------|---------|-----------------|
+| `GET` | `/api/coupons/{code}` | anonymous | — | `CouponDto`, or `null` if the code is unknown **or inactive** |
+| `GET` | `/api/coupons` | `Admin` | — | `CouponDto[]`, every coupon ordered by code |
+| `POST` | `/api/coupons` | `Admin` | `{ code, discountAmount }` | new coupon id (`201 Created`) |
+| `PUT` | `/api/coupons/{id}` | `Admin` | `{ discountAmount }` | `true` |
+| `PUT` | `/api/coupons/{id}/status` | `Admin` | `{ isActive }` | `true` |
+
+```csharp
+public record CouponDto
+{
+    public Guid Id { get; set; }
+    public required string Code { get; set; }
+    public decimal DiscountAmount { get; set; }
+    public bool IsActive { get; set; }
+}
+```
+
+- **Rules:** a code is 1–50 characters from `[A-Za-z0-9_-]`, is stored upper-case, is unique ignoring case (checked by the handler; the unique index on the stored value catches two admins creating it at once, which also answers `400`), and cannot be changed after creation (carts hold it). `discountAmount` must be greater than 0 with at most 2 decimal places, since checkout subtracts it from the order total as-is. There is no delete: deactivate instead, because orders keep the code as text.
+- **Separate writes:** the discount and the active flag are changed by different endpoints, so an admin page that loaded one value before another admin changed it never writes it back.
+- **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code or an unknown id; `401` without a token; `403` without the admin role or `mango` scope.
+- **Deactivation:** an inactive coupon reads as unknown to the public lookup, so `ShoppingCart.API` refuses to apply it and refuses checkout for a cart that already holds it.
+- **DI:** `AddAuthentication().AddJwtBearer(...)` with `Authority` from `ServiceUrls:IdentityApp`, and `AddAuthorization(options => options.AddAdminPolicy())`; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped.
+
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

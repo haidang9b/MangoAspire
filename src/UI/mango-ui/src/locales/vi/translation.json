@@ -13,15 +13,21 @@
     "language": "Ngôn ngữ",
     "all": "Tất cả",
     "page": "Trang",
-    "of": "của"
+    "of": "của",
+    "retry": "Thử lại",
+    "pageLoadError": "Không tải được trang này. Hãy tải lại để thử lại."
   },
   "nav": {
     "home": "Trang chủ",
     "cart": "Giỏ hàng",
     "orders": "Đơn hàng",
     "admin": "Quản trị",
+    "coupons": "Mã giảm giá",
+    "checkoutHealth": "Tình trạng thanh toán",
     "login": "Đăng nhập",
-    "logout": "Đăng xuất"
+    "logout": "Đăng xuất",
+    "inventory": "Kho hàng",
+    "settings": "Cài đặt"
   },
   "products": {
     "title": "Sản phẩm",
@@ -88,6 +94,92 @@
   "admin": {
     "title": "Bảng điều khiển",
     "createProduct": "Tạo sản phẩm",
-    "deleteConfirm": "Bạn có chắc chắn muốn xóa sản phẩm này?"
+    "deleteConfirm": "Bạn có chắc chắn muốn xóa sản phẩm này?",
+    "coupons": {
+      "title": "Mã giảm giá",
+      "subtitle": "{{active}}/{{total}} mã đang hoạt động",
+      "create": "Tạo mã giảm giá",
+      "edit": "Sửa mã giảm giá",
+      "code": "Mã",
+      "codeHint": "Chữ cái, chữ số, - và _. Không thể đổi mã sau khi đã tạo.",
+      "codeRequired": "Vui lòng nhập mã.",
+      "codeTooLong": "Tối đa 50 ký tự.",
+      "codeInvalid": "Chỉ dùng chữ cái, chữ số, - và _.",
+      "codeExists": "Đã có mã giảm giá dùng mã này.",
+      "discount": "Giảm giá",
+      "discountAmount": "Số tiền giảm ($)",
+      "discountInvalid": "Nhập số tiền lớn hơn 0, tối đa 2 chữ số thập phân.",
+      "status": "Trạng thái",
+      "actions": "Thao tác",
+      "active": "Đang hoạt động",
+      "inactive": "Ngừng hoạt động",
+      "activate": "Kích hoạt",
+      "deactivate": "Vô hiệu hóa",
+      "empty": "Chưa có mã giảm giá nào.",
+      "loadFailed": "Không tải được danh sách mã giảm giá.",
+      "saveFailed": "Không lưu được mã giảm giá."
+    }
+  },
+  "checkoutHealth": {
+    "title": "Tình trạng thanh toán",
+    "subtitle": "Các lượt thanh toán đi được bao xa trong quy trình thanh toán, tính trên mọi lượt đến nay.",
+    "refresh": "Làm mới",
+    "loadError": "Không tải được tình trạng thanh toán.",
+    "empty": "Chưa có lượt thanh toán nào.",
+    "tiles": {
+      "checkedOut": "Lượt thanh toán",
+      "completed": "Hoàn tất",
+      "inProgress": "Đang xử lý",
+      "failed": "Thất bại",
+      "shareOfCheckouts": "{{percent}} tổng lượt thanh toán"
+    },
+    "steps": {
+      "title": "Các bước đã đạt",
+      "description": "Số lượt thanh toán đạt tới từng bước, theo thứ tự quy trình thực hiện.",
+      "checkedOut": "Đã gửi thanh toán",
+      "orderCreated": "Đã tạo đơn hàng",
+      "stockReserved": "Đã giữ hàng trong kho",
+      "paymentSucceeded": "Thanh toán thành công",
+      "detailFirst": "{{percent}} tổng lượt thanh toán",
+      "detail": "{{percent}} tổng lượt thanh toán · {{previous}} so với bước trước"
+    },
+    "failures": {
+      "title": "Các lượt thất bại dừng ở bước nào",
+      "description": "Bước mà mỗi lượt thanh toán thất bại không vượt qua được.",
+      "failedAtStockReservation": "Giữ hàng trong kho",
+      "failedAtPayment": "Thanh toán",
+      "failedAtUnknownStep": "Không rõ bước",
+      "detail": "{{percent}} số lượt thất bại",
+      "unknownHint": "thất bại trước khi hệ thống ghi lại bước",
+      "none": "Không có lượt thanh toán nào thất bại."
+    }
+  },
+  "inventory": {
+    "title": "Kho hàng",
+    "summary_other": "{{count}} trên {{total}} sản phẩm đang dưới ngưỡng đặt hàng {{threshold}}.",
+    "reorderAt": "Ngưỡng đặt hàng: {{threshold}}",
+    "lowStock": "Sắp hết hàng",
+    "changeThreshold": "Đổi ngưỡng",
+    "empty": "Chưa có sản phẩm nào.",
+    "chartLabel": "Tồn kho theo sản phẩm"
+  },
+  "settings": {
+    "title": "Cài đặt",
+    "subtitle": "Cài đặt chung cho cửa hàng.",
+    "saved": "Đã lưu",
+    "empty": "Chưa có cài đặt nào.",
+    "items": {
+      "inventory_reorder_threshold": {
+        "label": "Ngưỡng đặt hàng lại",
+        "error": "Phải là số nguyên từ 0 trở lên."
+      }
+    },
+    "errors": {
+      "Integer": "Phải là số nguyên.",
+      "Decimal": "Phải là một số.",
+      "Char": "Phải đúng một ký tự.",
+      "Text": "Tối đa 500 ký tự.",
+      "Boolean": "Phải là đúng hoặc sai."
+    }
   }
 }

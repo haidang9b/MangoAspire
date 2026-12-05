@@ -21,4 +21,11 @@ public class Product : EntityBase<Guid>
     public virtual CatalogType? CatalogType { get; set; }
 
     public virtual CatalogBrand? CatalogBrand { get; set; }
+
+    /// <summary>
+    /// Optimistic concurrency token, mapped to PostgreSQL's <c>xmin</c> system column (see
+    /// <c>ProductConfiguration</c>). Every update and delete checks it, so two writers that read the
+    /// same stock cannot both save; the loser gets a <c>DbUpdateConcurrencyException</c>.
+    /// </summary>
+    public uint Version { get; set; }
 }

@@ -1,4 +1,4 @@
-﻿using Orders.API.Services;
+﻿using Mango.Infrastructure.Outbox;
 
 namespace Orders.API.Features.Orders;
 
@@ -25,12 +25,14 @@ public class CreateOrder
             RuleFor(x => x.Event).NotNull();
             RuleFor(x => x.Event.UserId).NotEmpty();
             RuleFor(x => x.Event.Email).NotEmpty().EmailAddress();
+            // Exactly four ASCII digits: anything longer could be more of the card.
+            RuleFor(x => x.Event.CardLast4).Matches("^[0-9]{4}$").When(x => x.Event.CardLast4 is not null);
         }
     }
 
     internal class Handler(
         OrdersDbContext dbContext,
-        IIntegrationEventService integrationEventService
+        IOutbox outbox
     ) : IRequestHandler<Command, ResultModel<Guid>>
     {
         public async Task<ResultModel<Guid>> HandleAsync(Command request, CancellationToken cancellationToken)
@@ -45,12 +47,10 @@ public class CreateOrder
                 FirstName = @event.FirstName,
                 LastName = @event.LastName,
                 OrderDetails = new List<OrderDetails>(),
-                CardNumber = @event.CardNumber,
+                CardLast4 = @event.CardLast4,
                 CouponCode = @event.CouponCode,
-                CVV = @event.CVV,
                 DiscountTotal = @event.DiscountTotal,
                 Email = @event.Email,
-                ExpiryMonthYear = @event.ExpiryMonthYear,
                 OrderTime = DateTime.Now,
                 OrderTotal = @event.OrderTotal,
                 PaymentStatus = false,
@@ -69,9 +69,8 @@ public class CreateOrder
             }
 
             dbContext.OrderHeaders.Add(orderHeader);
+            await outbox.EnqueueAsync(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
-
-            await integrationEventService.AddAndSaveEventAsync(new OrderCreatedEvent(request.CorrelationId, orderHeader.Id));
 
             return ResultModel<Guid>.Create(orderHeader.Id);
         }

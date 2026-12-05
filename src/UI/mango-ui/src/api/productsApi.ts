@@ -1,5 +1,5 @@
 import type { AxiosInstance } from 'axios';
-import type { ResultModel, PaginatedItems, Product, CatalogType } from '@/types';
+import type { ResultModel, PaginatedItems, Product, CatalogType, StockLevels } from '@/types';
 
 export interface CreateProductRequest {
     name: string;
@@ -13,6 +13,8 @@ export interface CreateProductRequest {
 
 export interface UpdateProductRequest extends CreateProductRequest {
     id: string;
+    /** Version from the product the form was opened with; the API refuses the edit if it moved on. */
+    version?: number;
 }
 
 export const productsApi = (apiClient: AxiosInstance) => ({
@@ -35,6 +37,11 @@ export const productsApi = (apiClient: AxiosInstance) => ({
 
     async fetchCatalogTypes(): Promise<ResultModel<CatalogType[]>> {
         const { data } = await apiClient.get<ResultModel<CatalogType[]>>('/api/catalog-types');
+        return data;
+    },
+
+    async fetchStockLevels(): Promise<ResultModel<StockLevels>> {
+        const { data } = await apiClient.get<ResultModel<StockLevels>>('/api/products/stock-levels');
         return data;
     },
 

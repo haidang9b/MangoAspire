@@ -60,9 +60,8 @@ void ConfigurationServices(IServiceCollection services, IConfiguration configura
     var oidcOptions = configuration.GetSection(OpenIdConnectOptions.SectionName).Get<OpenIdConnectOptions>()
         ?? new OpenIdConnectOptions();
 
-    // AddRefitGeneratedClient, not AddRefitClient: Refit 14 moved the reflection request
-    // builder into the opt-in Refit.Reflection package, so the plain overload throws
-    // NotSupportedException when a client is resolved.
+    // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection request
+    // builder an opt-in package, so the plain overload throws at resolution time.
     services.AddRefitGeneratedClient<IProductsApi>()
         .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.ProductsApi))
         .AddAuthToken();

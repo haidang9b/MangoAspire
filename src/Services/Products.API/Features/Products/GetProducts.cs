@@ -46,7 +46,8 @@ public class GetProducts
                         CatalogTypeId = x.CatalogTypeId,
                         Description = x.Description,
                         ImageUrl = x.ImageUrl,
-                        Stock = x.AvailableStock
+                        Stock = x.AvailableStock,
+                        Version = x.Version
                     }).ToListAsync(cancellationToken);
 
                 var result = new PaginatedItems<ProductDto>(

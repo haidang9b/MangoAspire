@@ -29,6 +29,7 @@ public static class WebApplicationExtensions
         app.MapDefaultEndpoints();
         app.MapProductsApi();
         app.MapCatalogTypesApi();
+        app.MapSettingsApi();
         app.MapCdcApi();
 
         return app;

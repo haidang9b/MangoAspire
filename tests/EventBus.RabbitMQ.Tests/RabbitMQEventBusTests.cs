@@ -1,0 +1,148 @@
+﻿using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace EventBus.RabbitMQ.Tests;
+
+public sealed class RabbitMQEventBusTests : IDisposable
+{
+    private const string CardNumber = "4111111111111111";
+
+    // The receive span of this file's own test event. The listener sees every span of the
+    // EventBusRabbitMQ source in the process, including the "{routingKey} publish" spans of
+    // RabbitMQEventBusPublishTests, which xUnit runs in parallel with this class.
+    private const string ReceiveSpanName = nameof(CardPaymentRequestedTestEvent) + " receive";
+
+    private readonly RecordingLogger<RabbitMQEventBus> _logger = new();
+    private readonly Mock<IIntegrationEventHandler> _handler = new();
+    private readonly List<Activity> _spans = [];
+    private readonly ActivityListener _listener;
+    private readonly ServiceProvider _provider;
+
+    public RabbitMQEventBusTests()
+    {
+        var services = new ServiceCollection();
+        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (_, _) => _handler.Object);
+        _provider = services.BuildServiceProvider();
+
+        _listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == RabbitMQTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == ReceiveSpanName)
+                {
+                    lock (_spans)
+                    {
+                        _spans.Add(activity);
+                    }
+                }
+            }
+        };
+        ActivitySource.AddActivityListener(_listener);
+    }
+
+    public void Dispose()
+    {
+        _listener.Dispose();
+        _provider.Dispose();
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        Activity span;
+        lock (_spans)
+        {
+            span = _spans.ShouldHaveSingleItem();
+        }
+        string.Join(" | ", span.TagObjects.Select(t => $"{t.Key}={t.Value}")).ShouldNotContain(CardNumber);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerThrows_Then_LogsOmitCardData()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>()))
+            .ThrowsAsync(new InvalidOperationException("Payment gateway unavailable"));
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        var warning = _logger.Entries.Where(e => e.Level == LogLevel.Warning).ShouldHaveSingleItem();
+        warning.Text.ShouldContain("CardPaymentRequestedTestEvent");
+        warning.Text.ShouldContain("Payment gateway unavailable");
+        _logger.Entries.ShouldAllBe(e => !e.Text.Contains(CardNumber));
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_BodyContainsFormerFaultHookText_Then_HandlesMessageNormally()
+    {
+        // Arrange: the removed test hook dead-lettered any message containing this user-typeable text.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "throw-fake-exception")));
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.Is<IntegrationEvent>(e =>
+            ((CardPaymentRequestedTestEvent)e).FirstName == "throw-fake-exception")), Times.Once);
+        _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
+    }
+
+    private RabbitMQEventBus CreateBus()
+    {
+        var rabbitMQInfo = new RabbitMQInfo();
+        rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
+
+        return new RabbitMQEventBus(
+            _logger,
+            _provider,
+            Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
+            Options.Create(new EventBusSubscriptionInfo()),
+            Options.Create(rabbitMQInfo),
+            new RabbitMQTelemetry());
+    }
+
+    private static CardPaymentRequestedTestEvent PaymentRequested(string firstName) => new()
+    {
+        CardNumber = CardNumber,
+        Cvv = "737",
+        ExpiryMonthYear = "1230",
+        FirstName = firstName
+    };
+
+    private static BasicDeliverEventArgs Deliver(CardPaymentRequestedTestEvent @event) => new(
+        consumerTag: "payments-tests",
+        deliveryTag: 1,
+        redelivered: false,
+        exchange: "mango",
+        routingKey: nameof(CardPaymentRequestedTestEvent),
+        properties: new BasicProperties(),
+        body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(@event)));
+}
+
+public sealed record CardPaymentRequestedTestEvent : IntegrationEvent
+{
+    public required string CardNumber { get; init; }
+
+    public required string Cvv { get; init; }
+
+    public required string ExpiryMonthYear { get; init; }
+
+    public required string FirstName { get; init; }
+}

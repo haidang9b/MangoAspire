@@ -1,0 +1,79 @@
+# End-to-end checks (`tests/e2e`)
+
+Playwright tests that drive the **running** stack: the SPA in a real browser, the gateway, the
+identity provider's login page, RabbitMQ and the checkout saga. They don't start anything
+themselves.
+
+## Run
+
+1. Start the stack and wait until the SPA (`http://localhost:5173`) and the gateway
+   (`https://localhost:7000`) answer:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-app.ps1
+   ```
+
+   Either identity provider works: both create the same seed accounts and login form.
+2. From the repo root, in a second terminal:
+
+   ```powershell
+   pnpm install --dir tests/e2e
+   pnpm --dir tests/e2e test          # run everything
+   pnpm --dir tests/e2e typecheck     # strict TypeScript, no browser needed
+   pnpm --dir tests/e2e report        # open the last HTML report
+   ```
+
+The browser is the installed Microsoft Edge (`channel: msedge`), so nothing is downloaded. To use
+Playwright's Chromium instead, run `pnpm --dir tests/e2e exec playwright install chromium` once
+and set `E2E_BROWSER_CHANNEL=chromium`.
+
+## What runs
+
+| File | Covers |
+|---|---|
+| `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each role's cookies and the SPA's sessionStorage (its OIDC user) to `.auth/` (git-ignored). Playwright's storage state leaves sessionStorage out, so specs that open signed-in pages import `test` from `support/fixtures.ts`, which restores it. |
+| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
+| `tests/coupons.spec.ts` | COUPON-ADMIN-001: 401 / 403 on the admin coupon endpoints and an open lookup by code; create, duplicate and malformed codes, discount and status changes through the API; a coupon deactivated after it was applied is refused at checkout and on re-apply; the `/admin/coupons` page (create, edit, deactivate, reactivate; malformed codes, extra decimals and duplicate codes caught in the form without a request, in English and Vietnamese) and the customer redirect. |
+| `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
+| `tests/low-stock.spec.ts` | LOW-STOCK-001: `/api/settings` through the gateway (401 anonymous, 403 customer, admin only) and the public `/api/products/stock-levels` (whole catalogue, lowest first, strictly-below flag, 400 on invalid values), the inventory chart against the API (bars, threshold line, summary, "Low stock" icon and text on exactly the low rows), a direct visit styled, 375 px, Vietnamese labels, saving the threshold and seeing it on Inventory at once, the inline rule in EN and VI, a non-400 save failure, and the customer redirect. |
+
+The saga tests compare the counters before and after, so they run one at a time and expect nobody
+else to check out meanwhile.
+
+## Side effects on the local dev data
+
+The tests use the seed **customer** account and change real data:
+
+- each run empties that customer's cart, then places one order for 1 unit of the first product in
+  stock (stock goes down by 1);
+- the over-stock case publishes a `CartCheckedOutEvent` straight to the `carts.events` exchange
+  (the cart rejects more than the stock up front), which creates a cancelled order;
+- the checkout-health counters only ever grow;
+- coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
+  made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
+- the low-stock tests change the store-wide reorder threshold (`inventory.reorder_threshold`) to
+  make some products low, and put back the value they found after each test.
+
+Payment failures are not covered here: they need `PaymentOptions:PaymentSucceeded=false` in
+Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cover that path.
+
+## Settings
+
+The accounts and the RabbitMQ password default to the committed local-dev values, read from
+`src/Services/OpenIdentity.App/appsettings.json` (`SeedUsers`, which Identity.API shares) and
+`src/Mango.AppHost/appsettings.json` (`Parameters`), so they can't drift.
+
+Every URL must point at this machine. The suite places real orders, so it refuses any other host
+unless `E2E_ALLOW_REMOTE=1` is set.
+
+| Variable | Default |
+|---|---|
+| `E2E_SPA_URL` | `http://localhost:5173` |
+| `E2E_GATEWAY_URL` | `https://localhost:7000` |
+| `E2E_WEB_URL` | `https://localhost:7188` (Mango.Web) |
+| `E2E_RABBITMQ_URL` | `http://localhost:15672` (management API) |
+| `E2E_RABBITMQ_USER` / `E2E_RABBITMQ_PASSWORD` | `guest` / the AppHost's `rabbitmq-password` parameter |
+| `E2E_ALLOW_REMOTE` | unset: only localhost targets are allowed |
+| `E2E_ADMIN_USER` / `E2E_ADMIN_PASSWORD` | the `SeedUsers:Admin` account |
+| `E2E_CUSTOMER_USER` / `E2E_CUSTOMER_PASSWORD` | the `SeedUsers:Customer` account |
+| `E2E_BROWSER_CHANNEL` | `msedge` |

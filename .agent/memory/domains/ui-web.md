@@ -57,15 +57,13 @@ plain `name=` attribute plus an explicit ISO value:
 
 Always pair this with server-side future-date validation — never rely on the client `min` alone.
 
-### XSS in product descriptions
+### Product descriptions are plain text
 
-Descriptions may contain HTML from admin input. Use `HtmlEncoder` + strip-tags rather than
-`Html.Raw`:
-
-```csharp
-@HtmlEncoder.Default.Encode(
-    System.Text.RegularExpressions.Regex.Replace(description ?? "", "<[^>]+>", " "))
-```
+Products.API validators reject markup in a description (SEC-XSS-001), so views print it with
+Razor's encoded `@(...)`; `Html.Raw` on product data was the stored-XSS sink. `@` already
+HTML-encodes a string, so the `@HtmlEncoder.Default.Encode(Regex.Replace(…))` still in
+`Home/Index.cshtml` and `Home/Details.cshtml` encodes twice (`&` shows as `&amp;`): a display
+bug, not a security hole.
 
 ### CSS `line-clamp`
 

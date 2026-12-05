@@ -1,4 +1,5 @@
 ﻿using Mango.Infrastructure;
+using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace ShoppingCart.API.Data;
@@ -26,11 +27,19 @@ public class ShoppingCartDbContext : AppDbContextBase
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ShoppingCartDbContext).Assembly);
 
+        // One cart per user. Every cart query filters by user_id, and the unique constraint is what
+        // stops two concurrent first add-to-cart requests from creating two carts (see UpsertCart).
+        modelBuilder.Entity<CartHeader>()
+            .HasIndex(x => x.UserId)
+            .IsUnique();
+
         modelBuilder.Entity<CdcStreamOffset>(entity =>
         {
             entity.HasKey(x => x.StreamName);
             entity.Property(x => x.StreamName).HasMaxLength(255);
             entity.Property(x => x.UpdatedAt).IsRequired();
         });
+
+        modelBuilder.ApplyOutboxConfiguration();
     }
 }

@@ -9,8 +9,13 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
   start MCP).
 - `pwsh ./scripts/run-app.ps1` — launch the Aspire AppHost.
 - `pwsh ./scripts/build.ps1` · `test.ps1` · `format.ps1` · `ui.ps1` · `start-mcp.ps1`.
-- `pwsh ./scripts/sync-agent-harness.ps1` (`-Check` for a dry run) — regenerate `.claude/` from
-  `.agent/`.
+- `pwsh ./scripts/sync-agent-harness.ps1`: refresh the Copilot mirror from `.claude/`. `-Check` lints
+  the harness (CI gate).
+- `pwsh ./scripts/eval-skills.ps1 -Skill <name> -DryRun`: skill output evals (costs tokens; never in
+  CI).
+- Windows PowerShell 5.1 has no `pwsh`, so use `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/<x>.ps1`.
+- 5.1 reads a BOM-less `.ps1` as ANSI, so keep scripts and Pester tests ASCII: an em dash in a
+  string literal turns into a stray quote and breaks parsing.
 
 ## Backend (.NET)
 
@@ -30,6 +35,12 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 - Dev: `pnpm --dir src/UI/mango-ui dev`
 - Build: `pnpm --dir src/UI/mango-ui build`
 - Lint: `pnpm --dir src/UI/mango-ui lint`
+
+## End-to-end (Playwright, `tests/e2e`)
+
+- Needs the stack running first (`scripts/run-app.ps1`); drives the installed Edge by default.
+- Install: `pnpm install --dir tests/e2e` · run: `pnpm --dir tests/e2e test` · types:
+  `pnpm --dir tests/e2e typecheck`. Side effects on the dev data: `tests/e2e/README.md`.
 
 ## Dependency security scan
 

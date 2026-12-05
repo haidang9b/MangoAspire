@@ -10,6 +10,7 @@
       "Bash(pnpm --dir src/UI/mango-ui build:*)",
       "Bash(pnpm install --dir src/UI/mango-ui:*)",
       "Bash(pwsh ./scripts/sync-agent-harness.ps1:*)",
+      "Bash(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1:*)",
       "Bash(docker compose -f docker-compose.mcp.yaml:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
@@ -22,5 +23,19 @@
   ],
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-context.ps1\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   }
 }

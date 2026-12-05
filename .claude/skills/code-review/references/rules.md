@@ -14,15 +14,23 @@ When performing a code review, analyze the provided C#/.NET backend and Frontend
 - **CSRF Protection**: Verify anti-forgery tokens are used where appropriate, especially in CSHTML forms (`@Html.AntiForgeryToken()`).
 - **Sensitive Data in Browser**: Prevent storage of sensitive tokens, PII, or secrets in `localStorage` or `sessionStorage` in plaintext.
 
-## 2. Architecture & Design (Warning)
-**Backend (.NET):**
-- **Separation of Concerns**: Business logic should not be within API Controllers, Minimal API endpoints, or UI components. It belongs in the Application/Domain layers.
+## 2. Architecture & Design
+**Repo guardrails (Critical):** a violation of an `AGENTS.md` guardrail blocks the merge. Rank it
+**Critical**, the highest severity in the report:
+- a repository or service layer wrapping the `DbContext` in a feature slice (only `Mango.Orchestrators` keeps one, for its saga);
+- Clean, Onion or N-tier layers instead of Vertical Slice folders (`Features/` + `Routes/`);
+- one slice calling another slice's handler;
+- a command without a FluentValidation validator;
+- business logic or wiring beyond `AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()` in `Program.cs`.
+
+**Backend design (Warning):**
+- **Separation of Concerns**: Business logic belongs in the feature slice's handler, not in Minimal API endpoints, `Program.cs` or UI components.
 - **Dependency Injection**: Classes should receive their dependencies via constructor injection.
 - **SOLID Principles**: Flag violations of Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation, and Dependency Inversion.
 
-**Frontend (React/JS/CSHTML/HTML):**
+**Frontend design (Warning):**
 - **Component Reusability**: Ensure React components are small, focused, and reusable. Avoid massive monolithic components.
-- **State Management**: Verify that state is managed at the appropriate level. Avoid prop drilling by using Context API or state management libraries when necessary.
+- **State Management**: Keep state at the lowest level that needs it, and use React Context (as `src/UI/mango-ui/src/context/` does) to avoid prop drilling. Don't recommend adding a state-management library; the SPA has none.
 - **Separation of Logic and UI**: Keep complex business logic out of UI components; utilize custom hooks or utility files.
 
 ## 3. Performance & Efficiency (Warning)
@@ -48,6 +56,27 @@ When performing a code review, analyze the provided C#/.NET backend and Frontend
 - **TypeScript (If applicable)**: Prefer explicit typing and avoiding `any`.
 - **CSHTML Specific**: Avoid excessive C# logic directly inside Razor views; prefer using ViewModels and TagHelpers.
 - **Naming Conventions**: React components should be `PascalCase`. Functions/variables `camelCase`.
+
+## 5. Verify before flagging
+Open the file at the line before you report a finding: every finding cites a `path:line` that exists.
+Check guardrails with a search, not by eye:
+
+~~~powershell
+# Repository types. A new one in a feature slice is Critical.
+git grep -nE "class \w*Repository\b|interface I\w*Repository\b" -- src
+# Validators. Every Command in the diff has one in the same file.
+git grep -n "AbstractValidator<Command>" -- <changed file>
+~~~
+
+The repository search already returns these, so leave them alone unless the diff extends them:
+- the saga repository in `src/Services/Mango.Orchestrators/Repositories/`;
+- `ChatHistoryRepository` in `src/Services/ChatAgent.App/Services/`;
+- `ProcessedMessageRepository` in `src/Shared/Mango.Infrastructure/ProcessedMessages/`.
+
+A new type of the same shape is still a finding.
+
+A problem in code that the diff doesn't touch isn't a finding about this change. If it's worth mentioning,
+list it under **Outside this change**.
 
 ## Output Formatting
 When presenting feedback based on these rules, categorize them as:

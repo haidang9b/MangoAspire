@@ -1,37 +1,41 @@
 # Project Memory Index
 
 Descriptive memory — what is *true* about this project and what we learned the hard way.
-Normative rules ("what you must do") live in `.agent/rules/`, `.agent/CODING_CONVENTIONS.md`,
-`.agent/API_PROJECT_STRUCTURE.md` and `AGENTS.md`.
+Normative rules ("what you must do") live in `.claude/rules/` (path-scoped) and `AGENTS.md`.
 
-Read this index, then read only the file(s) covering the area you are touching. Paths are plain
-links on purpose — do **not** turn them into `@`-imports (see `.agent/memory/MEMORY_GUIDE.md`).
+Read this index, then read only the file(s) covering the area you are touching. Nothing imports this file; `AGENTS.md` links it.
+Domain files also surface automatically through `.claude/rules/memory/`.
 
 ## Always useful
 
 - `.agent/memory/architecture.md` — source map of `src/`, project-wide invariants, and the
-  deliberate exceptions (the `Mango.Orchestrators` saga repository, the legacy `Coupon.API`).
+  deliberate exception (the `Mango.Orchestrators` saga repository).
 - `.agent/memory/stack.md` — exact frameworks and versions, package-manager rules, central package
   management.
 
 ## Read when touching…
 
-- Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring →
+- Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
+  revocation and refresh-token rotation per provider →
   `.agent/memory/domains/identity.md`
-- Checkout across services, saga state, compensation, `CorrelationId` →
+- Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
+  (`xmin`) →
   `.agent/memory/domains/checkout-saga.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`
 - `Mango.Web` cart/checkout controller, coupons, `PickupDateTime` →
   `.agent/memory/domains/cart-checkout.md`
-- The React SPA `src/UI/mango-ui` — pnpm, i18n, contexts, the `@/` alias, deliberate dependency
-  version holds and the accepted audit residual →
+- The React SPA `src/UI/mango-ui` — pnpm, i18n, contexts, the `@/` alias, where auth tokens are
+  stored and how sign-out revokes them, deliberate dependency version holds and the accepted audit
+  residual →
   `.agent/memory/domains/frontend-spa.md`
 
 ## Doing, not knowing
 
 - Build / test / lint command reference → `.agent/memory/ops/commands.md`
 - "Am I done?" checklist per change type → `.agent/memory/ops/task-completion.md`
+- Delegating a ticket to a subagent: what it sees, why a brief must name the spec step, the
+  2026-12-04 lesson → `.agent/memory/ops/delegation.md`
 - Serena MCP, dev scripts, harness generation → `.agent/tools/`
 - How to write and prune memory → `.agent/memory/MEMORY_GUIDE.md`
 

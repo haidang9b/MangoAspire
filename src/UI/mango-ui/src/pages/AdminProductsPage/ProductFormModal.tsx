@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useApi } from '@/hooks/useApi';
 import { TextBox, SelectBox, Modal } from '@/components';
 import { useTranslation } from 'react-i18next';
 import { EMPTY_FORM, productToForm, type FormState } from './ProductFormHelpers';
 import type { Product, CatalogType } from '@/types/product';
+import type { ResultModel } from '@/types';
 import type { CreateProductRequest, UpdateProductRequest } from '@/api/productsApi';
 
 export interface ProductFormModalProps {
@@ -52,7 +54,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
         try {
             let result;
             if (editing) {
-                const payload: UpdateProductRequest = { ...base, id: editing.id };
+                const payload: UpdateProductRequest = { ...base, id: editing.id, version: editing.version };
                 result = await productsService.updateProduct(payload);
             } else {
                 result = await productsService.createProduct(base);
@@ -63,8 +65,13 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
             } else {
                 onSaved();
             }
-        } catch {
-            setError(t('common.error') || 'Could not connect to the server.');
+        } catch (err) {
+            // Products.API refuses invalid input (e.g. markup in the description) with a 400 whose
+            // ResultModel body carries the reason; anything else keeps the generic message.
+            const apiMessage = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
+            setError(typeof apiMessage === 'string' && apiMessage.trim() !== ''
+                ? apiMessage
+                : (t('common.error') || 'Could not connect to the server.'));
         } finally {
             setSaving(false);
         }

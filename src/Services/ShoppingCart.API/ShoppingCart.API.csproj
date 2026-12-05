@@ -10,6 +10,11 @@
     <PackageReference Include="Aspire.Npgsql" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <!-- Direct reference so Refit's source generator runs over this project's Refit
+         interfaces. It arrives transitively via Mango.Infrastructure, but analyzers do not
+         flow transitively, so without it the clients fall back to the reflection request
+         builder and throw at resolution time. -->
+    <PackageReference Include="Refit" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

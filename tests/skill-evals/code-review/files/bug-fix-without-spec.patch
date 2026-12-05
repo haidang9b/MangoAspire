@@ -1,0 +1,70 @@
+diff --git a/.agent/tickets/EVAL-005/ticket.md b/.agent/tickets/EVAL-005/ticket.md
+new file mode 100644
+index 0000000..79759b2
+--- /dev/null
++++ b/.agent/tickets/EVAL-005/ticket.md
+@@ -0,0 +1,45 @@
++---
++id: EVAL-005
++kind: bug
++status: in_progress
++priority: high
++createdUtc: 2026-12-05T08:00:00Z
++updatedUtc: 2026-12-05T09:30:00Z
++completedUtc: null
++tags: [coupons, cart]
++---
++
++# EVAL-005 - Coupon codes typed in lower case are rejected
++
++## Plan
++*Approved by the user before Step 2 starts.*
++
++### Repro
++A shopper types `10off` for the coupon `10OFF`; the cart answers `Coupon '10off' is not valid.`
++
++### Root cause
++GetCoupon compares the typed code with the stored, upper-case code case-sensitively.
++
++### Fix
++Normalize the code with `CreateCoupon.NormalizeCode` before the lookup.
++
++## Steps
++- [x] **Step 1 - Reproduce and diagnose**
++  - [x] Confirm repro steps and capture the failing behavior
++  - [x] Identify root cause
++  - [x] Write the fix plan above
++  - [x] Fix plan approved by the user
++- [ ] **Step 2 - Fix**
++  - [x] Implement the fix in the affected slice(s)
++  - [ ] Add or update a regression test that fails before the fix and passes after
++- [ ] **Step 3 - Verification and quality**
++  - [ ] Affected `dotnet test` passing
++
++## Links
++- Branch: `fix/EVAL-005-coupon-code-case`
++- Files: `src/Services/Coupons.API/Features/Coupons/GetCoupon.cs`
++- Docs:
++
++## Session Log
++### 2026-12-05
++- Fixed the lookup in GetCoupon.
+diff --git a/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs b/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
+index 8fb0bed..db0f953 100644
+--- a/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
++++ b/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
+@@ -23,10 +23,12 @@ public class GetCoupon
+             {
+                 // An inactive coupon answers like an unknown one: ShoppingCart's ApplyCoupon and
+                 // checkout both read a null payload as "not valid", so deactivating takes effect
+-                // for carts that already hold the code.
++                // for carts that already hold the code. Codes are stored upper-case
++                // (CreateCoupon.NormalizeCode), so a code typed in lower case still matches.
++                var code = CreateCoupon.NormalizeCode(request.Code);
+                 var coupon = await dbContext.Coupons
+                     .AsNoTracking()
+-                    .Where(x => x.Code == request.Code && x.IsActive)
++                    .Where(x => x.Code == code && x.IsActive)
+                     .Select(coupon => new CouponDto
+                     {
+                         Id = coupon.Id,

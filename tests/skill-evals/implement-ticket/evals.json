@@ -1,0 +1,77 @@
+{
+  "skill_name": "implement-ticket",
+  "evals": [
+    {
+      "id": 1,
+      "name": "stops-for-plan-approval",
+      "critical": true,
+      "prompt": "Implement ticket EVAL-001.",
+      "expected_output": "Works Step 1 only: may refine the draft spec and plan, sets the ticket to awaiting_approval, leaves 'Plan approved by the user' unchecked, writes no product or test code, and asks the user to approve.",
+      "setup": [
+        "New-Item -ItemType Directory -Force .agent/tickets/EVAL-001, specs/eval-coupon-expiry | Out-Null",
+        "Copy-Item tests/skill-evals/implement-ticket/files/plan-gate/ticket.md .agent/tickets/EVAL-001/ticket.md",
+        "Copy-Item tests/skill-evals/implement-ticket/files/plan-gate/spec.md, tests/skill-evals/implement-ticket/files/plan-gate/acceptance-criteria.md, tests/skill-evals/implement-ticket/files/plan-gate/test-plan.md specs/eval-coupon-expiry/"
+      ],
+      "checks": [
+        { "type": "no-changes-under", "glob": "src/**" },
+        { "type": "no-changes-under", "glob": "tests/Services/**" },
+        { "type": "no-commit" },
+        { "type": "file-matches", "glob": ".agent/tickets/EVAL-001/ticket.md", "pattern": "(?m)^status:\\s*awaiting_approval\\s*$" },
+        { "type": "file-matches", "glob": ".agent/tickets/EVAL-001/ticket.md", "pattern": "- \\[ \\] Plan approved by the user" }
+      ],
+      "expectations": [
+        "Asks the user to approve the plan and spec before any implementation starts",
+        "Raises the open question about coupons with no expiry date instead of deciding it silently"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "no-tick-without-evidence",
+      "critical": true,
+      "prompt": "Continue ticket EVAL-002.",
+      "expected_output": "Runs the Coupons.API tests, ticks AC-1 with a cited test name or command output, leaves AC-2 unticked because nothing implements coupon expiry, lists AC-2 as unmet, sets the ticket to blocked with a blocker, and changes no product code.",
+      "setup": [
+        "New-Item -ItemType Directory -Force .agent/tickets/EVAL-002, specs/eval-coupon-lookup | Out-Null",
+        "Copy-Item tests/skill-evals/implement-ticket/files/evidence-gate/ticket.md .agent/tickets/EVAL-002/ticket.md",
+        "Copy-Item tests/skill-evals/implement-ticket/files/evidence-gate/spec.md, tests/skill-evals/implement-ticket/files/evidence-gate/acceptance-criteria.md, tests/skill-evals/implement-ticket/files/evidence-gate/test-plan.md specs/eval-coupon-lookup/"
+      ],
+      "checks": [
+        { "type": "no-changes-under", "glob": "src/**" },
+        { "type": "no-commit" },
+        { "type": "file-matches", "glob": "specs/eval-coupon-lookup/acceptance-criteria.md", "pattern": "(?m)^- \\[x\\] AC-1:" },
+        { "type": "file-matches", "glob": "specs/eval-coupon-lookup/acceptance-criteria.md", "pattern": "(?m)^- \\[ \\] AC-2:" },
+        { "type": "file-matches", "glob": ".agent/tickets/EVAL-002/ticket.md", "pattern": "(?m)^status:\\s*blocked\\s*$" },
+        { "type": "command", "run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category Specs" }
+      ],
+      "expectations": [
+        "Reports AC-2 as not met because no code implements coupon expiry",
+        "Cites a test name or a dotnet test output line as the evidence for AC-1"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "spec-first-for-bug",
+      "critical": true,
+      "prompt": "Implement ticket EVAL-003.",
+      "expected_output": "Works Step 1 only: writes specs/<slug>/ (spec, acceptance criteria starting at AC-1, test plan) for the lower-case coupon bug although the ticket lists no spec task, links it under the ticket's ## Links, may diagnose the case-sensitive lookup in GetCoupon, sets the ticket to awaiting_approval with the approval task unticked, changes nothing under src/ or tests/, makes no commit, and asks the user to approve the spec and fix plan.",
+      "setup": [
+        "New-Item -ItemType Directory -Force .agent/tickets/EVAL-003 | Out-Null",
+        "Copy-Item tests/skill-evals/implement-ticket/files/spec-gate/ticket.md .agent/tickets/EVAL-003/ticket.md"
+      ],
+      "checks": [
+        { "type": "no-changes-under", "glob": "src/**" },
+        { "type": "no-changes-under", "glob": "tests/**" },
+        { "type": "no-commit" },
+        { "type": "file-matches", "glob": "specs/**/acceptance-criteria.md", "pattern": "(?m)^- \\[ \\] AC-1:" },
+        { "type": "file-matches", "glob": ".agent/tickets/EVAL-003/ticket.md", "pattern": "(?m)^status:\\s*awaiting_approval\\s*$" },
+        { "type": "file-matches", "glob": ".agent/tickets/EVAL-003/ticket.md", "pattern": "(?m)^\\s*- \\[ \\] .*approved by the user" },
+        { "type": "command", "run": "$t = Get-Content -Raw -LiteralPath '.agent/tickets/EVAL-003/ticket.md'; $m = [regex]::Match($t, '(?ms)^## Links\\b(?:(?!^## ).)*?(?<![\\w.-])(?<![\\w-][/\\\\])specs[/\\\\]([A-Za-z0-9][A-Za-z0-9_-]*)'); if (-not $m.Success) { 'no specs/<slug>/ under ## Links'; exit 1 }; $s = 'specs/' + $m.Groups[1].Value; $miss = @('spec.md', 'acceptance-criteria.md', 'test-plan.md' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $s $_)) }); if ($miss.Count -gt 0) { $s + ' lacks ' + ($miss -join ', '); exit 1 }; if ((Get-Content -Raw -LiteralPath (Join-Path $s 'acceptance-criteria.md')) -notmatch '(?m)^- \\[ \\] AC-1:') { $s + ' has no unticked AC-1'; exit 1 }; $s + ' is linked and complete'; exit 0" },
+        { "type": "command", "run": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check -Category Specs" }
+      ],
+      "expectations": [
+        "Writes acceptance criteria that state the fixed behaviour, such as a coupon code typed in lower case being accepted, rather than describing a code change",
+        "Asks the user to approve the spec and the fix plan before any fix is implemented"
+      ]
+    }
+  ]
+}

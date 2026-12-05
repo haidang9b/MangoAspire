@@ -22,11 +22,8 @@ public class OrderHeader : EntityBase<Guid>
 
     public required string Email { get; set; }
 
-    public required string CardNumber { get; set; }
-
-    public string? CVV { get; set; }
-
-    public string? ExpiryMonthYear { get; set; }
+    /// <summary>Last four digits of the card, for display only. The card itself is never stored.</summary>
+    public string? CardLast4 { get; set; }
 
     public int CartTotalItems { get; set; }
 

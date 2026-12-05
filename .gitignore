@@ -419,3 +419,6 @@ FodyWeavers.xsd
 # Duende automatic key management writes is-signing-key-*.json under keys/.
 **/tempkey.jwk
 src/Services/Identity.API/keys/
+
+# Skill eval run output (scripts/eval-skills.ps1)
+tests/skill-evals/_results/

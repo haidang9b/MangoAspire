@@ -1,8 +1,6 @@
 ﻿using Mango.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Orders.API.Services;
 using System.Data;
-using System.Text.Json;
 
 namespace Orders.API.Behaviours;
 
@@ -14,17 +12,13 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
 
     private readonly ILogger<TransactionBehavior<TRequest, TResponse>> _logger;
 
-    private readonly IIntegrationEventService _integrationEventService;
-
     public TransactionBehavior(
         IDbFacadeResolver dbFacadeResolver,
-        ILogger<TransactionBehavior<TRequest, TResponse>> logger,
-        IIntegrationEventService integrationEventService
+        ILogger<TransactionBehavior<TRequest, TResponse>> logger
     )
     {
         _dbFacadeResolver = dbFacadeResolver ?? throw new ArgumentNullException(nameof(dbFacadeResolver));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _integrationEventService = integrationEventService ?? throw new ArgumentNullException(nameof(integrationEventService));
     }
 
     public async Task<TResponse> HandleAsync(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
@@ -34,8 +28,8 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
             return await next();
         }
 
+        // Type name only, never the request body: commands can carry customer data.
         _logger.LogInformation("{Prefix} Handled command {MediatRRequest}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
-        _logger.LogDebug("{Prefix} Handled command {MediatRRequest} with content {RequestContent}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName, JsonSerializer.Serialize(request));
         _logger.LogInformation("{Prefix} Open the transaction for {MediatRRequest}", nameof(TransactionBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
         if (_dbFacadeResolver.Database.CurrentTransaction != null)
@@ -46,26 +40,26 @@ public class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior<TReque
         var strategy = _dbFacadeResolver.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // A retried attempt must start clean: entities tracked by a failed attempt (an order,
+            // an Added outbox row) would otherwise be saved a second time.
+            _dbFacadeResolver.ChangeTracker.Clear();
+
             var response = default(TResponse);
-            Guid transactionId;
             var typeName = typeof(TRequest).Name;
 
             // Achieving atomicity
             await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             using (_logger.BeginScope(new List<KeyValuePair<string, object>> { new("TransactionContext", transaction.TransactionId) }))
             {
-                _logger.LogInformation("Begin transaction {TransactionId} for {CommandName} ({@Command})", transaction.TransactionId, typeName, request);
+                _logger.LogInformation("Begin transaction {TransactionId} for {CommandName}", transaction.TransactionId, typeName);
 
                 response = await next();
 
                 _logger.LogInformation("Commit transaction {TransactionId} for {CommandName}", transaction.TransactionId, typeName);
 
+                // Events the handler enqueued commit with it; the outbox relay publishes them.
                 await transaction.CommitAsync(cancellationToken);
-
-                transactionId = transaction.TransactionId;
             }
-
-            await _integrationEventService.PublishEventsThroughEventBusAsync(transactionId);
 
             return response;
         });

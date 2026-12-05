@@ -115,8 +115,10 @@ public class CartController : Controller
             }
             return RedirectToAction(nameof(Confirmation));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
+            // A rejected checkout, such as the 400 for a missing card number or CVV, lands here.
+            TempData["Error"] = "We could not place your order. Please check your details, including the card number and CVV, and try again.";
             return View(cartDto);
         }
     }

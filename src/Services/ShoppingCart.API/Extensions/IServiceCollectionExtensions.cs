@@ -3,6 +3,7 @@ using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
+using Mango.Infrastructure.Outbox;
 using Mediator.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Refit;
@@ -26,10 +27,15 @@ public static class IServiceCollectionExtensions
                 doMoreDbContextOptionsConfigure: (sp, options) =>
                 {
                     options.AddInterceptors(
-                        sp.GetRequiredService<PerformanceInterceptor>());
+                        sp.GetRequiredService<PerformanceInterceptor>(),
+                        sp.GetRequiredService<OutboxInterceptor>());
                 });
 
             services.AddScoped<PerformanceInterceptor>();
+
+            // CartCheckedOutEvent is written to the outbox with the cart removal and published
+            // by the relay after commit.
+            services.AddOutbox<ShoppingCartDbContext>();
 
             // Where the CDC stream reader keeps its position. Delete the row to replay the log.
             services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();
@@ -48,7 +54,7 @@ public static class IServiceCollectionExtensions
 
             services.AddDocumentApi("ShoppingCart API", "v1", "ShoppingCart API");
 
-            // A second AddRefitClient<ICouponsApi> further down configures the base address and
+            // A second ICouponsApi registration further down configures the base address and
             // token forwarding, and overwrote this one. Harmless, but it registered a client that
             // could never reach anything.
             services.AddCurrentUserContext();
@@ -63,9 +69,9 @@ public static class IServiceCollectionExtensions
 
             services.AddMangoJwtAuthentication(configuration);
 
-            // AddRefitGeneratedClient, not AddRefitClient: Refit 14 moved the reflection request
-            // builder into the opt-in Refit.Reflection package, so the plain overload throws
-            // NotSupportedException when the client is resolved.
+            // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection
+            // request builder an opt-in package, so the plain overload throws at resolution
+            // time and every checkout failed with a 500.
             services.AddRefitGeneratedClient<ICouponsApi>()
                 .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.CouponsApi))
                 .AddAuthToken();

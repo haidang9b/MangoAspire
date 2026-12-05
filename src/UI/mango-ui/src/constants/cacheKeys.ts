@@ -3,4 +3,8 @@ export const CACHE_KEYS = {
     CATALOG_TYPES: 'catalog-types',
     ORDERS: 'orders-list',
     ORDER_DETAILS: 'order-detail',
+    ADMIN_COUPONS: 'admin-coupons',
+    CHECKOUT_HEALTH: 'checkout-health',
+    STOCK_LEVELS: 'stock-levels',
+    SETTINGS: 'settings',
 } as const;

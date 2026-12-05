@@ -83,3 +83,13 @@ a:hover {
 button {
   font-family: inherit;
 }
+
+/* Utilities shared across pages (moved out of AdminProductsPage.css when the admin pages
+   became lazy-loaded: OrderDetailsPage uses .text-center too). */
+.text-right {
+  text-align: right !important;
+}
+
+.text-center {
+  text-align: center !important;
+}

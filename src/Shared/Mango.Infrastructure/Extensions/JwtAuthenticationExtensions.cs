@@ -18,7 +18,8 @@ public static class JwtAuthenticationExtensions
         /// <summary>
         /// Validates access tokens issued by whichever identity provider the AppHost started
         /// (authority from <c>ServiceUrls:IdentityApp</c>) and registers the shared
-        /// <see cref="AuthPolicies"/>. The single place every API configures token validation.
+        /// <see cref="AuthPolicies"/> plus <see cref="AuthorizationOptionsExtensions.AdminPolicy"/>.
+        /// The single place every API configures token validation.
         /// </summary>
         public IServiceCollection AddMangoJwtAuthentication(IConfiguration configuration)
         {
@@ -43,6 +44,10 @@ public static class JwtAuthenticationExtensions
                 .AddPolicy(AuthPolicies.AdminOnly, policy => policy
                     .RequireMangoScope()
                     .RequireRole(AuthRoles.Admin));
+
+            // The "Admin" policy that Mango.Orchestrators' checkout health, Coupons.API's coupon
+            // admin and Products.API's store settings require (AuthorizationOptionsExtensions).
+            services.AddAuthorization(options => options.AddAdminPolicy());
 
             return services;
         }

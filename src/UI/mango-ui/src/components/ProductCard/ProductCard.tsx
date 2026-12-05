@@ -25,10 +25,7 @@ export function ProductCard({ product }: Props) {
             <div className="product-card__body">
                 <h3 className="product-card__title text-success">{product.name}</h3>
                 <span className="badge-tag mb-2">{product.catalogType?.type ?? 'Mango'}</span>
-                <div
-                    className="product-card__description"
-                    dangerouslySetInnerHTML={{ __html: product.description }}
-                />
+                <div className="product-card__description">{product.description}</div>
 
                 <div className="product-card__actions-row">
                     <div className="product-card__price-col">

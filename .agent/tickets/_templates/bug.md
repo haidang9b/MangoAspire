@@ -21,6 +21,9 @@ struck through as skipped. Do not maintain progress anywhere else.
 ## Plan
 *Approved by the user before Step 2 starts.*
 
+### Requirement
+Spec: `specs/<slug>/` — the failure, the acceptance criteria for the fix and the test plan live there.
+
 ### Repro
 *Exact steps, inputs, and environment that reproduce the failure. Observed vs. expected behavior.*
 
@@ -40,6 +43,7 @@ struck through as skipped. Do not maintain progress anywhere else.
 - [ ] **Step 1 — Reproduce and diagnose**
   - [ ] Confirm repro steps and capture the failing behavior
   - [ ] Identify root cause
+  - [ ] Write `specs/<slug>/` (analyze-requirement)
   - [ ] Write the fix plan above
   - [ ] Fix plan approved by the user
 - [ ] **Step 2 — Fix**
