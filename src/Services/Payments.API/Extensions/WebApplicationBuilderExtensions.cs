@@ -1,4 +1,5 @@
 ﻿using Mango.ServiceDefaults;
+using Payments.API.Data;
 
 namespace Payments.API.Extensions;
 
@@ -8,7 +9,11 @@ public static class WebApplicationBuilderExtensions
     {
         builder.AddServiceDefaults();
 
+        builder.AddNpgsqlDataSource(connectionName: "paymentdb");
+
         builder.Services.AddServices(builder.Configuration);
+
+        builder.EnrichNpgsqlDbContext<PaymentDbContext>();
 
         builder.Services.AddEndpointsApiExplorer();
 

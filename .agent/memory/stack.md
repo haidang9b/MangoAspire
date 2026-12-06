@@ -12,11 +12,21 @@
   `EFCore.NamingConventions` caps EF Core at `< 11.0.0`. Hold back together: `Microsoft.EntityFrameworkCore.*`,
   `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `MockQueryable.Moq` — their 11.x builds pull
   EF Core 11 transitively. Unblock condition in `.agent/tickets/DOTNET11-001/ticket.md` (blk-1).
+  The hold also pins OpenIddict at 7.6.0: `OpenIddict.EntityFrameworkCore` ≥ 7.9.0 has a net11.0
+  group requiring EF Core 11, and `OpenIddict.Quartz` ≥ 7.7.0 needs Quartz 4 (SEC-DEPS-004).
 - Nullable reference types **enabled**; implicit usings enabled.
 - **.NET Aspire 13.6.5** for orchestration and service discovery (`Mango.AppHost`,
   `Mango.ServiceDefaults`). The `Aspire.AppHost.Sdk` version in `Mango.AppHost.csproj` is a
   separate pin from `Directory.Packages.props` — it sat at 9.5.0 under 13.x packages until
   SEC-DEPS-002; bump both together.
+- **Dev Postgres volume gotcha (REL-PAY-001 e2e):** `mango-postgres-data` can carry a `template1`
+  collation version (2.41) from an older OS than the current `pgvector/pgvector:pg18` image (2.36).
+  Aspire's `CREATE DATABASE` for a new `postgres.AddDatabase(...)` then fails ("template database
+  "template1" has a collation version mismatch") and the database is silently never created; a
+  project that `WaitFor`s it hangs. Check `docker logs` of the postgres container or run
+  `CREATE DATABASE` by hand; fix with `ALTER DATABASE template1 REFRESH COLLATION VERSION` or
+  `CREATE DATABASE <name> TEMPLATE template0`. Fresh volumes are unaffected. Human doc:
+  `docs/infrastructure/database-schema.md` → New databases on an existing dev volume.
 - **Aspire dashboard is versioned through NuGet, deliberately.** The SDK auto-references
   `Aspire.Dashboard.Sdk.<rid>` (and DCP) at the `Aspire.Hosting.AppHost` version because
   `AspireUseCliBundle` stays `false`; that keeps the dashboard inside NuGet audit, which is how its

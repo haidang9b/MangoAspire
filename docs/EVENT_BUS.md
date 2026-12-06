@@ -33,8 +33,8 @@ graph LR
 ### 1. Publishing Flow
 Services with a database never call `PublishAsync` from a handler. They write the event to a
 **transactional outbox** in the same transaction as the business change, and a relay publishes it
-after commit — see [Transactional outbox](#transactional-outbox). The relay, and Payments.API (which
-has no database), then publish like this:
+after commit — see [Transactional outbox](#transactional-outbox). The relay then publishes like
+this:
 
 1.  **Serialization**: When `PublishAsync<T>(event)` is called, the event object is serialized to JSON.
 2.  **Routing**: The event's class name (e.g., `OrderCreatedEvent`) is used as the **Routing Key**.
@@ -181,7 +181,7 @@ Configure the connection settings.
 Publishing from inside a handler is not atomic with the database: a save that fails after the
 publish leaves other services acting on something that never happened, and a publish that fails
 after the save loses the event. The outbox (`src/Shared/Mango.Infrastructure/Outbox/`) closes both
-gaps. ShoppingCart.API, Products.API, Orders.API and Mango.Orchestrators use it.
+gaps. ShoppingCart.API, Products.API, Orders.API, Payments.API and Mango.Orchestrators use it.
 
 ```mermaid
 graph LR
@@ -213,7 +213,9 @@ graph LR
 **Delivery is at least once.** The row's `id` is the event's own `IntegrationEvent.Id`, so a retry
 republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages,
 in Orders.API, Products.API and, for `RestoreCart`, ShoppingCart.API). Once a row has been pruned, a replayed handler that re-sends the
-same Id inserts and publishes it again; Payments.API does not de-duplicate.
+same Id inserts and publishes it again. Payments.API de-duplicates on the checkout instead of the
+message Id: one `payments` row per `CorrelationId`
+([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#payments)).
 
 **Consumers** register `IdentifiedBehavior` inside the transaction (Logging → Validation → Tx →
 Identified → handler). It records the processed message first, with
@@ -235,8 +237,8 @@ entities or its `Added` outbox rows.
   closes that: deterministic command Ids, status guards, and a replayed saga step that enqueues
   nothing ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#idempotency)).
 - Once a Published row has been pruned (`PublishedRetention`), a replay that re-sends the same Id
-  inserts and publishes it again. Orders.API and Products.API de-duplicate that; Payments.API does
-  not. The orchestrator re-sends nothing on a replay.
+  inserts and publishes it again. Orders.API and Products.API de-duplicate that on the message Id,
+  Payments.API on the checkout's `CorrelationId`. The orchestrator re-sends nothing on a replay.
 - If the first copy of a command holds its transaction for a long time, a concurrent duplicate
   waits on the processed-message insert and can time out and be dead-lettered. That is noise, not
   loss: the first copy commits the work.
