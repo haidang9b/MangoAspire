@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS } from '@/constants';
 import { useApi } from '@/hooks/useApi';
-import { useFetch } from '@/hooks/useFetch';
+import { fetchFailure, useFetch } from '@/hooks/useFetch';
 import type { Coupon } from '@/types';
 import { CouponFormModal } from './CouponFormModal';
 import { getErrorMessage } from './couponErrors';
@@ -31,9 +31,9 @@ export function AdminCouponsPage() {
         CACHE_KEYS.ADMIN_COUPONS,
         async () => {
             const result = await couponsService.fetchCoupons().catch((err: unknown) => {
-                throw new Error(getErrorMessage(err, t('admin.coupons.loadFailed')));
+                throw fetchFailure(getErrorMessage(err, ''), 'admin.coupons.loadFailed');
             });
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('admin.coupons.loadFailed'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'admin.coupons.loadFailed');
             return result.data;
         }
     );
@@ -82,7 +82,7 @@ export function AdminCouponsPage() {
 
     return (
         <div className="admin-page">
-            <PageMetadata title={`${t('admin.coupons.title')} | Mango Admin`} description="Admin panel for managing coupons." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('admin.coupons.title') })} description={t('meta.adminCouponsDescription')} />
 
             <div className="admin-page__header">
                 <div>

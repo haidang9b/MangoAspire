@@ -6,16 +6,24 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "edit": "Edit",
-    "add": "Add",
     "back": "Back",
     "next": "Next",
     "previous": "Previous",
     "language": "Language",
     "all": "All",
-    "page": "Page",
-    "of": "of",
     "retry": "Retry",
-    "pageLoadError": "This page couldn't be loaded. Reload to try again."
+    "pageLoadError": "This page couldn't be loaded. Reload to try again.",
+    "appError": "Something went wrong. Reload the page to try again.",
+    "reload": "Reload",
+    "close": "Close",
+    "select": "Select",
+    "show": "Show",
+    "pageOf": "Page {{page}} of {{total}}",
+    "backToProducts": "Back to Products",
+    "backToOrders": "Back to Orders",
+    "notAvailable": "N/A",
+    "connectionError": "Could not connect to the server.",
+    "unexpectedError": "An unexpected error occurred"
   },
   "nav": {
     "home": "Home",
@@ -27,7 +35,10 @@
     "login": "Login",
     "logout": "Logout",
     "inventory": "Inventory",
-    "settings": "Settings"
+    "settings": "Settings",
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode",
+    "userFallback": "User"
   },
   "products": {
     "title": "Products",
@@ -38,7 +49,15 @@
     "category": "Category",
     "searchPlaceholder": "Search products...",
     "inStock": "In Stock",
-    "outOfStock": "Out of Stock"
+    "outOfStock": "Out of Stock",
+    "name": "Name",
+    "description": "Description",
+    "count_one": "{{count}} product",
+    "count_other": "{{count}} products",
+    "loadFailed": "Failed to load products.",
+    "categoriesLoadFailed": "Failed to load categories.",
+    "notFound": "Product not found.",
+    "defaultCategory": "Mango"
   },
   "cart": {
     "title": "Your Cart",
@@ -47,7 +66,11 @@
     "total": "Total",
     "quantity": "Quantity",
     "subtotal": "Subtotal",
-    "discount": "Discount"
+    "discount": "Discount",
+    "emptyHint": "Go add some delicious mangoes!",
+    "orderDiscount": "Order Discount",
+    "removeCoupon": "Remove Coupon",
+    "loadFailed": "Failed to load cart."
   },
   "checkout": {
     "title": "Checkout",
@@ -68,7 +91,23 @@
     "firstName": "First Name",
     "lastName": "Last Name",
     "email": "Email",
-    "phone": "Phone Number"
+    "phone": "Phone Number",
+    "personalDetails": "Personal Details",
+    "emptyHint": "Add some delicious items before checking out!",
+    "placeOrderFailed": "Failed to place order.",
+    "placeOrderError": "An error occurred while placing your order.",
+    "cardNumberPlaceholder": "0000 0000 0000 0000",
+    "cvvPlaceholder": "123",
+    "expiryPlaceholder": "MMYY",
+    "validation": {
+      "required": "Required",
+      "email": "Invalid email address",
+      "phone": "10-15 digits required",
+      "pickupTime": "Pickup must be at least 1 hour from now",
+      "cardNumber": "16 digits required",
+      "cvv": "3-4 digits required",
+      "expiry": "Use MMYY format"
+    }
   },
   "orders": {
     "title": "Your Orders",
@@ -89,7 +128,11 @@
     "cancelReason": "Cancellation Reason",
     "noOrders": "No orders found",
     "noOrdersDesc": "It looks like you haven't placed any orders yet.",
-    "startShopping": "Start Shopping"
+    "startShopping": "Start Shopping",
+    "subtitle": "Track and manage your order history",
+    "viewOrders": "View Orders",
+    "loadFailed": "Failed to load orders",
+    "loadDetailsFailed": "Failed to load order details"
   },
   "admin": {
     "title": "Admin Dashboard",
@@ -134,7 +177,15 @@
       "empty": "No coupons yet.",
       "loadFailed": "Could not load coupons.",
       "saveFailed": "Could not save the coupon."
-    }
+    },
+    "productCount_one": "{{count}} product total",
+    "productCount_other": "{{count}} products total",
+    "editProduct": "Edit Product",
+    "image": "Image",
+    "stock": "Stock",
+    "imageUrl": "Image URL",
+    "actions": "Actions",
+    "deleteFailed": "Failed to delete."
   },
   "checkoutHealth": {
     "title": "Checkout health",
@@ -199,5 +250,38 @@
       "Text": "Must be 500 characters or fewer.",
       "Boolean": "Must be true or false."
     }
+  },
+  "app": {
+    "name": "Mango Store"
+  },
+  "meta": {
+    "storeTitle": "{{page}} | Mango Store",
+    "adminTitle": "{{page}} | Mango Admin",
+    "productsDescription": "Explore our wide variety of fresh mangoes and tropical fruits.",
+    "productDescription": "Buy {{name}} at Mango Store.",
+    "cartDescription": "Review your items and proceed to checkout for your delicious mangoes.",
+    "checkoutDescription": "Complete your order and enjoy our premium mangoes soon!",
+    "ordersDescription": "View and track your previous orders from Mango Store.",
+    "adminProductsDescription": "Admin panel for managing products.",
+    "adminCouponsDescription": "Admin panel for managing coupons.",
+    "inventoryDescription": "Stock levels and low-stock products.",
+    "settingsDescription": "Store-wide settings.",
+    "checkoutHealthDescription": "How far checkouts get through the checkout saga."
+  },
+  "auth": {
+    "signingIn": "Signing in…",
+    "renewing": "Processing renewal..."
+  },
+  "chat": {
+    "open": "Chat with Assistant",
+    "title": "Mango Assistant",
+    "online": "Online",
+    "loadingHistory": "Loading history...",
+    "placeholder": "Type your message...",
+    "typing": "Assistant is typing",
+    "sending": "Sending",
+    "error": "Sorry, I encountered an error. Please try again.",
+    "yesterday": "Yesterday, {{time}}",
+    "dateTime": "{{date}}, {{time}}"
   }
 }

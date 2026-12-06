@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { userManager } from './authConfig';
 
 export function SilentCallback() {
+    const { t } = useTranslation();
+
     useEffect(() => {
         userManager.signinSilentCallback()
             .catch((err) => {
@@ -11,7 +14,7 @@ export function SilentCallback() {
 
     return (
         <div style={{ padding: '20px', color: '#a6adc8' }}>
-            Processing renewal...
+            {t('auth.renewing')}
         </div>
     );
 }

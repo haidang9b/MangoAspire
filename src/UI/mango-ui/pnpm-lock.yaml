@@ -15,7 +15,7 @@ importers:
         specifier: ^26.3.4
         version: 26.7.2(typescript@5.9.3)
       oidc-client-ts:
-        specifier: ^3.5.0
+        specifier: ~3.5.0
         version: 3.5.0
       react:
         specifier: ~19.2.9

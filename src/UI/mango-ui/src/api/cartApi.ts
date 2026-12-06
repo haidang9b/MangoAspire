@@ -3,7 +3,7 @@ import type { ResultModel, Cart, AddToCartRequest, ApplyCouponRequest, CheckoutR
 
 export const cartApi = (apiClient: AxiosInstance) => ({
     async fetchCart(userId: string): Promise<ResultModel<Cart>> {
-        const { data } = await apiClient.get<ResultModel<Cart>>(`/api/carts/${userId}`);
+        const { data } = await apiClient.get<ResultModel<Cart>>(`/api/carts/${encodeURIComponent(userId)}`);
         return data;
     },
 
@@ -13,7 +13,7 @@ export const cartApi = (apiClient: AxiosInstance) => ({
     },
 
     async removeFromCart(cartDetailsId: string): Promise<ResultModel<boolean>> {
-        const { data } = await apiClient.delete<ResultModel<boolean>>(`/api/carts/item/${cartDetailsId}`);
+        const { data } = await apiClient.delete<ResultModel<boolean>>(`/api/carts/item/${encodeURIComponent(cartDetailsId)}`);
         return data;
     },
 

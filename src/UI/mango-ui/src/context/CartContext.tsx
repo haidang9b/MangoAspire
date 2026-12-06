@@ -4,6 +4,7 @@ import {
     useCallback,
     type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Cart } from '@/types';
 import { useApi, useAuth } from '@/hooks';
 import { CartContext } from './CartContextObject';
@@ -14,7 +15,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const { cart: cartService } = api;
     const [cart, setCart] = useState<Cart | null>(null);
     const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const { t } = useTranslation();
+    const [loadFailed, setLoadFailed] = useState(false);
     const [tick, setTick] = useState(0);
 
     const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -28,7 +30,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         let cancelled = false;
         const load = async () => {
             setIsLoading(true);
-            setError(null);
+            setLoadFailed(false);
             try {
                 const result = await cartService.fetchCart(user.profile.sub);
                 if (cancelled) return;
@@ -64,7 +66,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                     setCart(null);
                 }
             } catch {
-                if (!cancelled) setError('Failed to load cart.');
+                if (!cancelled) setLoadFailed(true);
             } finally {
                 if (!cancelled) setIsLoading(false);
             }
@@ -135,7 +137,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             value={{
                 cart,
                 isLoading,
-                error,
+                error: loadFailed ? t('cart.loadFailed') : null,
                 addToCart: handleAddToCart,
                 removeItem: handleRemoveItem,
                 applyCoupon: handleApplyCoupon,

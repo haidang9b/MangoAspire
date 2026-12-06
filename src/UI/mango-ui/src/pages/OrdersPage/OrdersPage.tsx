@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, useFetch } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, Pagination } from '@/components';
 import { CACHE_KEYS, ORDER_STATUS, PAGE_SIZE_OPTIONS, ROUTES } from '@/constants';
@@ -17,7 +18,7 @@ export function OrdersPage() {
         `${CACHE_KEYS.ORDERS}-${pageIndex}-${pageSize}`,
         async () => {
             const result = await ordersService.fetchOrders(pageIndex, pageSize);
-            if (result.isError) throw new Error(result.errorMessage || 'Failed to load orders');
+            if (result.isError) throw fetchFailure(result.errorMessage, 'orders.loadFailed');
             return result.data;
         }
     );
@@ -45,12 +46,12 @@ export function OrdersPage() {
     return (
         <div className="orders-page container py-5">
             <PageMetadata
-                title={`${t('orders.title')} | Mango Store`}
-                description="View and track your previous orders from Mango Store."
+                title={t('meta.storeTitle', { page: t('orders.title') })}
+                description={t('meta.ordersDescription')}
             />
             <header className="page-header mb-5">
                 <h1 className="page-title">{t('orders.title')}</h1>
-                <p className="page-subtitle">{t('orders.subtitle', 'Track and manage your order history')}</p>
+                <p className="page-subtitle">{t('orders.subtitle')}</p>
             </header>
 
             {error && <div className="error-banner mb-4">{error}</div>}
@@ -91,7 +92,7 @@ export function OrdersPage() {
                                     </div>
                                 </div>
                                 <div className="order-card__footer">
-                                    <Link to={`${ROUTES.ORDERS}/${order.id}`} className="btn btn-outline btn-block">
+                                    <Link to={`${ROUTES.ORDERS}/${encodeURIComponent(order.id)}`} className="btn btn-outline btn-block">
                                         {t('orders.details')}
                                     </Link>
                                 </div>

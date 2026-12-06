@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { isAxiosError } from 'axios';
+import type { TFunction } from 'i18next';
+import type { ResultModel } from '@/types';
 
 interface CacheEntry<T> {
     data: T;
@@ -18,8 +22,36 @@ interface UseFetchOptions {
 interface UseFetchResult<T> {
     data: T | null;
     isLoading: boolean;
+    /** The failure, translated when rendered, so it follows the language selector. */
     error: string | null;
     reload: () => void;
+}
+
+/** Thrown by a fetcher for a message the SPA owns; useFetch translates `key` when it renders. */
+export class LocalizedError extends Error {
+    readonly key: string;
+
+    constructor(key: string) {
+        super(key);
+        this.key = key;
+    }
+}
+
+/** What a fetcher throws on a failed result: the server's own message if it sent one, else `key`. */
+export function fetchFailure(serverMessage: string | null | undefined, key: string): Error {
+    return serverMessage ? new Error(serverMessage) : new LocalizedError(key);
+}
+
+function describeFailure(failure: unknown, t: TFunction): string {
+    if (failure instanceof LocalizedError) return t(failure.key);
+    if (isAxiosError<ResultModel<unknown>>(failure)) {
+        // axios' own message ("Request failed with status code 500") is English and says little.
+        return failure.response?.data?.errorMessage
+            || t(failure.response ? 'common.error' : 'common.connectionError');
+    }
+    // A plain Error carries the server's own message (fetchFailure).
+    if (failure instanceof Error && failure.message) return failure.message;
+    return t('common.unexpectedError');
 }
 
 /**
@@ -39,6 +71,7 @@ export function useFetch<T>(
     options: UseFetchOptions = {}
 ): UseFetchResult<T> {
     const { ttl = 60_000, enabled = true } = options;
+    const { t } = useTranslation();
 
     const getCached = (): T | null => {
         const entry = cache.get(cacheKey) as CacheEntry<T> | undefined;
@@ -54,7 +87,8 @@ export function useFetch<T>(
 
     const [data, setData] = useState<T | null>(cached);
     const [isLoading, setIsLoading] = useState(!cached && enabled);
-    const [error, setError] = useState<string | null>(null);
+    // The thrown value, not its text: translated at render time.
+    const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
     const [tick, setTick] = useState(0);
 
     // Track the latest cacheKey to handle key changes mid-flight
@@ -87,10 +121,10 @@ export function useFetch<T>(
                 if (cancelled || keyRef.current !== currentKey) return;
                 cache.set(currentKey, { data: result, timestamp: Date.now() });
                 setData(result);
-                setError(null);
+                setFailure(null);
             } catch (err) {
                 if (cancelled) return;
-                setError(err instanceof Error ? err.message : 'An unexpected error occurred');
+                setFailure({ cause: err });
             } finally {
                 if (!cancelled) setIsLoading(false);
             }
@@ -101,5 +135,5 @@ export function useFetch<T>(
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cacheKey, enabled, tick]);
 
-    return { data, isLoading, error, reload };
+    return { data, isLoading, error: failure ? describeFailure(failure.cause, t) : null, reload };
 }

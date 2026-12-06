@@ -10,7 +10,7 @@ export const ordersApi = (apiClient: AxiosInstance) => ({
     },
 
     async fetchOrderById(id: string): Promise<ResultModel<OrderDetailDto>> {
-        const { data } = await apiClient.get<ResultModel<OrderDetailDto>>(`/api/orders/${id}`);
+        const { data } = await apiClient.get<ResultModel<OrderDetailDto>>(`/api/orders/${encodeURIComponent(id)}`);
         return data;
     }
 });

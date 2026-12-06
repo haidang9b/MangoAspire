@@ -17,14 +17,14 @@ export function Navbar() {
         <nav className="navbar">
             <div className="navbar__brand" onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
                 <span className="navbar__logo">🥭</span>
-                <span className="navbar__name">Mango Store</span>
+                <span className="navbar__name">{t('app.name')}</span>
             </div>
             <div className="navbar__actions">
                 <LanguageSelector />
                 <button
                     className="navbar__theme-toggle"
                     onClick={toggleTheme}
-                    title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+                    title={theme === 'dark' ? t('nav.switchToLight') : t('nav.switchToDark')}
                 >
                     {theme === 'dark' ? '🌞' : '🌙'}
                 </button>
@@ -60,7 +60,7 @@ export function Navbar() {
                                 </>
                             )}
                             <span className="navbar__user-name">
-                                {userInfo?.given_name || userInfo?.name || user.profile.name || user.profile.email || 'User'}
+                                {userInfo?.given_name || userInfo?.name || user.profile.name || user.profile.email || t('nav.userFallback')}
                             </span>
                             <button className="navbar__btn navbar__btn--logout" onClick={logout}>
                                 {t('nav.logout')}

@@ -24,7 +24,7 @@ export function ProductCard({ product }: Props) {
             </div>
             <div className="product-card__body">
                 <h3 className="product-card__title text-success">{product.name}</h3>
-                <span className="badge-tag mb-2">{product.catalogType?.type ?? 'Mango'}</span>
+                <span className="badge-tag mb-2">{product.catalogType?.type ?? t('products.defaultCategory')}</span>
                 <div className="product-card__description">{product.description}</div>
 
                 <div className="product-card__actions-row">
@@ -35,7 +35,7 @@ export function ProductCard({ product }: Props) {
                     </div>
                     <div className="product-card__btn-col">
                         <Link
-                            to={`/product/${product.id}`}
+                            to={`/product/${encodeURIComponent(product.id)}`}
                             className="btn-secondary w-full"
                             style={{ fontSize: '0.9rem', height: '40px', padding: '0 12px' }}
                         >

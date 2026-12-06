@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useApi } from '@/hooks/useApi';
-import { useFetch } from '@/hooks/useFetch';
+import { fetchFailure, useFetch } from '@/hooks/useFetch';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS } from '@/constants';
 import type { Setting } from '@/types';
@@ -21,7 +21,7 @@ export function AdminSettingsPage() {
         CACHE_KEYS.SETTINGS,
         async () => {
             const result = await settingsService.fetchSettings();
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('common.error'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'common.error');
             return result.data;
         },
         { ttl: 0 }
@@ -29,7 +29,7 @@ export function AdminSettingsPage() {
 
     return (
         <div className="admin-page settings-page">
-            <PageMetadata title={`${t('settings.title')} | Mango Admin`} description="Store-wide settings." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('settings.title') })} description={t('meta.settingsDescription')} />
 
             <div className="admin-page__header">
                 <div>

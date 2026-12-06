@@ -14,8 +14,8 @@ export function ConfirmationPage() {
                 <h1>{t('orders.confirmed')}</h1>
                 <p>{t('orders.thankYou')}</p>
                 <div className="confirmation-actions">
-                    <button className="btn-primary" onClick={() => navigate(ROUTES.HOME)}>{t('common.back')} {t('products.title')}</button>
-                    <button className="btn-secondary" onClick={() => navigate(ROUTES.ORDERS)}>View {t('nav.orders')}</button>
+                    <button className="btn-primary" onClick={() => navigate(ROUTES.HOME)}>{t('common.backToProducts')}</button>
+                    <button className="btn-secondary" onClick={() => navigate(ROUTES.ORDERS)}>{t('orders.viewOrders')}</button>
                 </div>
             </div>
         </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useApi, useFetch, useAuth, useCart } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS, ROUTES } from '@/constants';
@@ -22,7 +23,7 @@ export function ProductDetailsPage() {
         `${CACHE_KEYS.PRODUCTS}-${id}`,
         async () => {
             const result = await productsService.fetchProductById(id!);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? 'Product not found.');
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'products.notFound');
             return result.data;
         },
         { enabled: !!id }
@@ -47,8 +48,8 @@ export function ProductDetailsPage() {
     if (error || !product) {
         return (
             <div className="product-details-page product-details-page--error">
-                <p>⚠️ {error || 'Product not found'}</p>
-                <button onClick={() => navigate(ROUTES.HOME)}>{t('common.back')} {t('products.title')}</button>
+                <p>⚠️ {error || t('products.notFound')}</p>
+                <button onClick={() => navigate(ROUTES.HOME)}>{t('common.backToProducts')}</button>
             </div>
         );
     }
@@ -58,11 +59,11 @@ export function ProductDetailsPage() {
     return (
         <div className="product-details-page">
             <PageMetadata
-                title={`${product.name} | Mango Store`}
-                description={product.description?.replace(/<[^>]*>/g, '').slice(0, 160) || `Buy ${product.name} at Mango Store.`}
+                title={t('meta.storeTitle', { page: product.name })}
+                description={product.description?.replace(/<[^>]*>/g, '').slice(0, 160) || t('meta.productDescription', { name: product.name })}
             />
             <div className="product-details__back">
-                <Link to={ROUTES.HOME} className="back-link">← {t('common.back')} {t('products.title')}</Link>
+                <Link to={ROUTES.HOME} className="back-link">← {t('common.backToProducts')}</Link>
             </div>
 
             <div className="product-details__container">
@@ -83,7 +84,7 @@ export function ProductDetailsPage() {
                         </div>
 
                         <div className="product-details__meta">
-                            <span className="badge-tag">{product.catalogType?.type ?? 'Mango'}</span>
+                            <span className="badge-tag">{product.catalogType?.type ?? t('products.defaultCategory')}</span>
                             {product.stock > 0 ? (
                                 <span className="badge-tag badge-tag--success">{t('products.inStock')}: {product.stock}</span>
                             ) : (
