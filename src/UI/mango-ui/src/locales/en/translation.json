@@ -132,7 +132,8 @@
     "subtitle": "Track and manage your order history",
     "viewOrders": "View Orders",
     "loadFailed": "Failed to load orders",
-    "loadDetailsFailed": "Failed to load order details"
+    "loadDetailsFailed": "Failed to load order details",
+    "productUnavailable": "Product details unavailable"
   },
   "admin": {
     "title": "Admin Dashboard",

@@ -23,7 +23,7 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   misses and the OpenIddict residual →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
-  (`xmin`) →
+  (`xmin`), the product name and price each order line keeps →
   `.agent/memory/domains/checkout-saga.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
   span kinds, unit-testing spans and the propagator, finding one trace in Loki →

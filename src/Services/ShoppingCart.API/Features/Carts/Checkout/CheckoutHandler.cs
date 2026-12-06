@@ -123,7 +123,9 @@ public class CheckoutHandler(
                 CartHeaderId = d.CartHeaderId,
                 Count = d.Count,
                 ProductId = d.ProductId,
-
+                // Orders keeps what was bought, at the price the subtotal above was computed from.
+                ProductName = d.Product.Name,
+                Price = d.Product.Price,
             }).ToList()
         };
 

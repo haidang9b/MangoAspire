@@ -148,4 +148,17 @@ public record CouponRedemptionDto
 - **DI:** `AddMangoJwtAuthentication(configuration, ApiAudiences.Coupons)`, which registers JwtBearer (`Authority` from `ServiceUrls:IdentityApp`) and the `ApiScope` and `Admin` policies; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped. The event bus (`AddRabbitMQEventBus("eventbus")`, subscribed to `OrderCancelledEvent` on `orders.events`), `IdentifiedBehavior` after `TxBehavior`, and `AddProcessedMessages<CouponDbContext>()` serve the give-back.
 - **Seeded codes:** `10OFF` to `40OFF` are demo data with a guessable pattern and allow one use per customer. Deactivate them on `/admin/coupons` in any real deployment.
 
+## Orders.API
+
+Base path `/api/orders` (`ApiScope`); each route returns only the caller's own orders, wrapped in a `ResultModel<T>`.
+
+| Method | Path | Response `data` |
+|--------|------|-----------------|
+| `GET` | `/api/orders?pageIndex=&pageSize=` | the caller's orders, newest first, paged (`OrderDto`) |
+| `GET` | `/api/orders/{id}` | `OrderDetailDto` with its lines (`OrderItemDto`); `400` "Order not found" for an unknown id or another customer's order |
+
+Both answer `401` without a token or with one that does not name `orders-api`, and `403` without the `mango` scope.
+
+An `OrderItemDto` carries `productId`, `count`, and the `productName` and unit `price` the line was sold at. `productName` is `null` on a line stored without product details (orders placed before BUG-ORDER-001), whose `price` is then 0 and unknown; clients show their own placeholder rather than a price for it (see [CHECKOUT_SAGA.md](../CHECKOUT_SAGA.md#order-lines)).
+
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

@@ -31,7 +31,8 @@ public class OrderItemDto
 {
     public Guid Id { get; set; }
     public Guid ProductId { get; set; }
-    public string ProductName { get; set; } = string.Empty;
+    /// <summary>Null on a line stored without product details; its price is then 0 and unknown.</summary>
+    public string? ProductName { get; set; }
     public decimal Price { get; set; }
     public int Count { get; set; }
 }

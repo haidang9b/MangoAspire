@@ -26,7 +26,9 @@ export interface OrderDetailDto {
 export interface OrderItemDto {
     id: string;
     productId: string;
-    productName: string;
+    /** Null on a line stored without product details (before BUG-ORDER-001); its price is then 0 and unknown. */
+    productName: string | null;
+    /** The unit price at checkout. */
     price: number;
     count: number;
 }

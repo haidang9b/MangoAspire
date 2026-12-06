@@ -1,4 +1,6 @@
-﻿using Orders.API.Entities;
+﻿using EventBus.Abstractions;
+using Orders.API.Entities;
+using System.Text.Json;
 
 namespace Orders.API.Tests.Features.Orders;
 
@@ -100,6 +102,83 @@ public class CreateOrderTests
         // Assert
         var savedOrder = await _dbContext.OrderHeaders.SingleAsync(x => x.Id == result.Data);
         savedOrder.CartId.ShouldBe(cartId);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_LinesCarryProductNameAndPrice_Then_StoresThemOnEachOrderLine()
+    {
+        // Arrange - BUG-ORDER-001: the order's lines used to keep only the product id and count.
+        var handler = new CreateOrder.Handler(_dbContext, _outboxMock.Object);
+        var smoothieId = Guid.NewGuid();
+        var pieId = Guid.NewGuid();
+        var command = new CreateOrder.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            Event = new CartCheckedOutEvent
+            {
+                UserId = "user-123",
+                FirstName = "John",
+                LastName = "Doe",
+                Email = "john.doe@example.com",
+                CouponCode = "",
+                OrderTotal = 37.75m,
+                PaymentToken = "tok_test_0001",
+                CartDetails =
+                [
+                    new CartCheckedOutEvent.CartDetailsDto { ProductId = smoothieId, Count = 2, ProductName = "Mango Smoothie", Price = 12.50m },
+                    new CartCheckedOutEvent.CartDetailsDto { ProductId = pieId, Count = 3, ProductName = "Apple Pie", Price = 4.25m }
+                ]
+            }
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        var lines = await _dbContext.Set<OrderDetails>().Where(d => d.OrderHeaderId == result.Data).ToListAsync();
+        lines.Count.ShouldBe(2);
+        var smoothie = lines.Single(d => d.ProductId == smoothieId);
+        smoothie.ProductName.ShouldBe("Mango Smoothie");
+        smoothie.Price.ShouldBe(12.50m);
+        smoothie.Count.ShouldBe(2);
+        var pie = lines.Single(d => d.ProductId == pieId);
+        pie.ProductName.ShouldBe("Apple Pie");
+        pie.Price.ShouldBe(4.25m);
+        pie.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_MessagePredatesProductNameAndPrice_Then_CreatesOrderWithNullNameAndZeroPrice()
+    {
+        // Arrange - a CreateOrderCommand queued before BUG-ORDER-001 (no ProductName or Price on its
+        // lines), read as the event bus reads it. It must still create the order: a validation
+        // failure would dead-letter it and leave the saga waiting.
+        var productId = Guid.NewGuid();
+        var json = $$"""
+            {"CorrelationId":"{{Guid.NewGuid()}}","CartId":"{{Guid.NewGuid()}}","Id":"{{Guid.NewGuid()}}",
+             "Event":{"CartId":"{{Guid.NewGuid()}}","UserId":"user-123","CouponCode":"","OrderTotal":25.00,
+              "FirstName":"John","LastName":"Doe","Email":"john.doe@example.com","PaymentToken":"tok_test_0001",
+              "CardLast4":"1111","CartTotalItems":2,
+              "CartDetails":[{"Id":"{{Guid.NewGuid()}}","CartHeaderId":"{{Guid.NewGuid()}}","Count":2,"ProductId":"{{productId}}"}]}
+            }
+            """;
+        var message = JsonSerializer.Deserialize<CreateOrderCommand>(json, new EventBusSubscriptionInfo().JsonSerializerOptions);
+        message.ShouldNotBeNull();
+        var command = new CreateOrder.Command { CorrelationId = message.CorrelationId, Event = message.Event };
+        var handler = new CreateOrder.Handler(_dbContext, _outboxMock.Object);
+
+        // Act
+        var validation = new CreateOrder.Validator().Validate(command);
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        validation.IsValid.ShouldBeTrue();
+        result.IsError.ShouldBeFalse();
+        var line = (await _dbContext.Set<OrderDetails>().Where(d => d.OrderHeaderId == result.Data).ToListAsync()).ShouldHaveSingleItem();
+        line.ProductId.ShouldBe(productId);
+        line.Count.ShouldBe(2);
+        line.ProductName.ShouldBeNull();
+        line.Price.ShouldBe(0m);
     }
 
     [Theory]
