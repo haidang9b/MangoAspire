@@ -1,15 +1,11 @@
-import axios from 'axios';
 import type { UserInfo } from '@/types';
-
-const IDENTITY_URL = import.meta.env.VITE_IDENTITY_URL ?? 'https://localhost:8080';
+import { IDENTITY_URL } from '@/constants/urls';
+import { apiClient } from './apiClient';
 
 export const userApi = {
-    async getUserInfo(accessToken: string): Promise<UserInfo> {
-        const response = await axios.get<UserInfo>(`${IDENTITY_URL}/connect/userinfo`, {
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-            },
-        });
-        return response.data;
+    /** The signed-in user's claims, through the shared client, so the token is attached and renewed like any API call's. */
+    async getUserInfo(): Promise<UserInfo> {
+        const { data } = await apiClient.get<UserInfo>(`${IDENTITY_URL}/connect/userinfo`);
+        return data;
     },
 };

@@ -1,6 +1,7 @@
 import type { AxiosInstance } from 'axios';
 import type { ResultModel, ChatMessage, ChatMessageRole, PromptRequest, PaginatedItems } from '@/types';
-import { userManager } from '@/auth';
+import { getAccessToken, renewAccessToken } from '@/auth/accessToken';
+import { CHAT_URL } from '@/constants/urls';
 
 const mapRole = (role: string | number): ChatMessageRole => {
     if (typeof role === 'number') {
@@ -67,18 +68,27 @@ export const createChatApi = (instance: AxiosInstance) => ({
 
     sendMessage: async (prompt: PromptRequest, onChunk: (chunk: string) => void): Promise<ResultModel<void>> => {
         try {
-            const chatBaseUrl = import.meta.env.VITE_CHAT_URL ?? `${instance.defaults.baseURL}/api`;
-            const user = await userManager.getUser();
-            const token = user?.access_token;
-
-            const response = await fetch(`${chatBaseUrl}/chat`, {
+            // fetch rather than the axios client, because the reply is a stream axios can't read as it
+            // arrives. The token and its renewal are the axios client's, though (auth/accessToken.ts).
+            const post = (token: string | undefined) => fetch(`${CHAT_URL}/chat`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
                 },
                 body: JSON.stringify(prompt)
             });
+
+            const token = await getAccessToken();
+            let response = await post(token);
+            if (response.status === 401) {
+                const renewed = await renewAccessToken(token);
+                if (renewed) {
+                    // Release the refused response's connection before sending again.
+                    await response.body?.cancel();
+                    response = await post(renewed);
+                }
+            }
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));

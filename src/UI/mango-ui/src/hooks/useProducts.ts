@@ -1,4 +1,4 @@
-import { useFetch } from './useFetch';
+import { fetchFailure, useFetch } from './useFetch';
 import { useApi } from './useApi';
 import type { PaginatedItems } from '@/types/api';
 import type { Product } from '@/types/product';
@@ -32,7 +32,7 @@ export function useProducts({
         cacheKey,
         async () => {
             const result = await productsService.fetchProducts(pageIndex, pageSize, catalogTypeId, search);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? 'Failed to load products.');
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'products.loadFailed');
             return result.data;
         }
     );

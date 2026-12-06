@@ -46,7 +46,7 @@ export const productsApi = (apiClient: AxiosInstance) => ({
     },
 
     async fetchProductById(id: string): Promise<ResultModel<Product>> {
-        const { data } = await apiClient.get<ResultModel<Product>>(`/api/products/${id}`);
+        const { data } = await apiClient.get<ResultModel<Product>>(`/api/products/${encodeURIComponent(id)}`);
         return data;
     },
 
@@ -61,7 +61,7 @@ export const productsApi = (apiClient: AxiosInstance) => ({
     },
 
     async deleteProduct(id: string): Promise<ResultModel<boolean>> {
-        const { data } = await apiClient.delete<ResultModel<boolean>>(`/api/products/${id}`);
+        const { data } = await apiClient.delete<ResultModel<boolean>>(`/api/products/${encodeURIComponent(id)}`);
         return data;
     },
 });

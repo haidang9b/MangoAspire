@@ -22,7 +22,7 @@ export function CartPage() {
         return (
             <div className="cart-page cart-page--error">
                 <p>⚠️ {error}</p>
-                <button onClick={refresh}>Retry</button>
+                <button onClick={refresh}>{t('common.retry')}</button>
             </div>
         );
     }
@@ -33,7 +33,7 @@ export function CartPage() {
                 <div className="empty-cart-msg">
                     <span style={{ fontSize: '4rem' }}>🛒</span>
                     <h2>{t('cart.empty')}</h2>
-                    <p>Go add some delicious mangoes!</p>
+                    <p>{t('cart.emptyHint')}</p>
                     <Link to={ROUTES.HOME} className="cart-page__btn" style={{ textDecoration: 'none', display: 'block', textAlign: 'center' }}>
                         {t('common.back')}
                     </Link>
@@ -45,8 +45,8 @@ export function CartPage() {
     return (
         <div className="cart-page">
             <PageMetadata
-                title={`${t('cart.title')} | Mango Store`}
-                description="Review your items and proceed to checkout for your delicious mangoes."
+                title={t('meta.storeTitle', { page: t('cart.title') })}
+                description={t('meta.cartDescription')}
             />
             <h1 className="cart-page__title">{t('cart.title')}</h1>
 
@@ -87,7 +87,7 @@ export function CartPage() {
 
                         {cart.cartHeader.discountTotal > 0 && (
                             <div className="summary-row summary-row--discount">
-                                <span className="text-success">Order Discount</span>
+                                <span className="text-success">{t('cart.orderDiscount')}</span>
                                 <span className="text-success">-${cart.cartHeader.discountTotal.toFixed(2)}</span>
                             </div>
                         )}
@@ -95,11 +95,11 @@ export function CartPage() {
                         <div className="cart-page__coupon">
                             {cart.cartHeader.couponCode ? (
                                 <button className="coupon-btn coupon-btn--remove" onClick={() => removeCoupon()}>
-                                    Remove Coupon
+                                    {t('cart.removeCoupon')}
                                 </button>
                             ) : (
                                 <div className="coupon-input-group">
-                                    <input type="text" id="couponCode" placeholder="Enter Coupon" />
+                                    <input type="text" id="couponCode" placeholder={t('checkout.enterCoupon')} />
                                     <button
                                         className="coupon-btn"
                                         onClick={() => {
@@ -107,7 +107,7 @@ export function CartPage() {
                                             if (input.value) applyCoupon(input.value);
                                         }}
                                     >
-                                        Apply
+                                        {t('checkout.apply')}
                                     </button>
                                 </div>
                             )}

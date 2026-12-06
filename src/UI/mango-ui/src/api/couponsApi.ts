@@ -26,7 +26,7 @@ export type UpdateCouponRequest = CouponTerms;
 
 export const couponsApi = (apiClient: AxiosInstance) => ({
     async fetchCoupon(couponCode: string): Promise<ResultModel<Coupon>> {
-        const { data } = await apiClient.get<ResultModel<Coupon>>(`/api/coupons/${couponCode}`);
+        const { data } = await apiClient.get<ResultModel<Coupon>>(`/api/coupons/${encodeURIComponent(couponCode)}`);
         return data;
     },
 
@@ -42,12 +42,12 @@ export const couponsApi = (apiClient: AxiosInstance) => ({
     },
 
     async updateCoupon(id: string, payload: UpdateCouponRequest): Promise<ResultModel<boolean>> {
-        const { data } = await apiClient.put<ResultModel<boolean>>(`/api/coupons/${id}`, payload);
+        const { data } = await apiClient.put<ResultModel<boolean>>(`/api/coupons/${encodeURIComponent(id)}`, payload);
         return data;
     },
 
     async setCouponStatus(id: string, isActive: boolean): Promise<ResultModel<boolean>> {
-        const { data } = await apiClient.put<ResultModel<boolean>>(`/api/coupons/${id}/status`, { isActive });
+        const { data } = await apiClient.put<ResultModel<boolean>>(`/api/coupons/${encodeURIComponent(id)}/status`, { isActive });
         return data;
     },
 });

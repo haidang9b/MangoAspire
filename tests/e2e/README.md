@@ -41,6 +41,7 @@ and set `E2E_BROWSER_CHANNEL=chromium`.
 | `tests/mango-web.spec.ts` | REFACTOR-VSA-001: signs in to Mango.Web (`E2E_WEB_URL`) as the seed admin in its own empty browser context; the home page, product list and product create form load with no uncaught exception, console error (a missed image is left to the request checks) or failed script request, and jQuery 3.7.1, site.js's datetimepicker plugin, the Bootstrap bundle and jquery-validation with unobtrusive are defined. Submitting the empty create form shows a validation message and sends no POST. No view uses the datetimepicker itself (checkout has a native `datetime-local`). |
 | `tests/token-audience.spec.ts` | SEC-AUTH-002: the SPA's access token names all six API audiences (run once per identity provider), and Orders accepts it through the gateway. |
 | `tests/low-stock.spec.ts` | LOW-STOCK-001: `/api/settings` through the gateway (401 anonymous, 403 customer, admin only) and the admin-only `/api/products/stock-levels` (401 anonymous, 403 customer since SEC-AUTH-002; whole catalogue, lowest first, strictly-below flag, 400 on invalid values), the inventory chart against the API (bars, threshold line, summary, "Low stock" icon and text on exactly the low rows), a direct visit styled, 375 px, Vietnamese labels, saving the threshold and seeing it on Inventory at once, the inline rule in EN and VI, a non-400 save failure, and the customer redirect. |
+| `tests/spa-code-quality.spec.ts` | SPA-DEBT-001, faking gateway and identity-provider answers with `page.route`: parallel 401s cost one refresh-token request and all retry; the automatic renewal timer and in-flight 401s share one refresh; a refused refresh token (`invalid_grant`) signs the tab out in place on a public page, and on a protected page signs in again through the provider's session cookie and comes back; an API that refuses every token gets one renewal, not a loop; an unreachable token endpoint, a 503, `server_error` and `temporarily_unavailable` keep the session with one refresh attempt; a chat message refused with 401 is sent once more after one renewal (canned reply, no language model); a page's load error follows the language switch; the chat placeholder in English and Vietnamese; the catalogue, product, cart, checkout validation (no order is placed), orders, confirmation, chat and the product admin list, form and delete dialog (cancelled) in Vietnamese, with no raw keys; a render error in the navbar shows the app-wide Reload page. Adds one product to the customer's cart and empties the cart afterwards. |
 
 The saga tests compare the counters before and after, so they run one at a time and expect nobody
 else to check out meanwhile.
@@ -61,6 +62,10 @@ The tests use the seed **customer** account and change real data:
   per timeout that happened during the test;
 - coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
   made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
+- the SPA-DEBT-001 Vietnamese walk adds one product to the customer's cart and empties the cart
+  afterwards; its tests that really renew a session (parallel 401s, the timer, the loop, the chat)
+  sign the customer in on their own, so they never redeem the refresh token the setup run saved
+  for every spec (OpenIddict rotates refresh tokens and revokes one that is redeemed twice);
 - the low-stock tests change the store-wide reorder threshold (`inventory.reorder_threshold`) to
   make some products low, and put back the value they found after each test.
 
