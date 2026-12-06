@@ -664,6 +664,24 @@ Known limits:
 - Orders created before this change carry no cart id; their cancellation gives nothing back, which
   is correct because nothing was counted for them.
 
+## Order Lines
+
+Each line of `CartCheckedOutEvent` carries the product's `ProductName` and its unit `Price` at
+checkout, taken from ShoppingCart's replicated catalogue (the same price the subtotal is computed
+from). The saga forwards the event unchanged inside `CreateOrderCommand`, and Orders.API's
+`CreateOrder` copies both onto `order_details`, so an order keeps what was bought even if the
+product is renamed, repriced or delisted later (BUG-ORDER-001).
+
+Both fields are optional. A message sent before them still creates its order, with a null name and
+a price of 0 on each line; `GET /api/orders/{id}` then returns `productName: null`, and the SPA and
+Mango.Web show "Product details unavailable" and N/A instead of a line total. Orders stored before
+the fix were not backfilled: Orders.API cannot read `productdb`, and today's price is not the price
+that was paid.
+
+**Deploy order:** deploy Orders.API and Mango.Orchestrators with or before ShoppingCart.API. An
+orchestrator built before the fields re-serialises the event without them, and an older ShoppingCart
+sends none; either way that checkout's order lines are stored without details.
+
 ## Checkout Health Dashboard
 
 `GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)

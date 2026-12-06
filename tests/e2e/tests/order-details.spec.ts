@@ -12,8 +12,8 @@ import {
 
 // BUG-ORDER-001: specs/order-line-products/acceptance-criteria.md
 //
-// Each test places one real order for the seed customer and waits until the saga has finished with
-// it, so the specs that compare checkout counters before and after see no stray checkout.
+// Each test places one real order for the seed customer and waits until Orders has completed or
+// cancelled it, so the specs that compare checkout counters before and after see no stray checkout.
 
 /** The order a checkout just created: the one id that was not listed before it. */
 async function waitForNewOrder(customer: APIRequestContext, before: ReadonlySet<string>): Promise<string> {
