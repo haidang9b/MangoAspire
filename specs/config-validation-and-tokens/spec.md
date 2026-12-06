@@ -1,8 +1,10 @@
 # Validate configuration at startup; pass the cancellation token through
 
-**Status:** in-review
+**Status:** approved
 **Owner:** Dang Phan
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-06 (approved by the lead with three changes: HTTP routes and outbound
+Refit calls in scope, AC-21 … AC-25; `AIAgent` keys required only with evidence; nested validation
+proven by test)
 
 ## Problem
 Backlog item 21 (REFACTOR-CONFIG-001, P3, severity low) in
@@ -70,9 +72,22 @@ at `df3db7e`:
   | `EventBusOptions` | `EventBus` | `SubscriptionClientName`, `DomainName` required; `RetryCount` ≥ 0; `PublishAttemptTimeout` > 0 |
   | `StreamConsumerOptions` | `EventBus:Stream` | `PrefetchCount` ≥ 1; `CheckpointEveryMessages` ≥ 1; `CheckpointInterval` > 0; `HandlerRetryCount` ≥ 0 (defaults unchanged) |
   | `ServiceUrlsOptions` | `ServiceUrls` | every URL required and an absolute `http`/`https` URL; defaults unchanged (`https://<resource name>`) |
-  | `AIAgentConfiguration` | `AIAgent` | `ApiUrl` (absolute `http`/`https`), `ApiKey`, `ModelId` required; no reachability check |
+  | `AIAgentConfiguration` | `AIAgent` | `ApiUrl` (absolute `http`/`https`), `ApiKey`, `ModelId` required, each because today's code already fails without it (evidence below); no reachability check |
   | `SeedUsersOptions` | `SeedUsers` | `Admin` and `Customer`: `Id`, `UserName`, `Password`, `Role` required (what `SeedUserOptions.Validate` checks today, which it replaces) |
   | `OpenIddictClientsOptions` (new) | `OpenIddict:Clients` | `MangoWeb:ClientSecret`, `MangoServices:ClientSecret` required; client ids required; redirect and post-logout URIs absolute `http`/`https`; defaults equal today's inline fallbacks |
+
+  **Why each `AIAgent` key is required** (checked on `df3db7e` with Semantic Kernel 1.78 and
+  Azure.AI.OpenAI 2.9.0-beta.1, the versions ChatAgent restores; scratch programs, not committed):
+
+  | Key | Absent | Present but `""` (the committed `appsettings.json` value) |
+  |---|---|---|
+  | `ModelId` | `config.ModelId ?? throw new ArgumentNullException(...)` at registration (`IServiceCollectionExtensions.cs:217`): ChatAgent does not start | `AddAzureOpenAIChatCompletion("")` throws `ArgumentException: The value cannot be an empty string or composed entirely of whitespace. (Parameter 'deploymentName')` at registration: ChatAgent does not start |
+  | `ApiUrl` | `?? throw new ArgumentNullException(...)` at registration (`:176`): ChatAgent does not start | `new Uri("")` throws `UriFormatException: Invalid URI: The URI is empty.` each time the Azure OpenAI client is built (`:205`): every model call fails |
+  | `ApiKey` | `?? throw new ArgumentNullException(...)` at registration (`:177`): ChatAgent does not start | `new ApiKeyCredential("")` throws `ArgumentException: Value cannot be an empty string. (Parameter 'key')` (`:206`): every model call fails |
+
+  ChatAgent has no keyless path: it always builds `AzureOpenAIClient` with an `ApiKeyCredential`,
+  so a keyless local model server already needs a non-empty placeholder key (`AzureOpenAIClient`
+  accepts any non-empty key for `http://localhost:1234`). `ApiKey` is therefore required, not optional.
 
   `ServiceUrlsOptions` and `SeedUsersOptions` get one shared registration each in
   `Mango.Infrastructure`, used by every service that binds them. The JWT authority and the Refit
@@ -107,15 +122,29 @@ at `df3db7e`:
     cached history, and the database must match it even if the customer has gone.
     `ProductsPlugin` kernel functions take the invocation token.
   - `EventBus.ServiceBus` gets only the mechanical signature fix (REFACTOR-VSA-001 deletes it).
+  - **HTTP routes (lead's change to OQ-2):** every Minimal API route in `src/Services` (Products,
+    Coupons, ShoppingCart, Orders, Mango.Orchestrators, ChatAgent, OpenIdentity.App: 13 route files)
+    takes the request's `CancellationToken` and passes it to `ISender.SendAsync` and to every direct
+    async call. A write that would leave a side effect half-done outside its own transaction if
+    cancelled passes `CancellationToken.None` instead, decided per case in the ticket's
+    `## Decisions`: the checkout (it counts a coupon use in Coupons.API before its own commit) and
+    OpenIdentity's role delete (it invalidates cached profiles after the delete). Commands whose
+    only effects are their own database transaction (plus its outbox) take the token: a cancel rolls
+    the transaction back.
+  - A client disconnect is not logged as a server error: ASP.NET Core's `ExceptionHandlerMiddleware`
+    (behind `UseGlobalExceptionHandler`) already answers an `OperationCanceledException` on an
+    aborted request with 499 without calling `GlobalExceptionHandler` (checked on .NET 11), so the
+    handler needs no change; a test pins it.
+  - **Outbound calls:** every Refit method in `src/Services` and `src/Shared` takes a
+    `CancellationToken` and every caller passes its own (ShoppingCart's `ICouponsApi`; ChatAgent's
+    `ICouponsApi` and `ICartApi` through the plugins' kernel-function token), as does ChatAgent's
+    web-search `HttpClient` call. Mango.Web stays out.
 - **Shared migration:** `Mango.Infrastructure` gets `MigrateDatabaseAsync<TDbContext>()`. Each
   service's existing `MigrateDatabaseAsync()` becomes a one-line call to it, so every `Program.cs`
   stays unchanged; the identity providers migrate through it before they seed.
 
 ### Out
-- **HTTP route tokens (OQ-2):** binding `HttpContext.RequestAborted` in Minimal API route lambdas,
-  and the `GlobalExceptionHandler` handling of a client-aborted request that it needs. Follow-up.
-- **Outbound HTTP calls (OQ-2):** tokens on Refit and `HttpClient` calls in ChatAgent's cart,
-  coupon, checkout and web-search plugins. Follow-up.
+- Mango.Web's routes, controllers and Refit clients (legacy).
 - **The misspelt migration (OQ-4):** `20260209085353_AddIdempotanceConsumer` keeps its id, class
   and file name: existing databases have applied that id.
 - **Seed data inside migrations:** `Coupons.API` `SeedData` and `HasData` stay. Moving them needs a

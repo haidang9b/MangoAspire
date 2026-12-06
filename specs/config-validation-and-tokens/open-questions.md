@@ -89,8 +89,8 @@ client secrets are checked at every start, and a fresh clone still needs ChatAge
 
 ## OQ-2 — How far does "the token is passed through every async path" reach: HTTP route handlers and outbound HTTP calls too?
 
-**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, pre-authorised under the user's 2026-12-06 instruction to orchestrate these tickets end to end, 2026-12-06, REFACTOR-CONFIG-001 brief: adopt the recommendation (A — the event-bus path and every EF Core call; routes and outbound HTTP are a follow-up)
-**Traced to:** AC-14, AC-16, AC-17, AC-18, AC-19
+**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, under the user's 2026-12-06 instruction to orchestrate these tickets end to end, 2026-12-06, plan-approval message: B, not the recommended A — "HTTP routes are in scope … have every minimal-API route take the request's `CancellationToken` and pass it to the mediator and to any direct async call. Outbound Refit calls in `src/Services` and `src/Shared` should take the caller's token too … use `CancellationToken.None` where that's the safe choice" for writes that a cancel could leave half-done outside their transaction. The `GlobalExceptionHandler` concern below turned out moot: ASP.NET Core's exception-handler middleware already answers an aborted request with 499 without calling it (checked on .NET 11).
+**Traced to:** AC-14, AC-16, AC-17, AC-18, AC-19, AC-21, AC-22, AC-23, AC-24
 
 ### Problem statement
 The backlog's evidence names the event bus and the EF calls; its "done when" says "every async

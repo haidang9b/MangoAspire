@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-CONFIG-001
 kind: refactor
-status: awaiting_approval
+status: in_progress
 priority: normal
 createdUtc: 2026-12-06T09:00:00Z
-updatedUtc: 2026-12-06T11:30:00Z
+updatedUtc: 2026-12-06T12:00:00Z
 completedUtc: null
 tags: [config, options, cancellation, eventbus, aspire, migrations]
 ---
@@ -47,6 +47,7 @@ backlog's "Follow-ups found while fixing" table has no row for this id. Spec:
 | Migration | 7 copies + 2 inline | `MigrateDatabaseAsync<TDbContext>()` in `Mango.Infrastructure` (runs `IAsyncStartupValidator` first, passes `ApplicationStopping`); per-service `MigrateDatabaseAsync()` delegates, so `Program.cs` is unchanged |
 | Event handlers | `HandleAsync(event)` | `HandleAsync(event, CancellationToken)`; both consumers pass their stopping token and leave an in-flight message for redelivery on shutdown |
 | Saga | no tokens | `ICheckoutSagaOrchestrator`, `ISagaRepository` take a token on every method |
+| HTTP routes, Refit | 2 of 13 route files bind a token; Refit methods mostly take none | every route binds the request token and passes it on (two writes use `CancellationToken.None`, D12); every Refit method takes the caller's token |
 
 ### Risk and rollback
 - **A required value missing in some environment stops that service.** Checked: every required value
@@ -71,7 +72,7 @@ backlog's "Follow-ups found while fixing" table has no row for this id. Spec:
 5. Shared `MigrateDatabaseAsync<TDbContext>()`; per-service delegation; identity providers.
 6. Token: interface, consumers (+ shutdown handling), every handler, orchestrator and repository,
    `ProcessedMessageRepository`, EF calls, ChatAgent history and plugin; `EventBus.ServiceBus`
-   mechanical fix; tests and Moq setups.
+   mechanical fix; every Minimal API route and Refit call (lead's change); tests and Moq setups.
 7. Verify (build vs baseline, test, format, harness `-Check`); docs and memory.
 8. After the lead says REFACTOR-VSA-001 is final: merge it, replace the `"eventbus"` literal wherever
    its `AddRabbitMQEventBus` calls now live, re-verify, push.
@@ -83,14 +84,14 @@ backlog's "Follow-ups found while fixing" table has no row for this id. Spec:
 static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
 
 ## Steps
-- [ ] **Step 1 — Scope and plan**
+- [x] **Step 1 — Scope and plan**
   - [x] Write `specs/config-validation-and-tokens/` (spec, ACs, test plan, open questions) and link it under Links → Docs
   - [x] Define motivation and the before/after shape
   - [x] Identify risk and rollback strategy
   - [x] Write the plan above
   - [x] Answer every open question with `analyze-open-questions` (lead pre-authorised the choices)
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three parallel tickets would conflict on it (lead's instruction)
-  - [ ] Plan approved by the user
+  - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end (with three changes: HTTP routes and outbound Refit calls in scope; `AIAgent` keys required only with evidence; nested validation proven by test)
 - [ ] **Step 2 — Execute**
   - [x] Baseline build and test on `origin/master` `df3db7e` (106 warnings, 903 tests passed)
   - [ ] Shared resource names (`ResourceNames`, AppHost reference, literals replaced)
@@ -99,11 +100,13 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   - [ ] Shared `MigrateDatabaseAsync<TDbContext>()` with startup validation first
   - [ ] Cancellation token: event-bus interface and consumers (shutdown handling)
   - [ ] Cancellation token: handlers, orchestrator, repositories, EF calls, ChatAgent
+  - [ ] Cancellation token: every Minimal API route, Refit and outbound HTTP calls (lead's change)
   - [ ] Tests and Moq setups updated; new tests for every AC
 - [ ] **Step 3 — Verification**
   - [ ] Build/tests green with behavior unchanged
   - [ ] Zero compiler warnings (fix-warnings) — no new warning against the 106 baseline
   - [ ] `dotnet format --verify-no-changes` clean; `sync-agent-harness.ps1 -Check` clean
+  - [ ] `dotnet test` without user secrets (`DOTNET_ENVIRONMENT=Testing`, `ASPNETCORE_ENVIRONMENT=Testing`) (AC-25)
   - [ ] ACs ticked with evidence; `lead e2e` ones left open
 - [ ] **Step 4 — Documentation, memory and completion**
   - [ ] Sync `/docs`, if the refactor changes documented structure
@@ -138,8 +141,9 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   (`IAsyncStartupValidator.ValidateAsync`; the sync `IStartupValidator` is obsolete in .NET 11,
   SYSLIB0066). Every `Program.cs` migrates before `app.Run()`, so without this a bad setting would
   migrate and seed first and only fail at `StartAsync`. The host validates again at start (cached).
-- **D5 — Token scope: OQ-2 option A.** Event bus → handlers → mediator/orchestrator/repositories/
-  outbox → EF, and every EF call. HTTP route tokens and outbound HTTP calls are a follow-up.
+- **D5 — Token scope: OQ-2 as amended by the lead (option B).** Event bus → handlers →
+  mediator/orchestrator/repositories/outbox → EF; every EF call; every Minimal API route in
+  `src/Services`; every Refit method and ChatAgent's web-search `HttpClient` call. Mango.Web stays out.
 - **D6 — Shutdown: OQ-3 option A.** A handler cancelled because the consumer is stopping leaves its
   message unacknowledged (queue) or its offset unadvanced (stream).
 - **D7 — New token parameters have no default value** on `IIntegrationEventHandler`,
@@ -154,6 +158,28 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
 - **D11 — `OpenIdentity.App.Tests` is added** so AC-8 has test evidence (OpenIdentity.App had no test
   project, backlog follow-up 9). It holds only options tests; TEST-INT-001 can extend it.
 
+- **D12 — Route writes take the request token unless a cancel could leave a change half-done outside
+  their transaction.** Commands whose effects are their own database transaction (and its outbox)
+  take the token: a cancel rolls back. Exceptions, which pass `CancellationToken.None`:
+  - `POST /api/carts/checkout`: `CheckoutHandler` counts the coupon use in Coupons.API
+    (`RedeemCouponAsync`) before its own commit; a cancel in between leaves a use counted for a cart
+    that never checked out (backlog follow-up 20 is the same leak from another cause). Running to the
+    end is today's behaviour.
+  - OpenIdentity `DELETE /api/roles/{name}`: the role delete and the cache invalidation are separate
+    steps; a cancel between them leaves cached profiles listing the deleted role.
+  - Routes that only read, and the other writes (Products, Coupons admin, coupon redemption, cart
+    upsert/remove/coupon, CDC snapshot signal, OpenIddict client and scope create/delete), take the
+    token.
+- **D13 — `GlobalExceptionHandler` is unchanged.** ASP.NET Core's `ExceptionHandlerMiddleware`
+  already answers an `OperationCanceledException` on an aborted request with 499 and never calls the
+  registered `IExceptionHandler` (checked on .NET 11 with a scratch pipeline); a unit test pins it.
+- **D14 — Outbound writes from ChatAgent's plugins take the turn's token.** Each is one HTTP call to
+  another service, atomic on that side; a cancel leaves either the whole change or none, the same as a
+  turn timeout today.
+- **D15 — `AIAgent:ApiKey` stays required** (lead's condition): ChatAgent has no keyless path; it
+  always builds `new ApiKeyCredential(apiKey)`, which throws on `""`, and `?? throw` on an absent key
+  at registration. Evidence table in the spec.
+
 ## Gotchas
 - A blank `AIAgent:ModelId` throws inside `AddAzureOpenAIChatCompletion` at registration (Semantic
   Kernel 1.78), before any `ValidateOnStart` can run; registration must skip the model when it is
@@ -162,9 +188,8 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   `[ValidateObjectMembers]` (checked on .NET 11).
 
 ## Open Questions
-None open: OQ-1 … OQ-4 in `specs/config-validation-and-tokens/open-questions.md` are decided (lead
-pre-authorised). Follow-ups to record at the end: HTTP route tokens with `GlobalExceptionHandler`
-handling of aborted requests; tokens on ChatAgent's outbound HTTP plugin calls.
+None open: OQ-1 … OQ-4 in `specs/config-validation-and-tokens/open-questions.md` are decided (OQ-2
+amended by the lead at plan approval: routes and outbound calls in scope).
 
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -185,3 +210,7 @@ handling of aborted requests; tokens on ChatAgent's outbound HTTP plugin calls.
 - Dev-machine config checked by key name only (no values read out): ChatAgent user secrets set
   `AIAgent:ApiUrl` (an `https` URL), `ApiKey`, `ModelId`.
 - Step 1 written; stopped for the lead's approval.
+- Lead approved with three changes (routes and Refit in scope, AC-21 … AC-25 appended; `AIAgent`
+  keys only with evidence; nested validation by test). Verified: `new ApiKeyCredential("")` and
+  `new Uri("")` throw (Azure.AI.OpenAI 2.9.0-beta.1); ASP.NET Core answers an aborted request's
+  `OperationCanceledException` with 499 without calling `IExceptionHandler`.

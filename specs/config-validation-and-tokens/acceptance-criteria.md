@@ -92,6 +92,26 @@ sub-item, with each test or command in backticks:
   each starts without an options validation error, chat still answers with its fallback, and the e2e
   suite passes. (lead e2e)
 
+## Added at plan approval (lead, 2026-12-06)
+
+- [ ] AC-21: Given any Minimal API route in `src/Services` (13 route files), when it handles a
+  request, then it binds the request's `CancellationToken` and passes it to `ISender.SendAsync` and to
+  every direct async call, except the writes listed under the ticket's `## Decisions`, which pass
+  `CancellationToken.None`. (OQ-2)
+- [ ] AC-22: Given `POST /api/carts/checkout` and OpenIdentity's `DELETE /api/roles/{name}`, when the
+  client disconnects mid-request, then the command still runs to the end (`CancellationToken.None`),
+  because each makes a change outside its own transaction (a coupon use counted in Coupons.API;
+  cached profiles invalidated after the delete). (OQ-2)
+- [ ] AC-23: Given a request whose client has disconnected, when its handler throws
+  `OperationCanceledException`, then the response status is 499 and `GlobalExceptionHandler` is not
+  invoked (nothing is logged as a server error); any other exception still reaches it. (OQ-2)
+- [ ] AC-24: Given a Refit interface in `src/Services` or `src/Shared`, or ChatAgent's web-search
+  `HttpClient` call, when its caller has a token, then every method takes a `CancellationToken` and
+  the caller passes its own (Mango.Web excepted). (OQ-2)
+- [ ] AC-25: Given no user secrets (CI), when `dotnet test MangoAspire.sln` runs with
+  `DOTNET_ENVIRONMENT=Testing` and `ASPNETCORE_ENVIRONMENT=Testing`, then every test passes, and no
+  test project declares a `UserSecretsId` or calls `AddUserSecrets`.
+
 ## Non-functional
 - [ ] Build: `dotnet build MangoAspire.sln` adds no warning to the 106 on the `origin/master` baseline
   (`df3db7e`).
@@ -100,5 +120,5 @@ sub-item, with each test or command in backticks:
   (validation messages name keys, never values).
 
 ## Out of scope (reminder)
-- Tokens on HTTP route handlers and on outbound HTTP calls (OQ-2); renaming the misspelt migration
-  (OQ-4); moving seed data out of migrations; Mango.Web; ChatAgent's nested tuning options.
+- Renaming the misspelt migration (OQ-4); moving seed data out of migrations; Mango.Web; ChatAgent's
+  nested tuning options.

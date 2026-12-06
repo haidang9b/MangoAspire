@@ -28,6 +28,16 @@ Backend logic → xUnit + Moq + Shouldly, in the test project of the code under 
   - `tests/Services/ChatAgent.App.Tests`: AC-19.
 - **Static checks** (AC-9, AC-12, AC-13, AC-18): `git grep` commands whose expected output is
   empty, run on the branch; the compiler enforces the required token parameters.
+- **HTTP routes and outbound calls** (AC-21 … AC-24, added at approval): route lambdas are checked
+  statically (`git grep` for route lambdas without a `CancellationToken`, and for the
+  `CancellationToken.None` writes); `tests/Mango.Infrastructure.Tests` pins AC-23 through the real
+  `UseGlobalExceptionHandler` pipeline with an aborted request; plugin and handler tests verify the
+  token handed to Refit (AC-24).
+- **No user secrets** (AC-25): the whole suite with `DOTNET_ENVIRONMENT=Testing` and
+  `ASPNETCORE_ENVIRONMENT=Testing`, plus `git grep` for `UserSecretsId`/`AddUserSecrets` under `tests/`.
+- **Nested validation** (lead's check): AC-7 (`SeedUsers:Admin:Password`) and AC-8
+  (`OpenIddict:Clients:MangoWeb:ClientSecret`) are nested properties, so their tests prove that
+  `[ValidateObjectMembers]` recurses under `ValidateDataAnnotations` on .NET 11.
 - **Running stack** (AC-20): the lead's e2e run against the AppHost from this worktree.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual | e2e |
@@ -52,6 +62,11 @@ Backend logic → xUnit + Moq + Shouldly, in the test project of the code under 
 | AC-18 |              |             |     x      |        |     |
 | AC-19 |      x       |             |            |        |     |
 | AC-20 |              |             |            |        |  x  |
+| AC-21 |              |             |     x      |        |     |
+| AC-22 |              |             |     x      |        |     |
+| AC-23 |      x       |             |            |        |     |
+| AC-24 |      x       |             |     x      |        |     |
+| AC-25 |              |      x      |     x      |        |     |
 
 ## Scenarios
 - Priority 1 (main flow / required fields): each required key missing → `OptionsValidationException`
