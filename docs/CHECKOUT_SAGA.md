@@ -152,7 +152,7 @@ Located in `Mango.Orchestrators/IntegrationHandlers/`:
 `Program.cs` calls `builder.AddIntegrationEvents()`, which registers:
 
 ```csharp
-builder.AddRabbitMQEventBus("eventbus")
+builder.AddRabbitMQEventBus(ResourceNames.EventBus)
     .AddSubscription<CartCheckedOutEvent, CartCheckedOutEventHandler>("carts.events")
     .AddSubscription<OrderCreatedEvent, OrderCreatedEventHandler>("orders.events")
     .AddSubscription<OrderCompletedEvent, OrderCompletedEventHandler>("orders.events")

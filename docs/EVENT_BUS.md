@@ -56,6 +56,7 @@ this:
     -   A DI scope is created.
     -   The handler registered for that event type is resolved and executed. Handlers are keyed by event type, so there is **exactly one handler per event type** per service.
     -   **Ack**: on success the message is acknowledged and removed from the queue. On failure it is republished to the service's `.dlx` dead-letter exchange and then acked — so there is **no redelivery or retry** on this path.
+    -   **Cancellation**: the handler receives the consumer's stopping token (`HandleAsync(event, cancellationToken)`) and passes it on to the mediator, the saga orchestrator or EF Core. If the service stops while a handler runs, the resulting `OperationCanceledException` is neither acked nor dead-lettered: the message stays unacknowledged and the broker redelivers it when the channel closes. Handlers are idempotent (`IdentifiedBehavior`, the outbox's stored id, the saga's state guards), so running one again is safe. Any other cancellation (a handler's own HTTP timeout, say) is an ordinary failure and is dead-lettered (REFACTOR-CONFIG-001).
 
 ### Consumer health
 
@@ -104,6 +105,7 @@ curl -k https://localhost:<service-port>/health   # Development only, like every
 2.  **Positioning (startup)**: `RabbitMqStreamConsumer` loads the last processed offset from `ICdcOffsetStore` and attaches at `offset + 1` — or at `first` if there is none, replaying the whole retained log.
 3.  **Consuming**: records are processed strictly in order (a non-zero prefetch is mandatory on streams), and the position is checkpointed periodically.
 4.  **Failure**: retried in process with backoff, because a stream has no redelivery; then dead-lettered so the reader can advance.
+5.  **Shutdown**: the handler receives the consumer's stopping token. A record the shutdown interrupts is neither dead-lettered nor counted as processed, so the checkpoint stays before it and the next start reads it again (the handlers fence on the source LSN).
 
 See [CDC.md](CDC.md) for the ordering fence that makes replay safe.
 
@@ -120,13 +122,18 @@ Define the RabbitMQ resource with explicit credentials to ensure connectivity ac
 var rabbitUser = builder.AddParameter("rabbit-user", "user");
 var rabbitPassword = builder.AddParameter("rabbit-password", "password");
 
-var rabbitMq = builder.AddRabbitMQ("eventbus", userName: rabbitUser, password: rabbitPassword)
+var rabbitMq = builder.AddRabbitMQ(ResourceNames.EventBus, userName: rabbitUser, password: rabbitPassword)
     .WithManagementPlugin()
     .WithLifetime(ContainerLifetime.Persistent);
 
-builder.AddProject<Projects.Orders_API>("orders-api")
+builder.AddProject<Projects.Orders_API>(ResourceNames.Services.OrdersApi)
     .WithReference(rabbitMq); 
 ```
+
+Resource names come from `Mango.Core.Hosting.ResourceNames`, which the AppHost (a plain-library
+reference, `IsAspireProjectResource="false"`) and the services share, so the connection name
+`"eventbus"` and the database names are written once. Never change a value: a renamed database is
+created empty beside the existing one.
 
 ### 2. Service (`Extensions/IntegrationEventsExtensions.cs`)
 
@@ -138,7 +145,7 @@ Register the Event Bus and subscriptions in the service's `AddIntegrationEvents(
 ```csharp
 public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplicationBuilder builder)
 {
-    builder.AddRabbitMQEventBus("eventbus")
+    builder.AddRabbitMQEventBus(ResourceNames.EventBus)
         .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders.events"); // Exchange Name
 
     return builder;
@@ -147,7 +154,7 @@ public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplication
 
 **RabbitMQ streams (CDC only):**
 ```csharp
-builder.AddRabbitMQEventBus("eventbus")
+builder.AddRabbitMQEventBus(ResourceNames.EventBus)
     .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream"); // Stream Name
 ```
 Also register `services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();` so the consumer can persist its position.
@@ -174,6 +181,12 @@ Configure the connection settings.
   }
 }
 ```
+
+Both sections are validated when the host starts (`ValidateOnStart` with data annotations):
+`DomainName` and `SubscriptionClientName` are required, `RetryCount` and `HandlerRetryCount` must be
+0 or more, `PrefetchCount` and `CheckpointEveryMessages` at least 1, and the two durations positive.
+A missing or invalid value stops the service with an `OptionsValidationException` that names the key,
+for example `EventBus:SubscriptionClientName is required: the queue this service consumes from.`
 
 ---
 
@@ -355,12 +368,13 @@ retries can hold the consumer for minutes.
 Implement `IIntegrationEventHandler<T>`.
 
 ```csharp
-public class OrderCreatedHandler : IIntegrationEventHandler<OrderCreatedEvent>
+public class OrderCreatedHandler(ISender mediator) : IIntegrationEventHandler<OrderCreatedEvent>
 {
-    public async Task HandleAsync(OrderCreatedEvent @event)
+    public async Task HandleAsync(OrderCreatedEvent @event, CancellationToken cancellationToken)
     {
-        Console.WriteLine($"Processing order: {@event.OrderId}");
-        // ... business logic ...
+        // Pass the token on: it is the consumer's stopping token, so a shutdown stops this work
+        // and the message is redelivered (see Subscribing Flow).
+        await mediator.SendAsync(new ProcessOrder.Command { OrderId = @event.OrderId }, cancellationToken);
     }
 }
 ```
