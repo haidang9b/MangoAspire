@@ -6,11 +6,14 @@ import { addToCart, emptyCart, findProductInStock, oidcUser } from '../support/a
 // SPA-DEBT-001: specs/spa-code-quality/acceptance-criteria.md
 //
 // The gateway and the identity provider are other origins than the SPA, so every faked response
-// carries the SPA's origin in access-control-allow-origin, and CORS preflights go to the real server.
+// carries the SPA's origin in access-control-allow-origin for the page to read it. Playwright answers
+// the CORS preflight of an intercepted request itself (204), so route handlers never see OPTIONS.
 
 const spaOrigin = new URL(env.spaUrl).origin;
 const gatewayOrigin = new URL(env.gatewayUrl).origin;
 const cors = { 'access-control-allow-origin': spaOrigin };
+
+const isGatewayApi = (url: URL) => url.origin === gatewayOrigin && url.pathname.startsWith('/api/');
 
 /**
  * Makes the gateway answer 401 to every API call that carries `token`, as it would an expired or
@@ -18,9 +21,8 @@ const cors = { 'access-control-allow-origin': spaOrigin };
  */
 async function rejectTokenAtGateway(page: Page, token: string): Promise<{ count: number }> {
     const rejected = { count: 0 };
-    await page.route(url => url.origin === gatewayOrigin && url.pathname.startsWith('/api/'), async route => {
-        const request = route.request();
-        if (request.method() !== 'OPTIONS' && await request.headerValue('authorization') === `Bearer ${token}`) {
+    await page.route(isGatewayApi, async route => {
+        if (await route.request().headerValue('authorization') === `Bearer ${token}`) {
             rejected.count++;
             await route.fulfill({ status: 401, headers: cors });
             return;
@@ -47,7 +49,7 @@ async function switchToVietnamese(page: Page): Promise<void> {
     await expect(page.getByRole('combobox', { name: 'Ngôn ngữ' })).toBeVisible();
 }
 
-test.describe('one renewal for the whole app (AC-1, AC-3)', () => {
+test.describe('one renewal for the whole app (AC-1, AC-3, AC-18, AC-19)', () => {
     test.use({ storageState: storageStatePath('customer') });
 
     test('parallel 401s renew the session once and retry every call', async ({ page }) => {
@@ -84,13 +86,34 @@ test.describe('one renewal for the whole app (AC-1, AC-3)', () => {
 
         await page.goto('/');
 
-        // Signed out in place: no sign-in redirect, and no stored user left behind.
+        // Signed out in place: no sign-in redirect, and no stored user left behind. The user is
+        // removed before the shared renewal settles, so no waiting request resends the refused token.
         await expect(page.locator('nav.navbar').getByRole('button', { name: 'Login', exact: true })).toBeVisible();
-        expect(renewals.length).toBeGreaterThanOrEqual(1);
+        expect(renewals, 'refresh-token requests').toHaveLength(1);
         expect(new URL(page.url()).origin).toBe(spaOrigin);
         expect(new URL(page.url()).pathname).toBe('/');
         const storedUsers = await page.evaluate(() => Object.keys(window.sessionStorage).filter(key => key.startsWith('oidc.user:')));
         expect(storedUsers).toEqual([]);
+    });
+
+    test('an API that refuses every token gets one renewal, not a loop', async ({ page }) => {
+        // Every gateway call answers 401, whatever the token, as an API with a wrong audience would.
+        let cartCalls = 0;
+        await page.route(isGatewayApi, async route => {
+            if (new URL(route.request().url()).pathname.startsWith('/api/carts/')) cartCalls++;
+            await route.fulfill({ status: 401, headers: cors });
+        });
+        const renewals = recordRefreshTokenRequests(page);
+
+        await page.goto('/');
+
+        await expect(page.locator('.products-page__error')).toBeVisible();
+        // The renewal re-renders the auth state, so the cart is fetched again with the new token and
+        // refused again; that 401 must not start another renewal.
+        await expect.poll(() => cartCalls).toBeGreaterThanOrEqual(2);
+        // Room for a second refresh-token request to show up, which must not happen.
+        await page.waitForTimeout(2_000);
+        expect(renewals, 'refresh-token requests').toHaveLength(1);
     });
 });
 
@@ -198,10 +221,6 @@ test.describe('app-wide error boundary (AC-10)', () => {
         // The navbar renders the user's given_name. An object there makes React throw while
         // rendering the navbar, which sits outside every route's boundary.
         await page.route(url => url.pathname.endsWith('/connect/userinfo'), async route => {
-            if (route.request().method() === 'OPTIONS') {
-                await route.continue();
-                return;
-            }
             const response = await route.fetch();
             const claims = (await response.json()) as Record<string, unknown>;
             // A fresh response rather than the fetched one's headers, which may describe an encoded body.
