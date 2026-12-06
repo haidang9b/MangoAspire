@@ -1,0 +1,168 @@
+---
+id: BUG-TRACE-001
+kind: bug
+status: awaiting_approval
+priority: normal
+createdUtc: 2026-12-06T15:06:00Z
+updatedUtc: 2026-12-06T15:40:00Z
+completedUtc: null
+tags: [observability, tracing, outbox, eventbus, rabbitmq, checkout-saga]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# BUG-TRACE-001 — Checkout trace breaks at every transactional-outbox hop
+
+## Plan
+*Approved by the user before Step 2 starts.*
+
+### Requirement
+Spec: `specs/outbox-trace-context/` — the failure, the acceptance criteria for the fix and the test plan live there.
+
+From the user (2026-12-06): after creating an order there is no end-to-end trace in OpenTelemetry
+(the Aspire dashboard). The messages reach the other services and the saga completes; each hop
+shows up as a separate trace. The lead's analysis and outline fix were approved by the user ("please
+commit and create a new branch to fix"); this ticket refines and verifies them.
+
+### Repro
+1. AppHost running; a customer checks out through the gateway (`POST /api/carts/checkout`).
+2. Aspire dashboard → Traces, or Loki filtered on the request's `trace_id`.
+- Observed: the request's trace holds the gateway and ShoppingCart.API only; `CartCheckedOutEvent
+  publish` is the root of a new trace, and each later outbox hop starts another one.
+- Expected: one trace across ShoppingCart.API, Mango.Orchestrators, Orders.API, Products.API and
+  Payments.API. Exact `curl` + Loki steps: `specs/outbox-trace-context/test-plan.md` → Lead verification.
+
+### Root cause
+Confirmed as the lead described. REL-OUTBOX-001 (#52, `3f28b2b`) replaced the in-request
+`eventBus.PublishAsync` (`CheckoutHandler`, diff line `- await eventBus.PublishAsync(checkedOutEvent);`)
+with `outbox.Enqueue`. `OutboxMessage` stores no trace context; `OutboxRelay` (a `BackgroundService`)
+→ `OutboxProcessor.PublishAsync` → `eventBus.PublishAsync` runs with no `Activity.Current`, so
+`RabbitMQEventBus.PublishAsync` (`RabbitMQEventBus.cs:111`) starts a root `… publish` span and
+injects that new trace. Consumers continue what they receive (`RabbitMQEventBus.cs:530-537`,
+`RabbitMqStreamConsumer.cs:290-293`).
+
+One precision: OpenTelemetry's default propagator is a no-op until the SDK's static constructor
+runs, and `RabbitMQTelemetry` reads it once, at construction. A scratch host configured like
+`Mango.ServiceDefaults` (OTel logging + tracing, then a singleton hosted service reading
+`Propagators.DefaultTextMapPropagator` in its constructor) printed
+`OpenTelemetry.Context.Propagation.CompositeTextMapPropagator`, so cross-service propagation itself
+works and the outbox is the only break.
+
+All five outbox users are affected: ShoppingCart.API, Mango.Orchestrators (`SagaDbContext`; the
+orchestrator enqueues through `IOutbox`, `SagaRepository` creates no rows), Orders.API, Products.API,
+Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMessage.Create`.
+
+### Fix
+- `Mango.Infrastructure/Outbox`: `OutboxMessage` gets `TraceParent`/`TraceState`, captured in
+  `Create` from `Activity.Current`; `OutboxMessageConfiguration` maps them (55 / 512, nullable); a
+  new `OutboxTelemetry` (static `ActivitySource` `Mango.Infrastructure.Outbox`) starts the relay span
+  from the stored context; `OutboxProcessor` publishes inside it; `AddOutbox` registers the source
+  with OpenTelemetry tracing.
+- Migrations `AddOutboxTraceContext` in ShoppingCart.API, Mango.Orchestrators, Orders.API,
+  Products.API, Payments.API.
+- `EventBus.RabbitMQ/RabbitMQEventBus.cs`: publish span `Producer`, receive span `Consumer`.
+
+### Regression test
+- `tests/Mango.Infrastructure.Tests/Outbox/`: `OutboxMessageTests` (new), `DbContextOutboxTests`,
+  `OutboxProcessorTests`, `OutboxTracingTests` (new).
+- `tests/EventBus.RabbitMQ.Tests/`: `RabbitMQEventBusPublishTests` (traceparent header, Producer),
+  `RabbitMQEventBusTests` (receive span parent, Consumer).
+- `tests/Services/Mango.Orchestrators.Tests/Data/SagaDbContextTests.cs` (new, pending model
+  changes); the four existing `HasPendingModelChanges` tests cover the other migrations.
+- Lead e2e (AC-12): Loki by `trace_id` after a checkout with a known `traceparent`.
+
+### Risks and open questions
+- No open questions (see Decisions). Risks: rows already in an outbox at deploy publish under a new
+  trace once; the five migrations run on the shared dev databases (nullable columns only, so `master`
+  and sibling branches keep working).
+
+## Steps
+- [ ] **Step 1 — Reproduce and diagnose**
+  - [x] Confirm repro steps and capture the failing behavior — from code and git history (the stack
+    is the user's and the lead runs e2e); the Loki repro is written into the test plan for the lead
+  - [x] Identify root cause
+  - [x] Write `specs/outbox-trace-context/` (analyze-requirement)
+  - [x] Write the fix plan above
+  - [ ] Fix plan approved by the user
+  - [x] ~~set activeTicketId~~ — skipped: parallel run, the brief forbids editing `.agent/state/current.json`
+- [ ] **Step 2 — Fix**
+  - [ ] Implement the fix in the affected slice(s)
+  - [ ] Add or update a regression test that fails before the fix and passes after
+- [ ] **Step 3 — Verification and quality**
+  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
+  - [ ] Zero compiler warnings (fix-warnings)
+- [ ] **Step 4 — Documentation, memory and completion**
+  - [ ] Sync `/docs` with the fix, if applicable
+  - [ ] Conventional commit created
+  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+
+## Links
+- Branch: `fix/BUG-TRACE-001-outbox-trace-context` (worktree `.claude/worktrees/agent-abc8f6df625fa3e7f`, from master `f66ba14`)
+- Commits:
+- PRs:
+- Files: `src/Shared/Mango.Infrastructure/Outbox/` (`OutboxMessage.cs`, `OutboxMessageConfiguration.cs`,
+  `OutboxProcessor.cs`, `OutboxExtensions.cs`, new `OutboxTelemetry.cs`),
+  `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`, `src/Services/{ShoppingCart.API,Mango.Orchestrators,Orders.API,Products.API,Payments.API}/Data/Migrations/`
+- Docs: `specs/outbox-trace-context/`
+- Memory:
+
+## Decisions
+- **Capture in `OutboxMessage.Create`, from `Activity.Current`.** It is the one factory every row
+  goes through, so no caller (current or future) can forget it; `SagaRepository` creates no rows.
+  Ambient rather than a parameter: the handlers that enqueue do not know about tracing, and the
+  public `IOutbox` stays unchanged.
+- **Store the W3C strings, not split ids.** `trace_parent` = `Activity.Id` (W3C only, 55 chars),
+  `trace_state` = `TraceStateString`. `ActivityContext.TryParse` reads them back with no custom
+  format. Hierarchical ids are not captured.
+- **Never fail the business save.** A `traceparent` over 55 characters or a `tracestate` over 512
+  (W3C's propagation minimum) is dropped, never truncated (a cut could split a list member).
+- **Capture sampled-out spans too** (flags `00`): downstream keeps the trace id and the sampling
+  decision, as with in-request publishing.
+- **Baggage out of scope.** Nothing sets or reads it, no client sends it, and persisting it would
+  store arbitrary caller-supplied data of unbounded size. Add a column if it is ever used.
+- **Parent, not span link.** The user asked for one trace, and the Aspire dashboard follows parent
+  ids. A retry hours later lands in the original trace, which is accurate.
+- **Relay span:** static `ActivitySource` `Mango.Infrastructure.Outbox` (namespace-style name, like
+  OpenTelemetry recommends; static because `OutboxProcessor<T>` is built per scope and in tests by
+  hand), kind `Internal`, name `{EventName} outbox relay`, tags `messaging.message.id` and
+  `mango.outbox.attempt`, no payload. It covers the publish and the outcome's log line, not the
+  database save, and sets Error status on a failed or unroutable attempt. One span per attempt.
+- **Rows without a context** (or an unparseable one): no relay span, published exactly as today.
+- **`ConfigureOpenTelemetryTracerProvider` in `AddOutbox`**, not `AddOpenTelemetry().WithTracing`
+  as `RabbitMqDependencyInjectionExtensions` does: it only adds the source to the tracer provider the
+  host builds (`Mango.ServiceDefaults`) and never starts the SDK itself, so `AddOutbox` stays free of
+  side effects in tests and hosts without telemetry. Same effect in the services.
+- **No new package reference.** OpenTelemetry 1.17.0 reaches `Mango.Infrastructure` transitively
+  through `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL` (`project.assets.json`), the same way
+  `EventBus.RabbitMQ` gets it through `Aspire.RabbitMQ.Client`.
+- **Span kinds** `Producer` (publish) and `Consumer` (receive), per the OpenTelemetry messaging
+  conventions; the stream consumer already uses `Consumer`. Names and `messaging.*` tags unchanged,
+  so nothing that filters on them moves.
+- **Migrations with `dotnet-ef` 10.0.5.** The brief expected EF Core 11, but the repo holds EF Core at
+  10.0.15 (`.agent/memory/stack.md`), so the installed tool fits. `--project`/`--startup-project` per
+  service (from the repo root it would pick `docker-compose.dcproj`).
+- **Add `SagaDbContextTests.HasPendingModelChanges_…`.** The other four outbox services already pin
+  their migrations this way; the orchestrator was the one gap, and this ticket adds a migration there.
+- **Timeout-sweeper messages start their own trace.** They have no ambient request or message;
+  joining them to the checkout would need a context on the saga state. Out of scope.
+- **No open questions.** Every choice above is technical and the lead's brief delegated them.
+
+## Gotchas
+## Open Questions
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-06
+- Branch from `origin/master` `f66ba14` (master moved past `43d15ca`: #76, AppHost telemetry opt-out,
+  unrelated). Baseline `dotnet build MangoAspire.sln` on master: 106 warnings, 0 errors.
+- Root cause confirmed from the code and `git show 3f28b2b`; propagator checked in a scratch host.
+- Spec `specs/outbox-trace-context/` written (12 ACs, AC-12 `lead e2e`, no OQs); stopped for the
+  lead's approval.
