@@ -28,8 +28,10 @@ Since SPA-DEBT-001 the SPA has **one** HTTP client and one source of access toke
   axios can't read a streamed body as it arrives, but takes its token and its one retry from here.
 - **One renewal at a time**: `userManager` (`auth/authConfig.ts`) overrides `signinSilent`, so the
   automatic renewal timer and any number of parallel 401s share one refresh-token request. The 401
-  path renews with the refresh token only, and never renews a token a renewal brought back less than
-  30 s ago: an API that refuses every token (a wrong audience, say) gets one renewal, not a loop.
+  path renews with the refresh token only, and never renews a token the last renewal ended with less
+  than 30 s ago: the one it brought back (an API that refuses every token, a wrong audience say, gets
+  one renewal, not a loop) or the one a failed renewal left in place (an identity provider that is
+  down gets one attempt per 30 s, not one per refused request).
 - **When the session ends**: only when the identity provider refuses the grant (`invalid_grant`, or
   `login_required`, `interaction_required` or `consent_required` on the iframe path), whether the
   timer or a 401 started the renewal. The stored user is removed before the renewal settles, so no

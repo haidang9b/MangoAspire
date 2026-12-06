@@ -83,9 +83,10 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   follow-up 12). The overridden `stopSilentRenew()` also refuses new renewals; sign-out (and the
   cross-tab sign-out) awaits `pendingRenewal` before revoking.
 - The 401 path renews only with a refresh token, only if the rejected token is still the stored one
-  (else it retries with the stored one), retries once, and never renews a token a renewal brought
-  back < 30 s ago (`renewedWithin`): every renewal raises `userLoaded` → `setUser` → fresh requests
-  (cart effect, userinfo), so an API refusing every token would otherwise loop forever. It never
+  (else it retries with the stored one), retries once, and never renews a token the last renewal
+  ended with < 30 s ago (`lastRenewalEndedWith`): the token it brought back (every renewal raises
+  `userLoaded` → `setUser` → fresh requests, so an API refusing every token would loop forever) or
+  the one a non-refusal failure left in place (no hammering a down IdP). It never
   redirects to sign-in: the guards do, with `url_state`. During sign-out the stored user keeps its
   revoked access token but no refresh token, and `AuthContext` reloads userinfo (401): that must not
   renew.
@@ -110,7 +111,8 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   components keep a `UiMessage` (`text || t(key)`), `CartContext` a flag.
 - e2e faking gateway/IdP responses with `page.route`: fulfilled responses carry
   `access-control-allow-origin: <SPA origin>`; Playwright 1.65 answers intercepted preflights itself
-  (204), so handlers never see `OPTIONS`.
+  (204), so handlers never see `OPTIONS`. A spec that really redeems a refresh token signs in on its
+  own: OpenIddict revokes the setup run's shared refresh token if it is redeemed twice.
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 
