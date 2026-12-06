@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: low
 createdUtc: 2026-12-06T09:32:58Z
-updatedUtc: 2026-12-06T10:04:16Z
+updatedUtc: 2026-12-06T10:07:01Z
 completedUtc: null
 tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
 ---
@@ -120,7 +120,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [x] Identity.API exception types
   - [x] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
 - [ ] **Step 3 — Verification**
-  - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln`: 918 passed, 0 failed
+  - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln`: 919 passed, 0 failed
   - [x] No new compiler warnings against the baseline (fix-warnings) — 106 before and after, identical by file and code
   - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean — `-Check` OK; whole-solution format reports 20 findings, all pre-existing on `origin/master` in files this branch does not touch (see Gotchas); `--include` the 40 changed `.cs` files -> exit 0
   - [x] ACs ticked with evidence; e2e-only ACs marked `lead e2e` — AC-6 waits on the lead's e2e
@@ -136,7 +136,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `7970eab` (front-end libraries), `e2cc444`, `1c4931d` (`AddIntegrationEvents`), `40aaa26`
   (validators), `62b4097` (Orders), `8955a6d` (saga verdicts), `2f23b48` (Identity exceptions),
   `97d3037` (e2e spec), `83b81d4` (memory, rules, skill), `a7c53b3` (docs), `c1c8f85` (Bootstrap
-  hash)
+  hash), `eaa613a` (evidence), `8848d56` (cart route test)
 - PRs:
 - Files: `src/EventBus.ServiceBus/`, `MangoAspire.sln`, `Directory.Packages.props`,
   `src/Mango.AppHost/AppHost.cs`, `src/Mango.AppHost/Mango.AppHost.csproj`,
@@ -154,7 +154,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `src/{Services/Identity.API,Services/OpenIdentity.App,UI/Mango.Web}/wwwroot/lib/`,
   `src/UI/Mango.Web/Views/Shared/{_Layout,_ValidationScriptsPartial}.cshtml`,
   `src/Services/{Identity.API,OpenIdentity.App}/Views/Shared/_ValidationScriptsPartial.cshtml`,
-  `.gitignore`, tests under `tests/Services/*/Extensions/` and `Features/`,
+  `.gitignore`, tests under `tests/Services/*/Extensions/`, `Features/` and `ShoppingCart.API.Tests/Routes/`,
   `tests/e2e/tests/identity-pages.spec.ts` (new), `tests/e2e/README.md`
 - Docs: `specs/vsa-cleanup/`; `docs/EVENT_BUS.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`,
   `docs/ARCHITECTURE.md`, `docs/architecture/overview.md`, `docs/OBSERVABILITY.md`,
@@ -280,8 +280,8 @@ pre-authorisation, to be confirmed at plan approval.
 - Wrote the spec and OQs; stopped for lead approval.
 - Lead approved the plan with OQ-1 and OQ-2 as decided, asked for a read-only identity-pages e2e
   spec for AC-6, set the merge order (this branch first) and asked for the two follow-ups above.
-- Implemented Steps 2–4 in 13 commits. SRI hashes from jsDelivr, byte-compared with unpkg (and
+- Implemented Steps 2–4 in 15 commits. SRI hashes from jsDelivr, byte-compared with unpkg (and
   jQuery with code.jquery.com); re-checking every CDN script found the wrong Bootstrap bundle hash
-  (AC-16). Build: 106 warnings before and after, identical by file and code. Tests: 918 passed.
+  (AC-16). Build: 106 warnings before and after, identical by file and code. Tests: 919 passed.
   `-Check` OK. Format: 20 pre-existing findings, none in a changed file. e2e spec typechecked, not
   run (lead). Status left `awaiting_approval` for lead review and e2e.
