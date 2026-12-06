@@ -3,49 +3,64 @@ using ChatAgent.App.Services;
 using Mango.Core.Auth;
 using Mango.Core.Domain;
 using Mango.RestApis.Requests;
+using Microsoft.SemanticKernel;
 using Moq;
 using Shouldly;
 
 namespace ChatAgent.App.Tests.Plugins;
 
 /// <summary>
-/// REFACTOR-CONFIG-001: the plugins hand the kernel function's token to the Refit clients, so a turn
-/// that is cancelled (customer gone, turn deadline) also cancels its calls to other services.
+/// REFACTOR-CONFIG-001: invoked through Semantic Kernel, as the agent invokes them, the plugins get
+/// the invocation's token (SK fills a <see cref="CancellationToken"/> parameter itself and keeps it
+/// out of the schema the model sees) and hand it to the Refit clients. A cancelled turn (customer
+/// gone, turn deadline) therefore cancels its calls to other services too.
 /// </summary>
 public class PluginTokenTests
 {
     [Fact]
-    public async Task AddProductAsync_When_GivenTheInvocationToken_Then_PassesItToTheCartApi()
+    public async Task AddProductAsync_When_InvokedThroughTheKernel_Then_PassesTheInvocationTokenToTheCartApi()
     {
         // Arrange
         using var turn = new CancellationTokenSource();
         var cartApi = new Mock<ICartApi>();
-        cartApi.Setup(api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), turn.Token))
+        cartApi.Setup(api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ResultModel<bool>.Create(true));
-        var plugin = new CartPlugin(cartApi.Object, Mock.Of<ICurrentUserContext>());
+        var (kernel, function) = Import(new CartPlugin(cartApi.Object, Mock.Of<ICurrentUserContext>()), "AddProduct");
 
         // Act
-        var added = await plugin.AddProductAsync(Guid.NewGuid(), 2, turn.Token);
+        var result = await function.InvokeAsync(
+            kernel, new KernelArguments { ["productId"] = Guid.NewGuid(), ["quantity"] = 2 }, turn.Token);
 
         // Assert
-        added.ShouldBeTrue();
+        result.GetValue<bool>().ShouldBeTrue();
         cartApi.Verify(api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), turn.Token), Times.Once);
+        function.Metadata.Parameters.Select(p => p.Name).ShouldBe(["productId", "quantity"]);
     }
 
     [Fact]
-    public async Task GetCouponAsync_When_GivenTheInvocationToken_Then_PassesItToTheCouponsApi()
+    public async Task GetCouponAsync_When_InvokedThroughTheKernel_Then_PassesTheInvocationTokenToTheCouponsApi()
     {
         // Arrange
         using var turn = new CancellationTokenSource();
         var couponsApi = new Mock<ICouponsApi>();
-        couponsApi.Setup(api => api.GetCouponAsync("SAVE10", turn.Token))
+        couponsApi.Setup(api => api.GetCouponAsync("SAVE10", It.IsAny<CancellationToken>()))
             .ReturnsAsync(ResultModel<CouponResponseDto>.Create(null));
-        var plugin = new CouponsPlugin(couponsApi.Object);
+        var (kernel, function) = Import(new CouponsPlugin(couponsApi.Object), "GetCoupon");
 
         // Act
-        await plugin.GetCouponAsync("SAVE10", turn.Token);
+        await function.InvokeAsync(kernel, new KernelArguments { ["code"] = "SAVE10" }, turn.Token);
 
         // Assert
         couponsApi.Verify(api => api.GetCouponAsync("SAVE10", turn.Token), Times.Once);
+        function.Metadata.Parameters.Select(p => p.Name).ShouldBe(["code"]);
+    }
+
+    /// <summary>Imports the plugin the way <c>AgentService</c> does and finds one of its functions.</summary>
+    private static (Kernel Kernel, KernelFunction Function) Import(object plugin, string functionName)
+    {
+        var kernel = new Kernel();
+        var imported = kernel.ImportPluginFromObject(plugin);
+        var function = imported.Single(f => f.Name == functionName || f.Name == functionName + "Async");
+        return (kernel, function);
     }
 }

@@ -18,7 +18,10 @@ public class AbortedRequestTests
     public async Task UseGlobalExceptionHandler_When_TheClientDisconnected_Then_Answers499WithoutTheGlobalHandler()
     {
         // Arrange
-        var (pipeline, services, logs) = BuildPipeline();
+        var logs = new List<LogEntry>();
+        await using var app = BuildApp(logs);
+        var pipeline = ((IApplicationBuilder)app).Build();
+        var services = app.Services;
         using var aborted = new CancellationTokenSource();
         await aborted.CancelAsync();
         var context = new DefaultHttpContext { RequestServices = services };
@@ -36,7 +39,10 @@ public class AbortedRequestTests
     public async Task UseGlobalExceptionHandler_When_ACancellationIsNotAClientDisconnect_Then_TheGlobalHandlerAnswers500()
     {
         // Arrange - e.g. an HTTP call timing out inside the handler.
-        var (pipeline, services, logs) = BuildPipeline();
+        var logs = new List<LogEntry>();
+        await using var app = BuildApp(logs);
+        var pipeline = ((IApplicationBuilder)app).Build();
+        var services = app.Services;
         var context = new DefaultHttpContext { RequestServices = services };
 
         // Act
@@ -47,9 +53,8 @@ public class AbortedRequestTests
         logs.ShouldContain(entry => entry.Category == typeof(GlobalExceptionHandler).FullName && entry.Level == LogLevel.Error);
     }
 
-    private static (RequestDelegate Pipeline, IServiceProvider Services, List<LogEntry> Logs) BuildPipeline()
+    private static WebApplication BuildApp(List<LogEntry> logs)
     {
-        var logs = new List<LogEntry>();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new ListLoggerProvider(logs));
@@ -59,7 +64,7 @@ public class AbortedRequestTests
         app.UseGlobalExceptionHandler();
         app.Run(context => throw new OperationCanceledException(context.RequestAborted));
 
-        return (((IApplicationBuilder)app).Build(), app.Services, logs);
+        return app;
     }
 
     private sealed record LogEntry(string Category, LogLevel Level);
