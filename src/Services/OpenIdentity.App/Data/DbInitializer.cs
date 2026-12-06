@@ -1,4 +1,5 @@
-﻿using Mango.Core.Options;
+﻿using Mango.Core.Auth;
+using Mango.Core.Options;
 using Microsoft.Extensions.Options;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -119,14 +120,23 @@ public class DbInitializer(
             });
         }
 
-        if (await scopeManager.FindByNameAsync("mango") == null)
+        // The mango scope's resources are every API's audience (ApiAudiences), the same set
+        // AuthorizationController puts in user tokens.
+        var mangoScope = await scopeManager.FindByNameAsync("mango");
+        if (mangoScope == null)
         {
-            await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
+            var descriptor = new OpenIddictScopeDescriptor
             {
                 Name = "mango",
-                DisplayName = "API Access",
-                Resources = { "mango" }
-            });
+                DisplayName = "API Access"
+            };
+            descriptor.Resources.UnionWith(ApiAudiences.All);
+            await scopeManager.CreateAsync(descriptor);
+        }
+        else
+        {
+            // Databases seeded before SEC-AUTH-002 hold the single resource "mango".
+            await SetResourcesAsync(mangoScope, ApiAudiences.All);
         }
 
         if (await scopeManager.FindByNameAsync("roles") == null)
@@ -245,6 +255,22 @@ public class DbInitializer(
                 Requirements = { Requirements.Features.ProofKeyForCodeExchange }
             });
         }
+    }
+
+    /// <summary>Makes the scope's resources exactly <paramref name="resources"/>, writing only on a difference.</summary>
+    private async Task SetResourcesAsync(object scope, IReadOnlyCollection<string> resources)
+    {
+        var current = await scopeManager.GetResourcesAsync(scope);
+        if (current.Length == resources.Count && resources.All(current.Contains))
+        {
+            return;
+        }
+
+        var descriptor = new OpenIddictScopeDescriptor();
+        await scopeManager.PopulateAsync(descriptor, scope);
+        descriptor.Resources.Clear();
+        descriptor.Resources.UnionWith(resources);
+        await scopeManager.UpdateAsync(scope, descriptor);
     }
 
     private async Task AddMissingPermissionAsync(object application, string permission)

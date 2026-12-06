@@ -40,11 +40,16 @@ test.describe('coupon admin endpoints through the gateway', () => {
         expect((await customer.put(`/api/coupons/${someId}/status`, { data: { isActive: true } })).status()).toBe(403);
     });
 
-    test('leave the lookup by code open to anonymous callers', async ({ gateway }) => {
+    // SEC-AUTH-002 OQ-1 (specs/token-audience/): the lookup needs a signed-in caller with the mango
+    // scope, so coupon codes cannot be probed anonymously.
+    test('refuse an anonymous lookup by code with 401, and answer a signed-in shopper', async ({ gateway }) => {
         const anonymous = await gateway();
+        const shopper = await gateway('customer');
+        const code = uniqueCouponCode('MISSING');
 
-        const response = await anonymous.get(`/api/coupons/${uniqueCouponCode('MISSING')}`);
+        expect((await anonymous.get(`/api/coupons/${code}`)).status()).toBe(401);
 
+        const response = await shopper.get(`/api/coupons/${code}`);
         expect(response.status()).toBe(200);
         expect(((await response.json()) as ResultModel<Coupon | null>).data).toBeNull();
     });
@@ -53,7 +58,7 @@ test.describe('coupon admin endpoints through the gateway', () => {
 test.describe('an admin manages a coupon through the API', () => {
     test('create, refuse duplicates and bad codes, change the discount, deactivate and reactivate', async ({ gateway }) => {
         const admin = await gateway('admin');
-        const anonymous = await gateway();
+        const shopper = await gateway('customer');
         const code = uniqueCouponCode('API');
 
         // Created upper-case, active, with a Location the lookup can resolve.
@@ -63,7 +68,7 @@ test.describe('an admin manages a coupon through the API', () => {
         const id = ((await created.json()) as ResultModel<string>).data;
 
         try {
-            expect(await lookUpCoupon(anonymous, code)).toMatchObject({ id, code, discountAmount: 2.5, isActive: true });
+            expect(await lookUpCoupon(shopper, code)).toMatchObject({ id, code, discountAmount: 2.5, isActive: true });
 
             const listed = ((await (await admin.get('/api/coupons')).json()) as ResultModel<Coupon[]>).data;
             expect(listed.find(c => c.id === id)).toMatchObject({ code, isActive: true });
@@ -86,18 +91,18 @@ test.describe('an admin manages a coupon through the API', () => {
 
             const updated = await admin.put(`/api/coupons/${id}`, { data: { discountAmount: 4 } });
             expect(updated.status(), await updated.text()).toBe(200);
-            expect(await lookUpCoupon(anonymous, code)).toMatchObject({ discountAmount: 4, isActive: true });
+            expect(await lookUpCoupon(shopper, code)).toMatchObject({ discountAmount: 4, isActive: true });
 
-            // Deactivated: the public lookup no longer knows it.
+            // Deactivated: the lookup no longer knows it.
             await setCouponStatus(admin, id, false);
-            expect(await lookUpCoupon(anonymous, code)).toBeNull();
+            expect(await lookUpCoupon(shopper, code)).toBeNull();
 
             // Changing the discount of an inactive coupon leaves it inactive.
             await admin.put(`/api/coupons/${id}`, { data: { discountAmount: 5 } });
-            expect(await lookUpCoupon(anonymous, code)).toBeNull();
+            expect(await lookUpCoupon(shopper, code)).toBeNull();
 
             await setCouponStatus(admin, id, true);
-            expect(await lookUpCoupon(anonymous, code)).toMatchObject({ discountAmount: 5, isActive: true });
+            expect(await lookUpCoupon(shopper, code)).toMatchObject({ discountAmount: 5, isActive: true });
         } finally {
             await setCouponStatus(admin, id, false);
         }
@@ -151,7 +156,7 @@ test.describe('the coupons page as an admin', () => {
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
         page.on('pageerror', error => errors.push(error.message));
 
-        const anonymous = await gateway();
+        const shopper = await gateway('customer');
         const code = uniqueCouponCode('UI');
 
         // Opened directly rather than via the home page: the seeded product images point at a
@@ -184,16 +189,16 @@ test.describe('the coupons page as an admin', () => {
             await modal.getByRole('button', { name: 'Save' }).click();
             await expect(modal).toBeHidden();
             await expect(row).toContainText('$3.00');
-            expect(await lookUpCoupon(anonymous, code)).toMatchObject({ discountAmount: 3 });
+            expect(await lookUpCoupon(shopper, code)).toMatchObject({ discountAmount: 3 });
 
             // Deactivate, then reactivate.
             await row.getByRole('button', { name: 'Deactivate', exact: true }).click();
             await expect(row.locator('.coupon-status')).toHaveText('Inactive');
-            expect(await lookUpCoupon(anonymous, code)).toBeNull();
+            expect(await lookUpCoupon(shopper, code)).toBeNull();
 
             await row.getByRole('button', { name: 'Activate', exact: true }).click();
             await expect(row.locator('.coupon-status')).toHaveText('Active');
-            expect(await lookUpCoupon(anonymous, code)).not.toBeNull();
+            expect(await lookUpCoupon(shopper, code)).not.toBeNull();
 
             // Leave it inactive, through the page.
             await row.getByRole('button', { name: 'Deactivate', exact: true }).click();

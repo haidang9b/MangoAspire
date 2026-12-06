@@ -66,7 +66,7 @@ The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`)
 | :--- | :--- | :--- | :--- |
 | `GET /api/settings` | Admin | — | `200`, `ResultModel<SettingDto[]>` ordered by key. |
 | `PUT /api/settings` | Admin | `{ "key": "...", "value": "..." }` | `200`, `ResultModel<SettingDto>` with the normalised value. `400`, `ResultModel<string>` for an unknown key, a value that does not parse as the setting's type (invariant culture, no thousands separators), or a negative reorder threshold. |
-| `GET /api/products/stock-levels` | Public | — | `200`, `ResultModel<StockLevelsDto>`: the reorder threshold, and every product's stock with `isLowStock` (stock strictly below the threshold), lowest first. Falls back to a threshold of 10 when the setting is missing or unparsable. |
+| `GET /api/products/stock-levels` | AdminOnly | — | `200`, `ResultModel<StockLevelsDto>`: the reorder threshold, and every product's stock with `isLowStock` (stock strictly below the threshold), lowest first. Falls back to a threshold of 10 when the setting is missing or unparsable. |
 
 `SettingDto` is `{ key, value, valueType }`. The gateway routes `/api/settings` to `products-api`.
 
@@ -75,8 +75,9 @@ admin role: the shared `Admin` policy in `Mango.Infrastructure`, which also guar
 and coupon admin.
 Without a token the endpoint answers `401`, and with a non-admin token `403`. `Products.API`
 validates tokens against `ServiceUrls:IdentityApp`, which the AppHost sets from the selected
-provider (Docker Compose sets `http://identity.api:8080`). Stock levels stay public, like the
-`stock` field `GET /api/products` already returns.
+provider (Docker Compose sets `http://identity.api:8080`). Stock levels are admin-only too
+(`AdminOnly`: the `mango` scope and the `Admin` role), through the `/api/products` group's default
+policy; only the admin inventory page reads them (SEC-AUTH-002).
 
 The PostgreSQL container runs with `-c wal_level=logical`. Debezium's `pgoutput` plugin requires logical decoding, and `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument instead.
 

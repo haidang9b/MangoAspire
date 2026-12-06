@@ -190,16 +190,20 @@ Stream retention is finite (`x-max-age: 30D`). When a consumer needs history old
 
 ```http
 POST /api/products/cdc-snapshots
+Authorization: Bearer <admin access token>
 Content-Type: application/json
 
 { "tables": ["public.products"] }
 ```
 
+The call needs an admin's access token (see the note below); without one it answers `401`, and a
+customer's token gets `403`.
+
 This inserts a row into `public.debezium_signal`, which the connector watches (`signal.enabled.channels=source`, `signal.data.collection=public.debezium_signal`). Debezium then re-emits every row of the named tables into the stream, interleaved with live changes and de-duplicated against its snapshot window.
 
 Crucially it does this **without dropping the replication slot or the offsets file**, so consumers that are already up to date are unaffected — their fence discards the re-read rows as stale. This replaces the old "delete the volume and re-snapshot everything" procedure.
 
-> The endpoint is currently **unauthenticated**, matching every other endpoint in Products.API (which has no authentication configured at all, not even on `DELETE /api/products/{id}`). It is an administrative operation and should be locked down when auth is added to that service.
+> The endpoint requires the `AdminOnly` policy (the `mango` scope plus the `Admin` role). It sits under `/api/products`, so the gateway's products route exposes it; the policy, not the gateway, is what keeps it administrative.
 
 ## Data transformation
 

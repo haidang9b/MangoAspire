@@ -59,6 +59,9 @@ sub-item, with each test or command in backticks:
 - [x] AC-15: Given the gateway is running, when the SPA calls `/api/settings` and
   `/api/products/stock-levels`, then both reach `Products.API`.
   - Evidence: `pnpm --dir tests/e2e test` against this branch's AppHost, 2026-12-05 -> 34 passed. Every `/api/settings` and `/api/products/stock-levels` test calls through `Mango.Gateway` (`https://localhost:7000`), and Playwright `stock levels stay public, cover the whole catalogue, lowest first, flagging stock strictly below the threshold` reaches `Products.API` anonymously. The SPA's axios client targets the same gateway.
+  - Superseded in part (2026-12-05): stock levels are now admin-only (`specs/token-audience/`, OQ-3).
+    That Playwright test is renamed "stock levels are admin-only, …" and reads them with the admin's
+    token; anonymous callers get 401. The gateway route this AC is about is unchanged.
 
 ## SPA
 

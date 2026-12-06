@@ -36,26 +36,70 @@ app.MapGroup("/api")
 ```
 
 ## Security Overview
-Endpoints interacting with sensitive resources (e.g., `Orders.API`, `ShoppingCart.API`) explicitly require Authorization headers matching specific policies and scopes provided by the active identity provider.
+Every business API validates bearer tokens through one shared extension, `AddMangoJwtAuthentication(configuration, audience)` in `Mango.Infrastructure/Extensions/JwtAuthenticationExtensions.cs`, paired with `UseAuthentication()` / `UseAuthorization()` in the service's `UseApiPipeline()`. Do not configure `AddJwtBearer` or authorization policies per service.
 
-The JWT `Authority` is never hardcoded. Each service reads it from `ServiceUrls:IdentityApp`, which `Mango.AppHost` sets to the endpoint of whichever provider the `IdentityType` switch selected — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch).
+The JWT `Authority` is never hardcoded. The extension reads it from `ServiceUrls:IdentityApp`, which `Mango.AppHost` sets to the endpoint of whichever provider the `IdentityType` switch selected — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). A service that validates tokens needs `.WithReference(identityRef)` and `ServiceUrls__IdentityApp` in `AppHost.cs`.
+
+### Shared policies
+Policy names are constants in `Mango.Core.Auth.AuthPolicies`; role names are in `Mango.Core.Auth.AuthRoles`.
+
+| Policy | Requires |
+|---|---|
+| `AuthPolicies.ApiScope` | An authenticated caller whose token carries the `mango` scope. |
+| `AuthPolicies.AdminOnly` | `ApiScope` plus the `Admin` role (ordinal match). |
+| `AuthorizationOptionsExtensions.AdminPolicy` (`"Admin"`) | The `mango` scope plus the admin role, in any letter case (see [Admin Policy](#admin-policy)). |
+
+`AddMangoJwtAuthentication()` registers all three.
+
+| Service | Anonymous | `ApiScope` | Admin (`AdminOnly` or `Admin`) |
+|---|---|---|---|
+| Products.API | `GET /api/products`, `GET /api/products/{id}`, `GET /api/catalog-types` (catalog browsing before sign-in) | — | `POST`/`PUT`/`DELETE /api/products`, `GET /api/products/stock-levels`, `POST /api/products/cdc-snapshots` (`AdminOnly`); `/api/settings` (`Admin`) |
+| Coupons.API | — | `GET /api/coupons/{code}` | list, create, update, set status (`Admin`) |
+| ShoppingCart.API, ChatAgent.App | — | all business routes | — |
+| Orders.API | — | `GET /api/orders`, `GET /api/orders/{id}` | — |
+| Mango.Orchestrators | — | — | `/api/checkout-health` (`Admin`) |
+
+Apply the policy to the **route group** and opt individual reads out with `.AllowAnonymous()`, so a route added to the group later is protected by default. `Products.API.Tests/Routes/RouteAuthorizationTests` fails if any route other than the known catalog reads is anonymous.
+
+`Admin` is granted only through the `SeedUsers` configuration. Self-registration in both identity providers always assigns `Customer`.
 
 ### Provider-Agnostic Scope Policies
-The two providers emit the `scope` claim differently: Duende issues one claim per scope, while OpenIddict issues a single space-delimited claim. Policies must accept both, so `ApiScope` splits on whitespace rather than matching a claim value exactly:
+The two providers emit the `scope` claim differently: Duende issues one claim per scope, while OpenIddict issues a single space-delimited claim. Policies must accept both, so the shared `RequireMangoScope()` policy-builder extension splits on whitespace rather than matching a claim value exactly:
 
 ```csharp
-options.AddPolicy("ApiScope", policy =>
-{
-    policy.RequireAuthenticatedUser();
-    // Duende emits one claim per scope; OpenIddict emits a single
-    // space-delimited scope claim. Accept both formats.
-    policy.RequireAssertion(context => context.User.FindAll("scope")
+public AuthorizationPolicyBuilder RequireMangoScope() => policy
+    .RequireAuthenticatedUser()
+    .RequireAssertion(context => context.User.FindAll("scope")
         .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        .Contains("mango"));
-});
+        .Contains(MangoScope));
 ```
 
-Use this pattern for any new scope-based policy. A plain `policy.RequireClaim("scope", "mango")` silently passes under Duende and fails under OpenIddict.
+Build any new scope-based policy on `RequireMangoScope()`. A plain `policy.RequireClaim("scope", "mango")` silently passes under Duende and fails under OpenIddict.
+
+### Token Audience
+Each API accepts only access tokens whose `aud` names that API (`ValidateAudience = true`). A token for another API only, or with no API audience, gets `401` before any policy runs. The audiences are constants in `Mango.Core.Auth.ApiAudiences`, and each service passes its own:
+
+| Service | Audience |
+|---|---|
+| Products.API | `products-api` |
+| Coupons.API | `coupons-api` |
+| ShoppingCart.API | `shoppingcart-api` |
+| Orders.API | `orders-api` |
+| ChatAgent.App | `chatagent-api` |
+| Mango.Orchestrators | `orchestrators-api` |
+
+```csharp
+services.AddMangoJwtAuthentication(configuration, ApiAudiences.Orders);
+```
+
+Both identity providers put **every** API audience in a token granted the `mango` scope, so the SPA's and Mango.Web's tokens work at every API, through the gateway or directly:
+
+- **Duende** (`Identity.API`): one `ApiResource` per audience, each holding the `mango` scope, built from `ApiAudiences` in `IdentityServerExtensions`. Tokens also carry Duende's static `{issuer}/resources` audience, which no API accepts.
+- **OpenIddict** (`OpenIdentity.App`): `AuthorizationController` sets `ApiAudiences.All` as the token's resources when its scopes include `mango`, on sign-in and on every code or refresh exchange. A code exchange carries no `scope` parameter, so the exchange reads the scopes granted in the code or refresh token. `DbInitializer` keeps the `mango` scope's resources equal to the same list, updating a database seeded before.
+
+Service-to-service calls (ShoppingCart → Coupons, ChatAgent → ShoppingCart and Coupons) forward the user's token with `AddAuthToken()`, which works because that token names every API. Client-credentials tokens name no API audience, so no API accepts them. A new API needs a constant in `ApiAudiences` (and in `All`); both providers then issue it.
+
+Tokens issued before audiences were validated name no API audience and get `401` until the client signs in again or refreshes its token.
 
 ### Admin Policy
 Admin-only endpoints use the shared `Admin` policy from `Mango.Infrastructure.Extensions.AuthorizationOptionsExtensions` (register it with `options.AddAdminPolicy()`, require it with `RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy)`): the `mango` scope (whitespace-split, as above) **and** the admin role. The role arrives as `role`, or as `ClaimTypes.Role` once JwtBearer maps inbound claims, and its letter case differs between providers, so the policy accepts either claim type and compares case-insensitively. Both providers put the role in the access token.
@@ -66,7 +110,7 @@ Base path `/api/coupons`, routed by the gateway's `coupons-route`. Every endpoin
 
 | Method | Path | Auth | Request | Response `data` |
 |--------|------|------|---------|-----------------|
-| `GET` | `/api/coupons/{code}` | anonymous | — | `CouponDto` (limits and uses left empty), or `null` if the code is unknown, inactive **or expired** |
+| `GET` | `/api/coupons/{code}` | `ApiScope` | — | `CouponDto` (limits and uses left empty), or `null` if the code is unknown, inactive **or expired** |
 | `GET` | `/api/coupons` | `Admin` | — | `CouponDto[]`, every coupon ordered by code, with its limits and counted uses |
 | `POST` | `/api/coupons` | `Admin` | `{ code, discountAmount, minOrderAmount?, expiresAt?, maxUses?, maxUsesPerUser? }` | new coupon id (`201 Created`) |
 | `PUT` | `/api/coupons/{id}` | `Admin` | `{ discountAmount, minOrderAmount?, expiresAt?, maxUses?, maxUsesPerUser? }` | `true` |
@@ -97,10 +141,11 @@ public record CouponRedemptionDto
 - **Rules:** a code is 1–50 characters from `[A-Za-z0-9_-]`, is stored upper-case, is unique ignoring case (checked by the handler; the unique index on the stored value catches two admins creating it at once, which also answers `400`), and cannot be changed after creation (carts hold it). `discountAmount` must be greater than 0 with at most 2 decimal places, since checkout subtracts it from the order total as-is. There is no delete: deactivate instead, because orders keep the code as text.
 - **Limits** (all optional; empty means none): `minOrderAmount` must be greater than `discountAmount`, with at most 2 decimal places; `maxUses` and `maxUsesPerUser` must be at least 1, and `maxUsesPerUser` no more than `maxUses`; `expiresAt` is any ISO 8601 time and is stored in UTC. An update replaces the discount and every limit together, so a limit left out is cleared.
 - **Separate writes:** the terms (discount and limits) and the active flag are changed by different endpoints, so an admin page that loaded one before another admin changed the other never writes it back.
-- **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code, an unknown id or a refused redemption; `401` without a token; `403` without the admin role or `mango` scope.
-- **Deactivation and expiry:** an inactive or expired coupon reads as unknown to the public lookup, so `ShoppingCart.API` refuses to apply it, and checkout refuses a cart that already holds it.
-- **Redemptions (internal):** `ShoppingCart.API`'s checkout calls `POST /api/coupon-redemptions` with the shopper's forwarded token, the cart id and the subtotal it computed from the catalogue. The handler locks the coupon row, then refuses (`400`) an unknown or inactive coupon ("no longer available"), an expired one, a subtotal below `minOrderAmount`, a discount that covers the whole subtotal, a coupon with no uses left, and a shopper who has used up `maxUsesPerUser`; otherwise it counts one use for the cart and returns the discount. The same cart counts once: an HTTP retry or double submit returns the counted use, even if the coupon was deactivated or expired in between (the subtotal rules still apply), and a cart whose use was given back is counted again. The shopper is the token's subject, never a body field. The path is outside `/api/coupons/{**catch-all}`, so the gateway does not route it; Coupons.API's own port must not be public, because any shopper token could count uses there (a service-only policy is SEC-AUTH-002). `ShoppingCart.API` turns a `400` into its own `400` with the same reason, and any other failure (an error status, no connection, a timeout, an open circuit) into `400` "Could not verify that coupon right now." There is no endpoint that gives a use back: Coupons.API does that itself when the checkout's order is cancelled (see [CHECKOUT_SAGA.md](../CHECKOUT_SAGA.md#coupon-uses)).
-- **DI:** `AddAuthentication().AddJwtBearer(...)` with `Authority` from `ServiceUrls:IdentityApp`, and `AddAuthorization(options => options.AddAdminPolicy())`; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped. The event bus (`AddRabbitMQEventBus("eventbus")`, subscribed to `OrderCancelledEvent` on `orders.events`), `IdentifiedBehavior` after `TxBehavior`, and `AddProcessedMessages<CouponDbContext>()` serve the give-back.
+- **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code, an unknown id or a refused redemption; `401` without a token or with a token that does not name `coupons-api`; `403` without the `mango` scope, or without the admin role on an admin endpoint.
+- **Lookup:** signed-in callers only (SEC-AUTH-002), so codes cannot be probed anonymously. ShoppingCart, the chat agent and both frontends call it with the user's token.
+- **Deactivation and expiry:** an inactive or expired coupon reads as unknown to the lookup by code, so `ShoppingCart.API` refuses to apply it, and checkout refuses a cart that already holds it.
+- **Redemptions (internal):** `ShoppingCart.API`'s checkout calls `POST /api/coupon-redemptions` with the shopper's forwarded token, the cart id and the subtotal it computed from the catalogue. The handler locks the coupon row, then refuses (`400`) an unknown or inactive coupon ("no longer available"), an expired one, a subtotal below `minOrderAmount`, a discount that covers the whole subtotal, a coupon with no uses left, and a shopper who has used up `maxUsesPerUser`; otherwise it counts one use for the cart and returns the discount. The same cart counts once: an HTTP retry or double submit returns the counted use, even if the coupon was deactivated or expired in between (the subtotal rules still apply), and a cart whose use was given back is counted again. The shopper is the token's subject, never a body field. The path is outside `/api/coupons/{**catch-all}`, so the gateway does not route it; Coupons.API's own port must not be public, because any shopper token could count uses there (SEC-AUTH-002 checks that the token names `coupons-api` but still forwards the shopper's; a service-only policy is a follow-up, SEC-AUTH-002 OQ-2 / REFACTOR-IDP-001). `ShoppingCart.API` turns a `400` into its own `400` with the same reason, and any other failure (an error status, no connection, a timeout, an open circuit) into `400` "Could not verify that coupon right now." There is no endpoint that gives a use back: Coupons.API does that itself when the checkout's order is cancelled (see [CHECKOUT_SAGA.md](../CHECKOUT_SAGA.md#coupon-uses)).
+- **DI:** `AddMangoJwtAuthentication(configuration, ApiAudiences.Coupons)`, which registers JwtBearer (`Authority` from `ServiceUrls:IdentityApp`) and the `ApiScope` and `Admin` policies; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped. The event bus (`AddRabbitMQEventBus("eventbus")`, subscribed to `OrderCancelledEvent` on `orders.events`), `IdentifiedBehavior` after `TxBehavior`, and `AddProcessedMessages<CouponDbContext>()` serve the give-back.
 - **Seeded codes:** `10OFF` to `40OFF` are demo data with a guessable pattern and allow one use per customer. Deactivate them on `/admin/coupons` in any real deployment.
 
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

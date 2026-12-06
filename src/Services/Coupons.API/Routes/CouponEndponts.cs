@@ -1,4 +1,5 @@
 ﻿using Coupons.API.Features.Coupons;
+using Mango.Core.Auth;
 using Mango.Infrastructure.Extensions;
 
 namespace Coupons.API.Routes;
@@ -9,11 +10,15 @@ public static class CouponEndponts
     {
         public WebApplication MapCouponEndpoints()
         {
+            // Every caller (ShoppingCart apply-coupon and checkout, the ChatAgent coupon plugin,
+            // Mango.Web's cart, the SPA cart) runs inside a signed-in request and forwards the
+            // user's token. Anonymous lookups would let anyone enumerate coupon codes.
             var routeGroupBuilder = app.MapGroup("/api/coupons")
-                .WithTags("Coupons");
+                .WithTags("Coupons")
+                .RequireAuthorization(AuthPolicies.ApiScope);
 
-            // Public: ShoppingCart, the chat agent and both frontends look coupons up by code.
-            // Inactive coupons answer with a null payload.
+            // Signed-in callers only (ApiScope, from the group): ShoppingCart, the chat agent and both
+            // frontends look coupons up by code. Inactive coupons answer with a null payload.
             routeGroupBuilder.MapGet("/{code}", async (string code, ISender sender) =>
             {
                 return await sender.SendAsync(new GetCoupon.Query

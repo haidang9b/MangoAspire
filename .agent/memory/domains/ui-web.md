@@ -36,10 +36,7 @@ Sticky via `position: sticky; top: 0; z-index: 1030`, with a 3px emerald bottom 
   ViewModel namespaces. **Never** reference `Duende.IdentityServer.Models.*` directly in a view —
   the project wraps them. Auth pages put `@using Identity.API.MainModule.Account` at the top.
 - Login and Register use the `.auth-card` centered layout (max-width 480–520px).
-- The `ViewBag.message` role `SelectList` **must be null-guarded**:
-  ```csharp
-  asp-items="@(ViewBag.message != null ? new SelectList(ViewBag.message) : new SelectList(Enumerable.Empty<string>()))"
-  ```
+- Register has no role picker (SEC-AUTH-001): new accounts always get `Customer`.
 
 ## `Mango.Web` view gotchas
 

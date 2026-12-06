@@ -32,19 +32,6 @@ public class CouponEndpointsTests
         policies.ShouldContain(AuthorizationOptionsExtensions.AdminPolicy);
     }
 
-    [Fact]
-    public void MapCouponEndpoints_When_LookupByCode_Then_StaysAnonymous()
-    {
-        // Arrange
-        var endpoint = FindEndpoint("GET", "/api/coupons/{code}");
-
-        // Act
-        var authorizeData = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>();
-
-        // Assert
-        authorizeData.ShouldBeEmpty();
-    }
-
     private static RouteEndpoint FindEndpoint(string method, string pattern)
     {
         var builder = WebApplication.CreateSlimBuilder();

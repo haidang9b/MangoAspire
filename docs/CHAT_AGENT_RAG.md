@@ -548,8 +548,13 @@ undisturbed:
 
 ```http
 POST /api/products/cdc-snapshots
+Authorization: Bearer <admin access token>
+Content-Type: application/json
+
 { "tables": ["public.products", "public.catalog_types"] }
 ```
+
+The endpoint is `AdminOnly`: send an admin's access token, or it answers `401` (`403` for a customer).
 
 See [CDC.md](CDC.md) for the full replay and backfill runbook.
 

@@ -99,15 +99,15 @@ var identityRef = useOpenIddict
 var launchProfileName = ShouldUseHttpForEndpoints() ? "http" : "https";
 var identityEndpoint = identityRef.GetEndpoint(launchProfileName);
 
+// Products and Coupons validate access tokens like every other API: Products for its admin
+// writes and /api/settings, Coupons for every lookup and its admin endpoints.
 var products = builder.AddProject<Projects.Products_API>("products-api")
     .WaitFor(productdb).WithReference(productdb)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
-    // /api/settings is admin-only, so Products.API validates tokens from the active provider.
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
-// The identity authority validates the admin endpoints' bearer tokens. The event bus brings
-// OrderCancelledEvent, which gives a failed checkout's coupon use back.
+// The event bus brings OrderCancelledEvent, which gives a failed checkout's coupon use back.
 var coupon = builder.AddProject<Projects.Coupons_API>("coupons-api")
     .WaitFor(coupondb)
     .WithReference(coupondb)

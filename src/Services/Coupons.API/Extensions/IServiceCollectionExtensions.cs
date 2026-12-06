@@ -1,11 +1,9 @@
-﻿using Mango.Core.Options;
+﻿using Mango.Core.Auth;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Coupons.API.Extensions;
 
@@ -46,20 +44,7 @@ public static class IServiceCollectionExtensions
 
         services.AddDocumentApi("Coupons API", "v1", "Coupons API");
 
-        var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
-            ?? new ServiceUrlsOptions();
-
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
-            {
-                options.Authority = serviceUrls.IdentityApp;
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateAudience = false
-                };
-            });
-
-        services.AddAuthorization(options => options.AddAdminPolicy());
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.Coupons);
 
         return services;
 

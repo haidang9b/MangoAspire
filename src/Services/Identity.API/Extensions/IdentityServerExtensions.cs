@@ -4,6 +4,7 @@ using Duende.IdentityServer.Services;
 using Identity.API.Initializer;
 using Identity.API.Models;
 using Identity.API.Services;
+using Mango.Core.Auth;
 using Mango.Core.Options;
 using Mango.Infrastructure.Extensions;
 
@@ -25,6 +26,14 @@ public static class IdentityServerExtensions
         var apiScopes = configuration.GetSection("IdentityServer:ApiScopes").Get<List<ApiScope>>() ?? new();
         var clients = configuration.GetSection("IdentityServer:Clients").Get<List<Client>>() ?? new();
 
+        // One API resource per business API, each holding the mango scope: a token granted mango
+        // names every API in "aud", and each API accepts only tokens naming its own audience. Built
+        // from the shared constants, not sd.json, so the names cannot drift from what the APIs and
+        // OpenIdentity.App use.
+        var apiResources = ApiAudiences.All
+            .Select(audience => new ApiResource(audience) { Scopes = { JwtAuthenticationExtensions.MangoScope } })
+            .ToList();
+
         foreach (var client in clients)
         {
             foreach (var secret in client.ClientSecrets)
@@ -43,6 +52,7 @@ public static class IdentityServerExtensions
         })
         .AddInMemoryIdentityResources(identityResources)
         .AddInMemoryApiScopes(apiScopes)
+        .AddInMemoryApiResources(apiResources)
         .AddInMemoryClients(clients)
         .AddAspNetIdentity<ApplicationUser>()
         .AddProfileService<ProfileService>()

@@ -38,6 +38,8 @@ changes the threshold on a settings page, and the chart reflects it on the next 
 - Stock history or trends.
 - Authentication on the catalogue endpoints (`/api/products`, including stock levels), which stay
   public (see Constraints).
+  - Superseded for stock levels (2026-12-05): SEC-AUTH-001 protects the `/api/products` group by
+    default, and SEC-AUTH-002 decided stock levels are admin-only (`specs/token-audience/`, OQ-3).
 - Filtering or paging the chart.
 
 ### Anti-goals
@@ -67,6 +69,9 @@ changes the threshold on a settings page, and the chart reflects it on the next 
     the rest of `Products.API`.
   - The catalogue endpoints stay public. The existing `PUT /api/products` and
     `DELETE /api/products/{id}` are still open; closing them is separate work.
+    - Superseded (2026-12-05): SEC-AUTH-001 put `AdminOnly` on the `/api/products` group, which
+      closes the product writes and, by SEC-AUTH-002's OQ-3 (`specs/token-audience/`), stock levels.
+      Only the catalogue reads stay anonymous.
 - 34 seeded products. Returning all products unpaged is fine at this size.
 
 ## Approaches

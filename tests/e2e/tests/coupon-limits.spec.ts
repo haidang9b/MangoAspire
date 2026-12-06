@@ -183,13 +183,13 @@ test.describe('coupon limits are enforced at checkout', () => {
     test('an expired coupon is unknown to the lookup and refused by the cart (AC-4)', async ({ gateway }) => {
         const admin = await gateway('admin');
         const customer = await gateway('customer');
-        const anonymous = await gateway();
         const product = await findProductInStock(customer);
         const code = uniqueCouponCode('OLD');
         const id = await createCoupon(admin, code, 1, { expiresAt: new Date(Date.now() - 60_000).toISOString() });
 
         try {
-            expect(await lookUpCoupon(anonymous, code)).toBeNull();
+            // A signed-in shopper: the lookup refuses anonymous callers since SEC-AUTH-002.
+            expect(await lookUpCoupon(customer, code)).toBeNull();
 
             await emptyCart(customer, 'customer');
             await addToCart(customer, product, 1);

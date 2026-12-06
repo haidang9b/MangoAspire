@@ -1,13 +1,11 @@
-﻿using Mango.Core.Options;
+﻿using Mango.Core.Auth;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Orders.API.Behaviours;
 
 namespace Orders.API.Extensions;
@@ -53,32 +51,7 @@ public static class IServiceCollectionExtensions
 
         services.AddCurrentUserContext();
 
-        // Configure ServiceUrls options
-        var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
-            ?? new ServiceUrlsOptions();
-
-        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
-            {
-                options.Authority = serviceUrls.IdentityApp;
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateAudience = false
-                };
-            });
-
-        services.AddAuthorization(options =>
-        {
-            options.AddPolicy("ApiScope", policy =>
-            {
-                policy.RequireAuthenticatedUser();
-                // Duende emits one claim per scope; OpenIddict emits a single
-                // space-delimited scope claim. Accept both formats.
-                policy.RequireAssertion(context => context.User.FindAll("scope")
-                    .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                    .Contains("mango"));
-            });
-        });
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.Orders);
 
         return services;
     }
