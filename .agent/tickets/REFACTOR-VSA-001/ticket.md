@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-VSA-001
 kind: refactor
-status: in_progress
+status: awaiting_approval
 priority: low
 createdUtc: 2026-12-06T09:32:58Z
-updatedUtc: 2026-12-06T10:05:00Z
+updatedUtc: 2026-12-06T10:04:16Z
 completedUtc: null
 tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
 ---
@@ -56,7 +56,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 | Leftovers | `MainModule/TestUsers.cs` (+ commented refs in `AccountController`), `ShoppingCart.API/Dtos/CheckoutHeaderDto.cs`, `Mango.RestApis/Requests/CheckOutCartRequestDto.cs` | Deleted |
 | `.gitignore` | `.claude/worktrees/` not ignored | Ignored |
 | Front-end libraries | `wwwroot/lib` ×3 (Bootstrap 5.1.0 unused everywhere; jQuery 3.6.0, jquery-validation 1.17.0, unobtrusive 4.0.0 loaded only by Mango.Web) | Identity.API and OpenIdentity.App: `wwwroot/lib` and the never-rendered `_ValidationScriptsPartial.cshtml` deleted. Mango.Web: jsDelivr with SRI, like its Bootstrap 5.3.3 and Font Awesome: jQuery 3.7.1, jquery-validation 1.22.1, unobtrusive 4.0.0 (OQ-1) |
-| `Program.cs` | 7 services subscribe inline (19–30 lines); Orchestrators also registers saga services there | `builder.AddIntegrationEvents()` in a new `Extensions/IntegrationEventsExtensions.cs` per service; every `Program.cs` ≤ 15 lines, no commented-out code |
+| `Program.cs` | 7 services subscribe inline (19–30 lines); Orchestrators also registers saga services there | `builder.AddIntegrationEvents()` in a new `Extensions/IntegrationEventsExtensions.cs` per service; Orchestrators' saga services in `AddServices`; every `Program.cs` ≤ 15 lines, no commented-out code |
 | Validators | none for `DeleteProduct`, `RemoveCoupon` | `DeleteProduct.Command.Validator` (`Id` not empty); `RemoveCoupon` gets a `UserId` set by the route from `ICurrentUserContext`, validated not empty (OQ-2) |
 | Ad-hoc failure results | `CancelOrder`, `CompleteOrder`, `ProcessPayment`, `ReserveProductStock` | Kept, each reached only from the bus; reason in a code comment and in `architecture.md` (Decisions) |
 | Orders | own `Behaviours/TransactionBehavior.cs`; `Intergrations/` | shared `TxBehavior`; `Integrations/` (folder and namespace) |
@@ -108,30 +108,35 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [x] Record the baseline build warnings (106 on `df3db7e`)
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three parallel tickets would conflict on it (lead brief)
   - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end
-- [ ] **Step 2 — Execute**
-  - [ ] Remove `EventBus.ServiceBus`, its packages and every commented-out reference
-  - [ ] Delete `TestUsers.cs`, `CheckoutHeaderDto.cs`, `CheckOutCartRequestDto.cs`; ignore `.claude/worktrees/`
-  - [ ] Front-end libraries per OQ-1
-  - [ ] `AddIntegrationEvents()` per service, thin `Program.cs`, registration tests
-  - [ ] `DeleteProduct` and `RemoveCoupon` validators with tests (OQ-2)
-  - [ ] Orders: shared `TxBehavior`, `Integrations/` rename
-  - [ ] Saga-step failure results: verdict comments
-  - [ ] Playwright `tests/e2e/tests/identity-pages.spec.ts` (AC-6, lead note 2), typecheck, README table
-  - [ ] Identity.API exception types
-  - [ ] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
+- [x] **Step 2 — Execute**
+  - [x] Remove `EventBus.ServiceBus`, its packages and every commented-out reference
+  - [x] Delete `TestUsers.cs`, `CheckoutHeaderDto.cs`, `CheckOutCartRequestDto.cs`; ignore `.claude/worktrees/`
+  - [x] Front-end libraries per OQ-1 (plus Mango.Web's wrong Bootstrap bundle hash, AC-16)
+  - [x] `AddIntegrationEvents()` per service, thin `Program.cs`, registration tests
+  - [x] `DeleteProduct` and `RemoveCoupon` validators with tests (OQ-2)
+  - [x] Orders: shared `TxBehavior`, `Integrations/` rename
+  - [x] Saga-step failure results: verdict comments
+  - [x] Playwright `tests/e2e/tests/identity-pages.spec.ts` (AC-6, lead note 2), typecheck, README table
+  - [x] Identity.API exception types
+  - [x] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
 - [ ] **Step 3 — Verification**
-  - [ ] Build/tests green with behavior unchanged
-  - [ ] No new compiler warnings against the baseline (fix-warnings)
-  - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean
-  - [ ] ACs ticked with evidence; e2e-only ACs marked `lead e2e`
-- [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if the refactor changes documented structure
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+  - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln`: 918 passed, 0 failed
+  - [x] No new compiler warnings against the baseline (fix-warnings) — 106 before and after, identical by file and code
+  - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean — `-Check` OK; whole-solution format reports 20 findings, all pre-existing on `origin/master` in files this branch does not touch (see Gotchas); `--include` the 40 changed `.cs` files -> exit 0
+  - [x] ACs ticked with evidence; e2e-only ACs marked `lead e2e` — AC-6 waits on the lead's e2e
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs`, if the refactor changes documented structure — `a7c53b3`
+  - [x] Conventional commit created — see Commits
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` — `83b81d4`
+  - [x] ~~Set `completed`~~ — skipped: left `awaiting_approval` for the lead's review and e2e (lead brief)
 
 ## Links
 - Branch: `refactor/REFACTOR-VSA-001-cleanup-and-rules`
-- Commits:
+- Commits: `7231632`, `7fb45d1` (spec), `d3657df` (Service Bus), `a1821e8` (leftovers),
+  `7970eab` (front-end libraries), `e2cc444`, `1c4931d` (`AddIntegrationEvents`), `40aaa26`
+  (validators), `62b4097` (Orders), `8955a6d` (saga verdicts), `2f23b48` (Identity exceptions),
+  `97d3037` (e2e spec), `83b81d4` (memory, rules, skill), `a7c53b3` (docs), `c1c8f85` (Bootstrap
+  hash)
 - PRs:
 - Files: `src/EventBus.ServiceBus/`, `MangoAspire.sln`, `Directory.Packages.props`,
   `src/Mango.AppHost/AppHost.cs`, `src/Mango.AppHost/Mango.AppHost.csproj`,
@@ -151,8 +156,13 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `src/Services/{Identity.API,OpenIdentity.App}/Views/Shared/_ValidationScriptsPartial.cshtml`,
   `.gitignore`, tests under `tests/Services/*/Extensions/` and `Features/`,
   `tests/e2e/tests/identity-pages.spec.ts` (new), `tests/e2e/README.md`
-- Docs: `specs/vsa-cleanup/`
-- Memory:
+- Docs: `specs/vsa-cleanup/`; `docs/EVENT_BUS.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`,
+  `docs/ARCHITECTURE.md`, `docs/architecture/overview.md`, `docs/OBSERVABILITY.md`,
+  `docs/PACKAGE_MANAGEMENT.md`, `README.md`, `tests/e2e/README.md`
+- Memory: `.agent/memory/architecture.md`, `.agent/memory/stack.md`,
+  `.agent/memory/domains/checkout-saga.md`, `.agent/memory/domains/ui-web.md`; rule
+  `.claude/rules/backend.md`; skill `.claude/skills/add-feature-slice/` (SKILL.md and two
+  references; wording only, evals not re-run)
 
 ## Decisions
 - **One ticket, two backlog sections** (user, 2026-12-06): CHORE-CLEANUP-001 is absorbed here.
@@ -181,8 +191,11 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 - **Extension method:** `builder.AddIntegrationEvents()` on `IHostApplicationBuilder`, not
   `app.SubscribeIntegrationEvents()`: subscriptions are service registrations and must run before
   `Build()`. `IHostApplicationBuilder` lets the tests use `Host.CreateApplicationBuilder()` like
-  `ConsumerHealthCheckRegistrationTests`. Orchestrators' saga registrations move into the same
-  method, because the handlers it subscribes are what use them.
+  `ConsumerHealthCheckRegistrationTests`. Each service keeps its own extension style (classic
+  `this` or a C# 14 extension block).
+- **Orchestrators' saga registrations go to `AddServices`, not `AddIntegrationEvents()`** (changed
+  from the plan while implementing): `SagaTimeoutSweeper`, registered in `AddServices`, resolves
+  `ISagaRepository` and `ICheckoutSagaOrchestrator` too, so they belong beside it.
 - **ChatAgent `Program.cs`** keeps `SeedKnowledgeBaseAsync()` and `MapGroup("/api").MapChatRoutes()`
   (startup and routing; moving the route map into `UseApiPipeline` would edit B's file).
 - **`TxBehavior` unchanged.** Orders' copy did the same work (ReadCommitted, execution strategy,
@@ -195,6 +208,14 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 - **Merge order** (lead, 2026-12-06): this branch merges first; REFACTOR-CONFIG-001 merges it and
   re-applies its resource-name constant in the new `IntegrationEventsExtensions.cs` files. The
   `"eventbus"` lines move here unchanged.
+- **Mango.Web's Bootstrap bundle hash fixed, the identity layouts' left** (found while verifying
+  SRI, appended as AC-16): the `integrity` value in all three layouts matched only the first 26
+  characters of the served file's hash, so browsers refused the Bootstrap JS bundle. Mango.Web is
+  where this ticket owns the CDN assets, so it is corrected there; the identity pages must not change
+  in this ticket, so their copies are a follow-up.
+- **`dotnet format` findings not fixed:** 20 CHARSET/FINALNEWLINE findings sit in files this branch
+  does not touch (some, such as `Mango.Core/Options/OpenIdConnectOptions.cs`, are likely in
+  REFACTOR-CONFIG-001's way); fixing them here would only cause merge conflicts.
 - **AC-6 by a read-only e2e spec** (lead, 2026-12-06): `identity-pages.spec.ts` opens the login and
   register pages signed out and checks their fields and that no request to the provider's own origin
   failed; it submits nothing, so no account is created per run.
@@ -212,6 +233,12 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   (fixing it changes the look); follow-up.
 - Both identity apps' `Views/Shared/Redirect.cshtml` load `~/js/signin-redirect.js`, which neither
   app ships. Follow-up.
+- `dotnet format --verify-no-changes MangoAspire.sln` is not clean on `origin/master`: 20 findings
+  (missing BOM or final newline) in untouched files, for example `OpenIdentity.App/Program.cs`. Check
+  a change by filtering the findings to the files it touches.
+- On Windows, Git Bash `sed -i` rewrites CRLF files with LF; git normalises on commit (`* text=auto`),
+  but `dotnet format` then flags WHITESPACE on the working copy. Re-check the working copy, not the
+  commit.
 
 ## Follow-ups
 Found while re-confirming the evidence; not fixed here (lead, 2026-12-06).
@@ -221,6 +248,15 @@ Found while re-confirming the evidence; not fixed here (lead, 2026-12-06).
   pages render with `site.css` only. Fix: allow those origins (with SRI) and move or hash the inline
   script, or self-host them; check the look under both providers. Candidate home: SEC-HARDEN-001 or
   REFACTOR-IDP-001.
+- **Wrong Bootstrap bundle SRI in the identity apps.** `Views/Shared/_Layout.cshtml` in Identity.API
+  and OpenIdentity.App carries `sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T…`, which does not match
+  `bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js` (`…NkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz`),
+  so the bundle never runs there (on Identity.API the CSP blocks it anyway). Fixed in Mango.Web
+  (AC-16). Fix with the CSP follow-up above, and check the pages under both providers.
+- **`dotnet format` is not clean on master:** 20 CHARSET/FINALNEWLINE findings in untouched files
+  (Identity.API view models, OpenIdentity.App models and `Program.cs`, ChatAgent plugin interfaces,
+  `Mango.Core/Options/OpenIdConnectOptions.cs`, two DTOs, two Mango.Web files). Candidate home:
+  CI-GATE-001, which adds the format gate.
 - **`js/signin-redirect.js` is missing in both identity apps.** `Views/Shared/Redirect.cshtml` in
   Identity.API and OpenIdentity.App loads `~/js/signin-redirect.js`, which neither `wwwroot/js`
   contains, so the native-client redirect page has no script (404). Fix: add the quickstart's
@@ -244,3 +280,8 @@ pre-authorisation, to be confirmed at plan approval.
 - Wrote the spec and OQs; stopped for lead approval.
 - Lead approved the plan with OQ-1 and OQ-2 as decided, asked for a read-only identity-pages e2e
   spec for AC-6, set the merge order (this branch first) and asked for the two follow-ups above.
+- Implemented Steps 2–4 in 13 commits. SRI hashes from jsDelivr, byte-compared with unpkg (and
+  jQuery with code.jquery.com); re-checking every CDN script found the wrong Bootstrap bundle hash
+  (AC-16). Build: 106 warnings before and after, identical by file and code. Tests: 918 passed.
+  `-Check` OK. Format: 20 pre-existing findings, none in a changed file. e2e spec typechecked, not
+  run (lead). Status left `awaiting_approval` for lead review and e2e.

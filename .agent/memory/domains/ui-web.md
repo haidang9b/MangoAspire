@@ -23,6 +23,10 @@ The MVC/Razor side of the product. The React SPA is separate — see
   sends `default-src 'self'`, so the jsDelivr Bootstrap, Font Awesome, Google Fonts and the inline
   theme script in its layout do not load; its pages render with `site.css` only. OpenIdentity.App and
   Mango.Web send no CSP. Open follow-up in REFACTOR-VSA-001.
+- **The identity layouts' Bootstrap bundle `integrity` is wrong** (`…NkmXc4s9bIOgUxi8T…`; the served
+  5.3.3 file is `…NkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz`), so the bundle never runs there.
+  Mango.Web's was corrected in REFACTOR-VSA-001. Verify an SRI value by hashing the served file
+  (`curl … | openssl dgst -sha384 -binary | openssl base64 -A`); never copy one from memory.
 
 ## CSS architecture
 

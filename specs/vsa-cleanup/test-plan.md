@@ -25,6 +25,7 @@ rendering is covered by the lead's e2e run (Manual column) and by greps over the
 | AC-13 |              |             |      x     |        |
 | AC-14 |              |             |      x     |        |
 | AC-15 |              |             |      x     |        |
+| AC-16 |              |             |      x     |   x    |
 
 ## Scenarios
 - Priority 1 (main flow / required fields):
@@ -48,7 +49,9 @@ rendering is covered by the lead's e2e run (Manual column) and by greps over the
   - Lead e2e: delete a product as admin; apply and remove a coupon.
 - Priority 4 (UI / rare):
   - Mango.Web product create/edit forms show client-side validation messages (lead, manual).
-  - SRI hashes: computed from the jsDelivr file and compared byte for byte with unpkg's copy.
+  - SRI hashes: computed from the jsDelivr file and compared byte for byte with unpkg's copy;
+    re-checked for every CDN script in Mango.Web's views, which found the wrong Bootstrap bundle
+    hash (AC-16).
 
 ## Risks
 - No browser test covers Mango.Web, so a jquery-validation 1.22 regression would only show in the

@@ -26,7 +26,9 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 - Format: `dotnet format MangoAspire.sln` · verify:
   `dotnet format --verify-no-changes MangoAspire.sln`. The whole-solution verify already fails on
   master (about 25 findings: `CHARSET` on files saved without a BOM, `ASP0019` in Identity.API), so
-  verify a change with `--include <changed files>`. New `.cs` files need a UTF-8 BOM.
+  verify a change with `--include <changed files>`. New `.cs` files need a UTF-8 BOM. Git Bash
+  `sed -i` rewrites CRLF working files as LF: the commit is fine (`* text=auto`), but the verify
+  then reports WHITESPACE on the working copy.
 - Test all: `dotnet test MangoAspire.sln`
 - One project: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj`
 - One method: `dotnet test <proj> --filter "FullyQualifiedName~ClassName.MethodName"`
