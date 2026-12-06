@@ -20,7 +20,13 @@ public class GetCoupons
                         Id = coupon.Id,
                         Code = coupon.Code,
                         DiscountAmount = coupon.DiscountAmount,
-                        IsActive = coupon.IsActive
+                        IsActive = coupon.IsActive,
+                        MinOrderAmount = coupon.MinOrderAmount,
+                        ExpiresAt = coupon.ExpiresAt,
+                        MaxUses = coupon.MaxUses,
+                        MaxUsesPerUser = coupon.MaxUsesPerUser,
+                        // Uses given back after a failed checkout no longer count.
+                        UsedCount = coupon.Redemptions.Count(r => r.ReleasedAt == null)
                     })
                     .ToListAsync(cancellationToken);
 

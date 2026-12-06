@@ -3,12 +3,19 @@ import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Modal, TextBox } from '@/components';
 import { useApi } from '@/hooks/useApi';
+import type { CouponTerms } from '@/api/couponsApi';
 import type { Coupon } from '@/types';
 import { getErrorMessage } from './couponErrors';
 
 interface CouponFormData {
     code: string;
     discountAmount: number;
+    /** The optional limits stay text until submit, so an empty box means "no limit", not NaN. */
+    minOrderAmount: string;
+    /** A datetime-local value, in the admin's own time zone. */
+    expiresAt: string;
+    maxUses: string;
+    maxUsesPerUser: string;
 }
 
 export interface CouponFormModalProps {
@@ -30,6 +37,18 @@ const CODE_PATTERN = /^[A-Za-z0-9_-]+$/;
 /** Whole cents only. Compared with a tolerance because 2.55 * 100 is 254.99999999999997 in floating point. */
 const hasAtMostTwoDecimals = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-9;
 
+/** An empty optional box is "no limit" (null); anything else is the number typed (NaN if it is not one). */
+const optionalNumber = (value: string): number | null => (value.trim() === '' ? null : Number(value));
+
+const isUseCount = (value: number) => Number.isInteger(value) && value >= 1;
+
+/** A UTC timestamp as a datetime-local value in the browser's time zone. */
+function toLocalInputValue(iso: string): string {
+    const date = new Date(iso);
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function CouponFormModal({ editing, existingCodes, onClose, onSaved }: CouponFormModalProps) {
     const { coupons: couponsService } = useApi();
     const { t } = useTranslation();
@@ -41,15 +60,32 @@ export function CouponFormModal({ editing, existingCodes, onClose, onSaved }: Co
         handleSubmit,
         formState: { errors, isSubmitting },
     } = useForm<CouponFormData>({
-        defaultValues: { code: editing?.code ?? '', discountAmount: editing?.discountAmount },
+        // Editing starts from the saved terms: the update replaces them all, so a limit left out
+        // would be cleared.
+        defaultValues: {
+            code: editing?.code ?? '',
+            discountAmount: editing?.discountAmount,
+            minOrderAmount: editing?.minOrderAmount?.toString() ?? '',
+            expiresAt: editing?.expiresAt ? toLocalInputValue(editing.expiresAt) : '',
+            maxUses: editing?.maxUses?.toString() ?? '',
+            maxUsesPerUser: editing?.maxUsesPerUser?.toString() ?? '',
+        },
     });
 
     const onSubmit = async (form: CouponFormData) => {
         setError(null);
+        const terms: CouponTerms = {
+            discountAmount: form.discountAmount,
+            minOrderAmount: optionalNumber(form.minOrderAmount),
+            // The admin types local time; the API stores UTC.
+            expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
+            maxUses: optionalNumber(form.maxUses),
+            maxUsesPerUser: optionalNumber(form.maxUsesPerUser),
+        };
         try {
             const result = editing
-                ? await couponsService.updateCoupon(editing.id, { discountAmount: form.discountAmount })
-                : await couponsService.createCoupon({ code: form.code, discountAmount: form.discountAmount });
+                ? await couponsService.updateCoupon(editing.id, terms)
+                : await couponsService.createCoupon({ code: form.code, ...terms });
 
             if (result.isError) {
                 setError(result.errorMessage ?? t('admin.coupons.saveFailed'));
@@ -118,6 +154,71 @@ export function CouponFormModal({ editing, existingCodes, onClose, onSaved }: Co
                         valueAsNumber: true,
                         validate: (value: number) =>
                             (Number.isFinite(value) && value > 0 && hasAtMostTwoDecimals(value)) || t('admin.coupons.discountInvalid'),
+                    })}
+                />
+
+                <p className="coupon-form__hint">{t('admin.coupons.limitsHint')}</p>
+
+                <TextBox
+                    id="cm-min-order"
+                    label={t('admin.coupons.minOrderAmount')}
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    error={errors.minOrderAmount?.message}
+                    {...register('minOrderAmount', {
+                        // Above the discount: checkout refuses a discount that covers the whole
+                        // order, so a lower minimum would refuse every order at the minimum.
+                        validate: (value: string, form: CouponFormData) => {
+                            const minimum = optionalNumber(value);
+                            return minimum === null
+                                || (Number.isFinite(minimum) && minimum > form.discountAmount && hasAtMostTwoDecimals(minimum))
+                                || t('admin.coupons.minOrderInvalid');
+                        },
+                    })}
+                />
+
+                <TextBox
+                    id="cm-expires"
+                    label={t('admin.coupons.expiresAtLabel')}
+                    type="datetime-local"
+                    error={errors.expiresAt?.message}
+                    {...register('expiresAt', {
+                        validate: (value: string) =>
+                            value === '' || !Number.isNaN(new Date(value).getTime()) || t('admin.coupons.expiresInvalid'),
+                    })}
+                />
+
+                <TextBox
+                    id="cm-max-uses"
+                    label={t('admin.coupons.maxUses')}
+                    type="number"
+                    step="1"
+                    min="1"
+                    error={errors.maxUses?.message}
+                    {...register('maxUses', {
+                        validate: (value: string) => {
+                            const maxUses = optionalNumber(value);
+                            return maxUses === null || isUseCount(maxUses) || t('admin.coupons.maxUsesInvalid');
+                        },
+                    })}
+                />
+
+                <TextBox
+                    id="cm-max-uses-per-user"
+                    label={t('admin.coupons.maxUsesPerUser')}
+                    type="number"
+                    step="1"
+                    min="1"
+                    error={errors.maxUsesPerUser?.message}
+                    {...register('maxUsesPerUser', {
+                        validate: (value: string, form: CouponFormData) => {
+                            const perUser = optionalNumber(value);
+                            const maxUses = optionalNumber(form.maxUses);
+                            return perUser === null
+                                || (isUseCount(perUser) && (maxUses === null || Number.isNaN(maxUses) || perUser <= maxUses))
+                                || t('admin.coupons.maxUsesPerUserInvalid');
+                        },
                     })}
                 />
 

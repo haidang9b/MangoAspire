@@ -4,6 +4,12 @@ public class OrderHeader : EntityBase<Guid>
 {
     public required string UserId { get; set; }
 
+    /// <summary>
+    /// The ShoppingCart cart that checked out. Sent back on <c>OrderCancelledEvent</c> so Coupons.API
+    /// can give that checkout's coupon use back; null on orders from before BUG-COUPON-001.
+    /// </summary>
+    public Guid? CartId { get; set; }
+
     public required string CouponCode { get; set; }
 
     public decimal OrderTotal { get; set; }

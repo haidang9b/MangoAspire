@@ -28,6 +28,7 @@ public static class WebApplicationExtensions
 
         app.MapDefaultEndpoints();
         app.MapCouponEndpoints();
+        app.MapCouponRedemptionEndpoints();
 
         return app;
     }

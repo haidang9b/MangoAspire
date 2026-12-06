@@ -66,11 +66,12 @@ Base path `/api/coupons`, routed by the gateway's `coupons-route`. Every endpoin
 
 | Method | Path | Auth | Request | Response `data` |
 |--------|------|------|---------|-----------------|
-| `GET` | `/api/coupons/{code}` | anonymous | — | `CouponDto`, or `null` if the code is unknown **or inactive** |
-| `GET` | `/api/coupons` | `Admin` | — | `CouponDto[]`, every coupon ordered by code |
-| `POST` | `/api/coupons` | `Admin` | `{ code, discountAmount }` | new coupon id (`201 Created`) |
-| `PUT` | `/api/coupons/{id}` | `Admin` | `{ discountAmount }` | `true` |
+| `GET` | `/api/coupons/{code}` | anonymous | — | `CouponDto` (limits and uses left empty), or `null` if the code is unknown, inactive **or expired** |
+| `GET` | `/api/coupons` | `Admin` | — | `CouponDto[]`, every coupon ordered by code, with its limits and counted uses |
+| `POST` | `/api/coupons` | `Admin` | `{ code, discountAmount, minOrderAmount?, expiresAt?, maxUses?, maxUsesPerUser? }` | new coupon id (`201 Created`) |
+| `PUT` | `/api/coupons/{id}` | `Admin` | `{ discountAmount, minOrderAmount?, expiresAt?, maxUses?, maxUsesPerUser? }` | `true` |
 | `PUT` | `/api/coupons/{id}/status` | `Admin` | `{ isActive }` | `true` |
+| `POST` | `/api/coupon-redemptions` | authenticated | `{ code, cartId, subtotal }` | `CouponRedemptionDto` |
 
 ```csharp
 public record CouponDto
@@ -79,13 +80,27 @@ public record CouponDto
     public required string Code { get; set; }
     public decimal DiscountAmount { get; set; }
     public bool IsActive { get; set; }
+    public decimal? MinOrderAmount { get; set; }   // null: no minimum
+    public DateTime? ExpiresAt { get; set; }       // UTC; null: never expires
+    public int? MaxUses { get; set; }              // admin list only; null: no total limit
+    public int? MaxUsesPerUser { get; set; }       // admin list only; null: no per-customer limit
+    public int? UsedCount { get; set; }            // admin list only; uses given back are not counted
+}
+
+public record CouponRedemptionDto
+{
+    public required string Code { get; init; }
+    public decimal DiscountAmount { get; init; }
 }
 ```
 
 - **Rules:** a code is 1–50 characters from `[A-Za-z0-9_-]`, is stored upper-case, is unique ignoring case (checked by the handler; the unique index on the stored value catches two admins creating it at once, which also answers `400`), and cannot be changed after creation (carts hold it). `discountAmount` must be greater than 0 with at most 2 decimal places, since checkout subtracts it from the order total as-is. There is no delete: deactivate instead, because orders keep the code as text.
-- **Separate writes:** the discount and the active flag are changed by different endpoints, so an admin page that loaded one value before another admin changed it never writes it back.
-- **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code or an unknown id; `401` without a token; `403` without the admin role or `mango` scope.
-- **Deactivation:** an inactive coupon reads as unknown to the public lookup, so `ShoppingCart.API` refuses to apply it and refuses checkout for a cart that already holds it.
-- **DI:** `AddAuthentication().AddJwtBearer(...)` with `Authority` from `ServiceUrls:IdentityApp`, and `AddAuthorization(options => options.AddAdminPolicy())`; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped.
+- **Limits** (all optional; empty means none): `minOrderAmount` must be greater than `discountAmount`, with at most 2 decimal places; `maxUses` and `maxUsesPerUser` must be at least 1, and `maxUsesPerUser` no more than `maxUses`; `expiresAt` is any ISO 8601 time and is stored in UTC. An update replaces the discount and every limit together, so a limit left out is cleared.
+- **Separate writes:** the terms (discount and limits) and the active flag are changed by different endpoints, so an admin page that loaded one before another admin changed the other never writes it back.
+- **Status codes:** `400` with a `ResultModel` whose `errorMessage` explains a validation failure, a duplicate code, an unknown id or a refused redemption; `401` without a token; `403` without the admin role or `mango` scope.
+- **Deactivation and expiry:** an inactive or expired coupon reads as unknown to the public lookup, so `ShoppingCart.API` refuses to apply it, and checkout refuses a cart that already holds it.
+- **Redemptions (internal):** `ShoppingCart.API`'s checkout calls `POST /api/coupon-redemptions` with the shopper's forwarded token, the cart id and the subtotal it computed from the catalogue. The handler locks the coupon row, then refuses (`400`) an unknown or inactive coupon ("no longer available"), an expired one, a subtotal below `minOrderAmount`, a discount that covers the whole subtotal, a coupon with no uses left, and a shopper who has used up `maxUsesPerUser`; otherwise it counts one use for the cart and returns the discount. The same cart counts once: an HTTP retry or double submit returns the counted use, even if the coupon was deactivated or expired in between (the subtotal rules still apply), and a cart whose use was given back is counted again. The shopper is the token's subject, never a body field. The path is outside `/api/coupons/{**catch-all}`, so the gateway does not route it; Coupons.API's own port must not be public, because any shopper token could count uses there (a service-only policy is SEC-AUTH-002). `ShoppingCart.API` turns a `400` into its own `400` with the same reason, and any other failure (an error status, no connection, a timeout, an open circuit) into `400` "Could not verify that coupon right now." There is no endpoint that gives a use back: Coupons.API does that itself when the checkout's order is cancelled (see [CHECKOUT_SAGA.md](../CHECKOUT_SAGA.md#coupon-uses)).
+- **DI:** `AddAuthentication().AddJwtBearer(...)` with `Authority` from `ServiceUrls:IdentityApp`, and `AddAuthorization(options => options.AddAdminPolicy())`; `UseAuthentication()` / `UseAuthorization()` run before the routes are mapped. The event bus (`AddRabbitMQEventBus("eventbus")`, subscribed to `OrderCancelledEvent` on `orders.events`), `IdentifiedBehavior` after `TxBehavior`, and `AddProcessedMessages<CouponDbContext>()` serve the give-back.
+- **Seeded codes:** `10OFF` to `40OFF` are demo data with a guessable pattern and allow one use per customer. Deactivate them on `/admin/coupons` in any real deployment.
 
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

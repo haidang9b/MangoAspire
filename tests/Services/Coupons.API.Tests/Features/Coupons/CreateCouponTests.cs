@@ -195,4 +195,115 @@ public class CreateCouponTests
         result.IsValid.ShouldBeFalse();
         result.Errors.ShouldContain(e => e.PropertyName == nameof(CreateCoupon.Command.DiscountAmount));
     }
+
+
+    [Fact]
+    public async Task HandleAsync_When_LimitsGiven_Then_SavesThemWithExpiryInUtc()
+    {
+        // Arrange
+        var expiresAt = new DateTimeOffset(2027, 1, 31, 23, 59, 0, TimeSpan.FromHours(7));
+        var command = new CreateCoupon.Command
+        {
+            Code = "NEWYEAR",
+            DiscountAmount = 10,
+            MinOrderAmount = 50,
+            ExpiresAt = expiresAt,
+            MaxUses = 100,
+            MaxUsesPerUser = 1
+        };
+
+        // Act
+        await _handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        var saved = await _dbContext.Coupons.SingleAsync();
+        saved.MinOrderAmount.ShouldBe(50);
+        saved.ExpiresAt.ShouldBe(expiresAt.UtcDateTime);
+        saved.ExpiresAt!.Value.Kind.ShouldBe(DateTimeKind.Utc);
+        saved.MaxUses.ShouldBe(100);
+        saved.MaxUsesPerUser.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_LimitsOmitted_Then_SavesCouponWithoutLimits()
+    {
+        // Arrange
+        var command = new CreateCoupon.Command { Code = "PLAIN", DiscountAmount = 10 };
+
+        // Act
+        await _handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        var saved = await _dbContext.Coupons.SingleAsync();
+        saved.MinOrderAmount.ShouldBeNull();
+        saved.ExpiresAt.ShouldBeNull();
+        saved.MaxUses.ShouldBeNull();
+        saved.MaxUsesPerUser.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("10")]      // at the discount: every order at the minimum would be refused
+    [InlineData("9.99")]
+    [InlineData("50.001")]  // a fraction of a cent
+    public void Validate_When_MinOrderAmountNotAboveDiscountOrFractional_Then_IsInvalid(string minimum)
+    {
+        // Arrange
+        var validator = new CreateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new CreateCoupon.Command
+        {
+            Code = "SUMMER10",
+            DiscountAmount = 10,
+            MinOrderAmount = decimal.Parse(minimum, CultureInfo.InvariantCulture)
+        });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(CreateCoupon.Command.MinOrderAmount));
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(-1, null)]
+    [InlineData(null, 0)]
+    [InlineData(5, 6)]   // more per customer than in total
+    public void Validate_When_UseLimitsInvalid_Then_IsInvalid(int? maxUses, int? maxUsesPerUser)
+    {
+        // Arrange
+        var validator = new CreateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new CreateCoupon.Command
+        {
+            Code = "SUMMER10",
+            DiscountAmount = 10,
+            MaxUses = maxUses,
+            MaxUsesPerUser = maxUsesPerUser
+        });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Validate_When_AllLimitsValid_Then_IsValid()
+    {
+        // Arrange
+        var validator = new CreateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new CreateCoupon.Command
+        {
+            Code = "SUMMER10",
+            DiscountAmount = 10,
+            MinOrderAmount = 10.01m,
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+            MaxUses = 5,
+            MaxUsesPerUser = 5
+        });
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
 }

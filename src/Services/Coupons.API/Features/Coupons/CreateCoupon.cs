@@ -19,6 +19,18 @@ public class CreateCoupon
 
         public decimal DiscountAmount { get; init; }
 
+        /// <summary>The smallest cart subtotal the coupon applies to; omitted means no minimum.</summary>
+        public decimal? MinOrderAmount { get; init; }
+
+        /// <summary>When the coupon stops working; omitted means never. Stored in UTC.</summary>
+        public DateTimeOffset? ExpiresAt { get; init; }
+
+        /// <summary>How many checkouts may use the coupon in total; omitted means no limit.</summary>
+        public int? MaxUses { get; init; }
+
+        /// <summary>How many checkouts one shopper may use it in; omitted means no limit.</summary>
+        public int? MaxUsesPerUser { get; init; }
+
         public class Validator : AbstractValidator<Command>
         {
             public Validator()
@@ -39,6 +51,29 @@ public class CreateCoupon
                     .GreaterThan(0)
                     .PrecisionScale(18, 2, ignoreTrailingZeros: true)
                     .WithMessage("Discount amount may have at most 2 decimal places.");
+
+                // Above the discount: checkout refuses a discount that covers the whole subtotal, so a
+                // minimum at or below it would refuse every order at the minimum. Whole cents, like
+                // the discount.
+                RuleFor(x => x.MinOrderAmount)
+                    .GreaterThan(x => x.DiscountAmount)
+                    .WithMessage("Minimum order amount must be greater than the discount amount.")
+                    .PrecisionScale(18, 2, ignoreTrailingZeros: true)
+                    .WithMessage("Minimum order amount may have at most 2 decimal places.")
+                    .When(x => x.MinOrderAmount is not null);
+
+                RuleFor(x => x.MaxUses)
+                    .GreaterThanOrEqualTo(1)
+                    .When(x => x.MaxUses is not null);
+
+                RuleFor(x => x.MaxUsesPerUser)
+                    .GreaterThanOrEqualTo(1)
+                    .When(x => x.MaxUsesPerUser is not null);
+
+                RuleFor(x => x.MaxUsesPerUser)
+                    .LessThanOrEqualTo(x => x.MaxUses!.Value)
+                    .WithMessage("Maximum uses per customer cannot exceed the maximum uses.")
+                    .When(x => x.MaxUsesPerUser is not null && x.MaxUses is not null);
             }
         }
 
@@ -62,7 +97,11 @@ public class CreateCoupon
                     Id = Guid.NewGuid(),
                     Code = code,
                     DiscountAmount = request.DiscountAmount,
-                    IsActive = true
+                    IsActive = true,
+                    MinOrderAmount = request.MinOrderAmount,
+                    ExpiresAt = request.ExpiresAt?.UtcDateTime,
+                    MaxUses = request.MaxUses,
+                    MaxUsesPerUser = request.MaxUsesPerUser
                 };
 
                 await dbContext.Coupons.AddAsync(coupon, cancellationToken);

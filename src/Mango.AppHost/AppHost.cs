@@ -106,10 +106,12 @@ var products = builder.AddProject<Projects.Products_API>("products-api")
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
-// The identity authority validates the admin endpoints' bearer tokens.
+// The identity authority validates the admin endpoints' bearer tokens. The event bus brings
+// OrderCancelledEvent, which gives a failed checkout's coupon use back.
 var coupon = builder.AddProject<Projects.Coupons_API>("coupons-api")
     .WaitFor(coupondb)
     .WithReference(coupondb)
+    .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 

@@ -1,4 +1,5 @@
 ﻿using ChatAgent.App.Data.Enums;
+using ChatAgent.App.Data.EntityTypeConfigurations;
 using ChatAgent.App.Dtos;
 using ChatAgent.App.Guards;
 using ChatAgent.App.Guards.Authorization;
@@ -7,7 +8,7 @@ using ChatAgent.App.Guards.Input;
 using ChatAgent.App.Guards.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel.ChatCompletion;
-using Microsoft.SemanticKernel.Connectors.OpenAI;
+using Microsoft.SemanticKernel.Connectors.AzureOpenAI;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -31,6 +32,9 @@ public class AgentService : IAgentService
     /// </summary>
     private const int StreamChunkSize = 48;
 
+    /// <summary>Metadata key under which the OpenAI connectors report why generation stopped.</summary>
+    private const string FinishReasonKey = "FinishReason";
+
     private readonly Kernel _kernel;
     private readonly ICartPlugin _cartPlugin;
     private readonly IProductsPlugin _productsPlugin;
@@ -44,6 +48,8 @@ public class AgentService : IAgentService
     private readonly GroundingCaptureFilter _groundingFilter;
     private readonly ToolAuthorizationFilter _toolAuthorizationFilter;
     private readonly GuardOptions _guardOptions;
+    private readonly ChatHistoryOptions _historyOptions;
+    private readonly int _maxOutputTokens;
     private readonly IHostEnvironment _environment;
     private readonly ILogger<AgentService> _logger;
 
@@ -78,6 +84,8 @@ public class AgentService : IAgentService
         _groundingFilter = groundingFilter;
         _toolAuthorizationFilter = toolAuthorizationFilter;
         _guardOptions = options.Value.Guard;
+        _historyOptions = options.Value.History;
+        _maxOutputTokens = options.Value.MaxOutputTokens;
         _logger = logger;
     }
 
@@ -105,10 +113,17 @@ public class AgentService : IAgentService
         var question = promptRequest.Content ?? string.Empty;
         var chatHistory = await _chatHistory.GetChatHistoryAsync(userId);
 
-        var verdict = await _relevanceGuard.EvaluateAsync(
-            question,
-            [.. chatHistory.TakeLast(_guardOptions.HistoryLookback).Select(m => $"{m.Role}: {m.Content}")],
-            cancellationToken);
+        // The cached history is a plain list shared by every turn of this customer. The
+        // per-customer concurrency limit normally keeps those turns apart, but that is
+        // configuration, so every read, append and trim below happens under a lock on the
+        // instance - and no lock is ever held across a model call.
+        string[] recentTurns;
+        lock (chatHistory)
+        {
+            recentTurns = [.. chatHistory.TakeLast(_guardOptions.HistoryLookback).Select(m => $"{m.Role}: {m.Content}")];
+        }
+
+        var verdict = await _relevanceGuard.EvaluateAsync(question, recentTurns, cancellationToken);
 
         // Persisted after validation but regardless of the verdict, so the transcript still
         // reflects what the customer actually asked — including questions that were turned away —
@@ -131,14 +146,33 @@ public class AgentService : IAgentService
 
             // The agent is never invoked, so no tools run and no tokens are spent on it.
             // Both turns still go into history so the conversation stays coherent.
-            chatHistory.AddUserMessage(storedQuestion);
-            chatHistory.AddAssistantMessage(refusal);
+            lock (chatHistory)
+            {
+                chatHistory.AddUserMessage(storedQuestion);
+                chatHistory.AddAssistantMessage(refusal);
+                ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
+            }
+
             await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, refusal);
 
             return refusal;
         }
 
-        chatHistory.AddUserMessage(question);
+        // A bounded copy, never the cached instance. Automatic function calling appends the
+        // assistant tool_calls message and each tool result to whatever history it is given,
+        // and this one is cached across turns. Letting it accumulate that bookkeeping would grow
+        // every prompt without bound, and a failure part-way through invocation would strand a
+        // tool_calls message with no matching tool result — a shape Azure OpenAI rejects,
+        // poisoning every later turn for that user until the entry left the cache. The window
+        // also caps the input tokens of the turn. The cache holds the stored (truncated) text,
+        // the same as the database, so a reload changes nothing.
+        ChatHistory prompt;
+        lock (chatHistory)
+        {
+            chatHistory.AddUserMessage(storedQuestion);
+            prompt = ChatHistoryWindow.ForPrompt(
+                chatHistory, _historyOptions.PromptTurns, _historyOptions.PromptCharBudget);
+        }
 
         // The turn's own deadline. Without it the only cancellation is the client disconnecting,
         // so a wedged model call holds the request open for as long as the browser tab stays open.
@@ -149,25 +183,27 @@ public class AgentService : IAgentService
         ReviewVerdictKind? reviewKind = null;
         try
         {
-            // A copy, never the cached instance. Automatic function calling appends the
-            // assistant tool_calls message and each tool result to whatever history it is
-            // given, and this one is a process-lifetime singleton. Letting it accumulate
-            // that bookkeeping would grow every prompt without bound, and a failure
-            // part-way through invocation would strand a tool_calls message with no
-            // matching tool result — a shape Azure OpenAI rejects, poisoning every later
-            // turn for that user until the process restarts.
-            var draft = await GenerateDraftAsync(new ChatHistory(chatHistory), turnCts.Token);
+            var draft = await GenerateDraftAsync(prompt, turnCts.Token);
 
-            var review = await _responseGuard.ReviewAsync(
-                question, draft, _groundingContext.Snapshot(), turnCts.Token);
+            if (draft is null)
+            {
+                // Cut off at the output cap, or no text at all: nothing to verify, so the
+                // customer gets the fallback rather than a blank or half-finished answer.
+                answer = _guardOptions.UnverifiedMessage;
+            }
+            else
+            {
+                var review = await _responseGuard.ReviewAsync(
+                    question, draft, _groundingContext.Snapshot(), turnCts.Token);
 
-            answer = review.Content;
-            reviewKind = review.Kind;
+                answer = review.Content;
+                reviewKind = review.Kind;
 
-            _logger.Log(
-                review.Kind == ReviewVerdictKind.Approved ? LogLevel.Information : LogLevel.Warning,
-                "Response guard returned {Kind} for user {UserId} ({Rules}): {Reason}",
-                review.Kind, userId, string.Join(", ", review.RuleIds), review.Reason);
+                _logger.Log(
+                    review.Kind == ReviewVerdictKind.Approved ? LogLevel.Information : LogLevel.Warning,
+                    "Response guard returned {Kind} for user {UserId} ({Rules}): {Reason}",
+                    review.Kind, userId, string.Join(", ", review.RuleIds), review.Reason);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -186,8 +222,8 @@ public class AgentService : IAgentService
         catch (Exception ex)
         {
             // The in-memory history already holds the user turn; leaving it without a
-            // matching assistant turn would desync it from the database for the rest of
-            // the process lifetime.
+            // matching assistant turn would desync it from the database for as long as the
+            // conversation stays cached.
             _logger.LogError(ex, "Failed to produce an answer for user {UserId}.", userId);
 
             // Outside Development this is the same text the response guard uses when it
@@ -202,14 +238,26 @@ public class AgentService : IAgentService
         // Store what the customer was actually shown, not the pre-verification draft, so
         // the next turn reasons from the same text the customer saw. The verdict travels with
         // it: without that, an approved answer and a guard-rejected fallback are indistinguishable
-        // in the transcript, which is exactly the distinction an audit needs.
-        chatHistory.AddAssistantMessage(answer);
-        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, answer, reviewKind);
+        // in the transcript, which is exactly the distinction an audit needs. Cached at the
+        // column width, like the database row, so memory stays bounded and a reload matches.
+        var storedAnswer = PromptFormatValidator.Truncate(answer, ChatMessageConfiguration.MaxContentLength);
+
+        lock (chatHistory)
+        {
+            chatHistory.AddAssistantMessage(storedAnswer);
+            ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
+        }
+
+        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, storedAnswer, reviewKind);
 
         return answer;
     }
 
-    private async Task<string> GenerateDraftAsync(ChatHistory chatHistory, CancellationToken cancellationToken)
+    /// <returns>
+    /// The draft, or null when it cannot be used: the model stopped at the output cap, or sent
+    /// no text at all.
+    /// </returns>
+    private async Task<string?> GenerateDraftAsync(ChatHistory chatHistory, CancellationToken cancellationToken)
     {
         // Cloned per request: plugins are scoped, and the filter captures this request's
         // tool results only.
@@ -227,10 +275,23 @@ public class AgentService : IAgentService
         scopedKernel.AutoFunctionInvocationFilters.Add(_groundingFilter);
         scopedKernel.FunctionInvocationFilters.Add(_toolAuthorizationFilter);
 
-        var settings = new OpenAIPromptExecutionSettings
+        var settings = new AzureOpenAIPromptExecutionSettings
         {
             FunctionChoiceBehavior = FunctionChoiceBehavior.Auto(),
         };
+
+        if (_maxOutputTokens > 0)
+        {
+            // Sent as max_completion_tokens: reasoning deployments such as gpt-5.x reject
+            // max_tokens (the reason GuardChatClient sends no settings at all), and current chat
+            // deployments accept the newer name. SKEXP0010: the switch is still marked
+            // experimental in Semantic Kernel 1.78, and it is the only way to choose the newer
+            // parameter through these settings, so the diagnostic is suppressed here.
+            settings.MaxTokens = _maxOutputTokens;
+#pragma warning disable SKEXP0010
+            settings.SetNewMaxCompletionTokensEnabled = true;
+#pragma warning restore SKEXP0010
+        }
 
         var chatService = scopedKernel.GetRequiredService<IChatCompletionService>();
 
@@ -245,7 +306,25 @@ public class AgentService : IAgentService
             scopedKernel,
             draftCts.Token);
 
-        return response.Content ?? string.Empty;
+        // A draft cut off at the output cap is not something to verify and ship, and on a
+        // reasoning deployment the cap can go entirely on reasoning, leaving no text at all.
+        // The Azure OpenAI connector reports the stop cause under FinishReason ("Length").
+        var finishReason = response.Metadata is { } metadata && metadata.TryGetValue(FinishReasonKey, out var value)
+            ? value?.ToString()
+            : null;
+
+        if (string.Equals(finishReason, "length", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(response.Content))
+        {
+            _logger.LogWarning(
+                "Draft unusable (finish reason {FinishReason}, {Chars} chars); answering with the fallback. " +
+                "If this repeats, raise AIAgent:MaxOutputTokens (currently {MaxOutputTokens}).",
+                finishReason ?? "(none)", response.Content?.Length ?? 0, _maxOutputTokens);
+
+            return null;
+        }
+
+        return response.Content;
     }
 
     /// <summary>

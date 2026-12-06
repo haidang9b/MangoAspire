@@ -127,4 +127,60 @@ public class UpdateCouponTests
         // Assert
         result.IsValid.ShouldBeTrue();
     }
+
+
+    [Fact]
+    public async Task HandleAsync_When_LimitsGiven_Then_ReplacesTheTermsTogether()
+    {
+        // Arrange
+        var id = Guid.NewGuid();
+        _dbContext.Coupons.Add(new Coupon { Id = id, Code = "SUMMER10", DiscountAmount = 10, MaxUses = 3, IsActive = true });
+        await _dbContext.SaveChangesAsync();
+        var expiresAt = DateTimeOffset.UtcNow.AddDays(10);
+
+        var command = new UpdateCoupon.Command
+        {
+            Id = id,
+            DiscountAmount = 12,
+            MinOrderAmount = 30,
+            ExpiresAt = expiresAt,
+            MaxUsesPerUser = 1
+        };
+
+        // Act
+        await _handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert - an omitted limit (MaxUses) is cleared: the form always sends every term.
+        var saved = await _dbContext.Coupons.AsNoTracking().SingleAsync();
+        saved.DiscountAmount.ShouldBe(12);
+        saved.MinOrderAmount.ShouldBe(30);
+        saved.ExpiresAt.ShouldBe(expiresAt.UtcDateTime);
+        saved.MaxUses.ShouldBeNull();
+        saved.MaxUsesPerUser.ShouldBe(1);
+        saved.IsActive.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(10, null, null)]   // minimum not above the discount
+    [InlineData(null, 0, null)]
+    [InlineData(null, null, 0)]
+    [InlineData(null, 2, 3)]       // more per customer than in total
+    public void Validate_When_LimitsInvalid_Then_IsInvalid(int? minOrderAmount, int? maxUses, int? maxUsesPerUser)
+    {
+        // Arrange
+        var validator = new UpdateCoupon.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new UpdateCoupon.Command
+        {
+            Id = Guid.NewGuid(),
+            DiscountAmount = 10,
+            MinOrderAmount = minOrderAmount,
+            MaxUses = maxUses,
+            MaxUsesPerUser = maxUsesPerUser
+        });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+    }
 }

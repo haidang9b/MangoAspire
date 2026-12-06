@@ -54,8 +54,10 @@ sub-item, with each test or command in backticks:
     TEST-INT-001 follow-up; the model evidence was accepted by the lead, 2026-12-05 review triage.
 - [x] AC-6: Given `ProcessPayment.Validator`, when a command is validated, then its rules are
   unchanged: a missing payment token still passes and an order total of 0 still fails.
-  - Evidence: xUnit `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`
-    (3 cases, unchanged from master); `ProcessPayment.Validator` is not in this branch's diff.
+  - Evidence: the xUnit validator test (3 cases, unchanged from master) when #66 merged;
+    `ProcessPayment.Validator` was not in that branch's diff. Since superseded by BUG-COUPON-001,
+    which moves the order-total and order-id rules into the handler as declines; the test is now
+    `Validate_When_CommandHasCorrelationId_Then_LeavesTokenAndTotalToHandler`.
 - [x] AC-7: Given Payments.API, when it starts, then it uses its own database `paymentdb`, declared
   in the AppHost beside the other `postgres.AddDatabase(...)` resources, and applies the `Init`
   migration (the `payments` and `outbox_messages` tables); the model has no pending changes. (OQ-1)

@@ -2,7 +2,17 @@
 
 namespace Mango.Events.Orders;
 
-public record OrderCancelledEvent(Guid CorrelationId, Guid OrderId) : IntegrationEvent;
+public record OrderCancelledEvent(Guid CorrelationId, Guid OrderId) : IntegrationEvent
+{
+    /// <summary>
+    /// The checkout's cart, so Coupons.API can give that checkout's coupon use back. Null for orders
+    /// created before BUG-COUPON-001, which counted no use.
+    /// </summary>
+    public Guid? CartId { get; init; }
+
+    /// <summary>The order's coupon code; empty when the order had no coupon.</summary>
+    public string? CouponCode { get; init; }
+}
 
 public record OrderCreatedEvent(Guid CorrelationId, Guid OrderId) : IntegrationEvent;
 

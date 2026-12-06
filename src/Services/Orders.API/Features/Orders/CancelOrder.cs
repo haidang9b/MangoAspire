@@ -47,7 +47,12 @@ public class CancelOrder
             order.PaymentStatus = false;
             order.Status = OrderStatus.Cancelled;
             order.CancelReason = request.CancelReason;
-            await outbox.EnqueueAsync(new OrderCancelledEvent(request.CorrelationId, request.OrderId), cancellationToken);
+            // The cart id and coupon let Coupons.API give the failed checkout's coupon use back.
+            await outbox.EnqueueAsync(new OrderCancelledEvent(request.CorrelationId, request.OrderId)
+            {
+                CartId = order.CartId,
+                CouponCode = order.CouponCode
+            }, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<bool>.Create(true);

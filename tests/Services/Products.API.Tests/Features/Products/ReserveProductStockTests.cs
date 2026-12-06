@@ -263,6 +263,94 @@ public class ReserveProductStockTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_ProductListedTwice_Then_ReservesTheSummedQuantityOnce()
+    {
+        // Arrange - two cart lines for one product (two adds can race). This used to throw on the
+        // duplicate dictionary key, dead-letter the command and leave the saga waiting for ever.
+        var correlationId = Guid.NewGuid();
+        var productId = await SeedProductAsync(availableStock: 10);
+        var handler = new ReserveProductStock.Handler(_dbContext, _outboxMock.Object, _logger);
+        var command = new ReserveProductStock.Command
+        {
+            CorrelationId = correlationId,
+            Items = [new(productId, 2), new(productId, 3)]
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeTrue();
+        (await ReadStockAsync(productId)).ShouldBe(5);
+        _outboxMock.Verify(x => x.EnqueueAsync(It.Is<StockReservedEvent>(e => e.CorrelationId == correlationId), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public async Task HandleAsync_When_QuantityNotPositive_Then_PublishesFailedEventAndKeepsStock(int quantity)
+    {
+        // Arrange - answered with a failure event rather than a validation error, so the saga
+        // cancels the order instead of never hearing back.
+        var correlationId = Guid.NewGuid();
+        var productId = await SeedProductAsync(availableStock: 10);
+        var otherProductId = await SeedProductAsync(availableStock: 10);
+        var handler = new ReserveProductStock.Handler(_dbContext, new DbContextOutbox(_dbContext), _logger);
+        var command = new ReserveProductStock.Command
+        {
+            CorrelationId = correlationId,
+            Items = [new(otherProductId, 1), new(productId, quantity)]
+        };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeTrue();
+        (await ReadStockAsync(productId)).ShouldBe(10);
+        (await ReadStockAsync(otherProductId)).ShouldBe(10);
+        var failed = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem().ShouldBeOfType<StockReservationFailedEvent>();
+        failed.CorrelationId.ShouldBe(correlationId);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_NoItems_Then_PublishesFailedEvent()
+    {
+        // Arrange
+        var correlationId = Guid.NewGuid();
+        var handler = new ReserveProductStock.Handler(_dbContext, new DbContextOutbox(_dbContext), _logger);
+        var command = new ReserveProductStock.Command { CorrelationId = correlationId, Items = [] };
+
+        // Act
+        var result = await handler.HandleAsync(command, CancellationToken.None);
+
+        // Assert
+        result.IsError.ShouldBeTrue();
+        var failed = (await ReadOutboxEventsAsync()).ShouldHaveSingleItem().ShouldBeOfType<StockReservationFailedEvent>();
+        failed.CorrelationId.ShouldBe(correlationId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Validate_When_ItemsEmptyOrNotPositive_Then_LeavesThemToHandler(bool emptyItems)
+    {
+        // Arrange - only a missing CorrelationId (no saga to tell) is a validation error.
+        var validator = new ReserveProductStock.Validator();
+        var command = new ReserveProductStock.Command
+        {
+            CorrelationId = Guid.NewGuid(),
+            Items = emptyItems ? [] : [new(Guid.NewGuid(), 0)]
+        };
+
+        // Act
+        var result = validator.Validate(command);
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task HandleAsync_When_ConcurrentReservationLeavesEnoughStock_Then_RetriesAndReservesFromFreshStock()
     {
         // Arrange

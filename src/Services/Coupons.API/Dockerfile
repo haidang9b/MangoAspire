@@ -8,7 +8,10 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Services/Coupons.API/Coupons.API.csproj", "Services/Coupons.API/"]
+COPY ["EventBus.RabbitMQ/EventBus.RabbitMQ.csproj", "EventBus.RabbitMQ/"]
+COPY ["EventBus/EventBus.csproj", "EventBus/"]
 COPY ["Shared/Mango.Core/Mango.Core.csproj", "Shared/Mango.Core/"]
+COPY ["Shared/Mango.Events/Mango.Events.csproj", "Shared/Mango.Events/"]
 COPY ["Shared/Mango.Infrastructure/Mango.Infrastructure.csproj", "Shared/Mango.Infrastructure/"]
 COPY ["Shared/Mango.ServiceDefaults/Mango.ServiceDefaults.csproj", "Shared/Mango.ServiceDefaults/"]
 RUN dotnet restore "./Services/Coupons.API/Coupons.API.csproj"

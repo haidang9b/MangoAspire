@@ -82,7 +82,7 @@ sub-item, with each test or command in backticks:
   configured to succeed.
   - Evidence: `dotnet test tests/Services/Payments.API.Tests/Payments.API.Tests.csproj` -> Passed: 21, Failed: 0.
     xUnit `HandleAsync_When_PreTokenMessageArrives_Then_ForwardsWithoutTokenOrCard`,
-    `Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler`,
+    `Validate_When_CommandHasCorrelationId_Then_LeavesTokenAndTotalToHandler` (renamed by BUG-COUPON-001, which also moved the total check to the handler),
     `HandleAsync_When_PaymentTokenMissing_Then_PublishesFailedEventEvenIfPaymentsWouldSucceed`,
     `HandleAsync_When_PaymentTokenMissing_Then_DeclinesWithoutLoggingACharge` (no "Charging order" log).
 - [ ] AC-11: Given a shopper on Mango.Web's checkout page, when they submit with the card number or
