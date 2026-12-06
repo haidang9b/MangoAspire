@@ -1,11 +1,13 @@
 import { userManager } from './authConfig';
 
 /**
- * A token a renewal brought back this recently and an API still refuses is not renewed again.
- * Every renewal re-renders the auth state, which starts fresh requests; if an API refuses every
- * token (a wrong audience setting, say), renewing each time would loop forever.
+ * A token the last renewal ended with this recently is not renewed again when an API refuses it:
+ * the token it brought back (every renewal re-renders the auth state, which starts fresh requests,
+ * so an API that refuses every token, a wrong audience setting say, would loop forever), or the
+ * token a failed renewal left in place (the identity provider is down; every refused request would
+ * otherwise hammer it).
  */
-const RENEWAL_LOOP_WINDOW_MS = 30_000;
+const RENEWAL_RETRY_WINDOW_MS = 30_000;
 
 // The one source of access tokens for API calls: the axios client (api/apiClient.ts) and the
 // streamed chat request (api/chat.ts) both read and renew through these two functions.
@@ -29,15 +31,16 @@ export async function getAccessToken(): Promise<string | undefined> {
  *   why the SPA asks for `offline_access`.
  * - Already renewed: the stored token is no longer the rejected one, because another request's
  *   renewal replaced it. Retry with that.
- * - Just renewed: the rejected token is what a renewal brought back less than 30 s ago, so another
- *   renewal would bring back one the API refuses too. Fail instead of looping.
+ * - Just tried: the last renewal, less than 30 s ago, ended with the rejected token, either bringing
+ *   it back (the API refuses fresh tokens too) or failing to replace it. Fail instead of retrying.
  * - Otherwise renew. `userManager.signinSilent` joins a renewal already running, so parallel 401s
  *   cost one refresh-token request.
  *
  * Only a refusal of the grant by the identity provider (invalid_grant for an expired or revoked
  * refresh token) ends the session; authConfig.ts removes the stored user before the renewal
  * settles, and the route guards decide whether to sign in again. A network error, a timeout or a
- * server error keeps the session and only fails this request.
+ * server error keeps the session and only fails this request; a 401 after the 30 s window tries
+ * again.
  */
 export async function renewAccessToken(rejectedToken: string | undefined): Promise<string | undefined> {
     if (!rejectedToken) return undefined;
@@ -46,7 +49,7 @@ export async function renewAccessToken(rejectedToken: string | undefined): Promi
     if (!user) return undefined;
     if (user.access_token !== rejectedToken) return user.access_token;
     if (!user.refresh_token) return undefined;
-    if (userManager.renewedWithin(rejectedToken, RENEWAL_LOOP_WINDOW_MS)) return undefined;
+    if (userManager.lastRenewalEndedWith(rejectedToken, RENEWAL_RETRY_WINDOW_MS)) return undefined;
 
     try {
         return (await userManager.signinSilent())?.access_token;

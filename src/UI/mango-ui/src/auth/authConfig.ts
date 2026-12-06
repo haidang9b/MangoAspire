@@ -33,6 +33,7 @@ const endsSession = (error: unknown) => error instanceof ErrorResponse && SESSIO
 class SingleRenewalUserManager extends UserManager {
     private renewal: Promise<User | null> | null = null;
     private stopped = false;
+    /** The access token the last renewal ended with: the one it brought back, or the one it failed to replace. */
     private lastRenewal: { token: string; at: number } | null = null;
 
     /** The renewal in flight, or null. Outgoing requests and sign-out wait for it. */
@@ -40,8 +41,8 @@ class SingleRenewalUserManager extends UserManager {
         return this.renewal;
     }
 
-    /** True if `token` is the access token a renewal brought back less than `ms` ago. */
-    renewedWithin(token: string, ms: number): boolean {
+    /** True if the last renewal, less than `ms` ago, ended with `token`: renewing it again would get the same answer. */
+    lastRenewalEndedWith(token: string, ms: number): boolean {
         return this.lastRenewal?.token === token && Date.now() - this.lastRenewal.at < ms;
     }
 
@@ -50,10 +51,11 @@ class SingleRenewalUserManager extends UserManager {
      * renewal's result, and its own `args` are ignored; nothing in the app passes any.
      * After `stopSilentRenew()` no new renewal starts, from any caller.
      *
-     * Both outcomes are recorded before the shared promise settles, so no caller, and no request
-     * waiting in `getAccessToken()`, resumes before them: the new token is remembered for the 401
-     * handler's loop check, and a refused grant removes the stored user (raising userUnloaded) for
-     * the timer and the 401 handler alike.
+     * Every outcome is recorded before the shared promise settles, so no caller, and no request
+     * waiting in `getAccessToken()`, resumes before it: a refused grant removes the stored user
+     * (raising userUnloaded) for the timer and the 401 handler alike; any other ending is
+     * remembered as `lastRenewal` (the new token, or the one a failure left in place) for the 401
+     * handler, which does not renew that token again for a while.
      */
     override signinSilent(args?: SigninSilentArgs): Promise<User | null> {
         if (!this.renewal) {
@@ -67,7 +69,12 @@ class SingleRenewalUserManager extends UserManager {
                         return user;
                     },
                     async (error: unknown) => {
-                        if (endsSession(error)) await this.removeUser();
+                        if (endsSession(error)) {
+                            await this.removeUser();
+                        } else {
+                            const user = await this.getUser();
+                            if (user) this.lastRenewal = { token: user.access_token, at: Date.now() };
+                        }
                         throw error;
                     })
                 .finally(() => {
