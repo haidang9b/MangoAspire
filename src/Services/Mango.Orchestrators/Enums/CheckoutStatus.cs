@@ -19,5 +19,17 @@ public enum OrderStatus
 
     Completed,
 
-    PaymentFailed
+    PaymentFailed,
+
+    /// <summary>
+    /// Payment succeeded and <c>CompleteOrderCommand</c> is out; the saga is Completed only when
+    /// Orders.API confirms with <c>OrderCompletedEvent</c>. Never compensated: the payment was taken.
+    /// </summary>
+    CompletingOrder,
+
+    /// <summary>
+    /// Waited in Started, OrderCreated or StockReserved longer than <c>SagaTimeout:Timeout</c>; the
+    /// timeout sweeper compensated it.
+    /// </summary>
+    TimedOut
 }

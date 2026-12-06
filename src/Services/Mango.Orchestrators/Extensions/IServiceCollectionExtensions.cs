@@ -36,6 +36,13 @@ public static class IServiceCollectionExtensions
             // state and published after commit.
             services.AddOutbox<SagaDbContext>();
 
+            // Compensates sagas stuck waiting for a reply (REL-SAGA-002). Settings: SagaTimeout section.
+            services.AddOptions<SagaTimeoutOptions>()
+                .BindConfiguration(SagaTimeoutOptions.SectionName)
+                .Validate(options => options.IsValid(), "Invalid SagaTimeout settings: Timeout, SweepInterval and BatchSize must be positive.")
+                .ValidateOnStart();
+            services.AddHostedService<SagaTimeoutSweeper>();
+
             services.AddMediator(typeof(Program).Assembly);
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));

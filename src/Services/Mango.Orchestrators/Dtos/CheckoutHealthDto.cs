@@ -10,4 +10,5 @@ public record CheckoutHealthDto
     public int FailedAtStockReservation { get; init; }
     public int FailedAtPayment { get; init; }
     public int FailedAtUnknownStep { get; init; }
+    public int FailedByTimeout { get; init; }
 }

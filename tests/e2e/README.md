@@ -34,7 +34,7 @@ and set `E2E_BROWSER_CHANNEL=chromium`.
 | `tests/auth.setup.ts` | Logs in as the seed admin and customer; saves each role's cookies and the SPA's sessionStorage (its OIDC user) to `.auth/` (git-ignored). Playwright's storage state leaves sessionStorage out, so specs that open signed-in pages import `test` from `support/fixtures.ts`, which restores it. |
 | `tests/auth-logout.spec.ts` | SEC-DEPS-003: signs in as the seed customer in its own empty browser context (the saved `.auth/` sessions are untouched), signs out from the SPA and lands back on it signed out; signing in again asks for credentials. On Duende it also checks that the valid `id_token_hint` skips the "Would you like to logout?" prompt and that the signed-out page links back to the SPA's post-logout URI; on OpenIddict it confirms that provider's own sign-out prompt. |
 | `tests/language.spec.ts` | SEC-DEPS-003: signed out, the navbar language selector switches the SPA from English to Vietnamese and back (the Login button and the selector's own label follow each switch). |
-| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation, the admin dashboard matching the API, the customer redirect. |
+| `tests/checkout-health.spec.ts` | CHECKOUT-HEALTH-001: 401 / 403 / 200 on `/api/checkout-health`, a real checkout through the cart reaching *payment succeeded*, an over-stock checkout recorded as failed at stock reservation that gives the customer the cart back (REL-SAGA-002), the admin dashboard matching the API (including the timed-out bucket), the customer redirect. |
 | `tests/coupons.spec.ts` | COUPON-ADMIN-001: 401 / 403 on the admin coupon endpoints, and a lookup by code that refuses anonymous callers (401) and answers a signed-in shopper (SEC-AUTH-002); create, duplicate and malformed codes, discount and status changes through the API; a coupon deactivated after it was applied is refused at checkout and on re-apply; the `/admin/coupons` page (create, edit, deactivate, reactivate; malformed codes, extra decimals and duplicate codes caught in the form without a request, in English and Vietnamese) and the customer redirect. |
 | `tests/regressions.spec.ts` | The lazy-loaded admin products page, the error boundary when an admin chunk fails to download, `.text-center` on the order-details error state, Mango.Web's Refit clients. |
 | `tests/token-audience.spec.ts` | SEC-AUTH-002: the SPA's access token names all six API audiences (run once per identity provider), and Orders accepts it through the gateway. |
@@ -50,8 +50,13 @@ The tests use the seed **customer** account and change real data:
 - each run empties that customer's cart, then places one order for 1 unit of the first product in
   stock (stock goes down by 1);
 - the over-stock case publishes a `CartCheckedOutEvent` straight to the `carts.events` exchange
-  (the cart rejects more than the stock up front), which creates a cancelled order;
-- the checkout-health counters only ever grow;
+  (the cart rejects more than the stock up front), which creates a cancelled order; the failed
+  checkout restores that product into the customer's cart (capped at 100), and the test empties the
+  cart again afterwards;
+- the checkout-health counters for checkouts, payment succeeded and each failure bucket only ever
+  grow; "order created" and "stock reserved" can go down when the saga timeout sweeper moves a
+  running saga to `TimedOut` (it then counts as checked out only), so the saga tests allow one less
+  per timeout that happened during the test;
 - coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
   made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
 - the low-stock tests change the store-wide reorder threshold (`inventory.reorder_threshold`) to
@@ -59,6 +64,10 @@ The tests use the seed **customer** account and change real data:
 
 Payment failures are not covered here: they need `PaymentOptions:PaymentSucceeded=false` in
 Payments.API. The xUnit tests in `tests/Services/Mango.Orchestrators.Tests` cover that path.
+
+Saga timeouts are not covered either: the default timeout is 15 minutes. To check one by hand, start
+the orchestrator with `SagaTimeout__Timeout=00:00:30` and get a saga stuck (see
+`docs/CHECKOUT_SAGA.md`, Timeouts); `tests/Services/Mango.Orchestrators.Tests` covers each stuck state.
 
 ## Settings
 

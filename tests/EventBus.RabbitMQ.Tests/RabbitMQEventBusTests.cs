@@ -104,6 +104,41 @@ public sealed class RabbitMQEventBusTests : IDisposable
         _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task OnMessageReceived_When_Handled_Then_AcksOnTheChannelThatDeliveredIt()
+    {
+        // Arrange (REL-SAGA-002 review M-c): a delivery tag only means something on its own channel,
+        // so a set-up retry that replaced the bus's consumer channel must not receive the ack.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerThrows_Then_DeadLettersAndAcksOnTheChannelThatDeliveredIt()
+    {
+        // Arrange
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).ThrowsAsync(new InvalidOperationException("boom"));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private RabbitMQEventBus CreateBus()
     {
         var rabbitMQInfo = new RabbitMQInfo();

@@ -48,12 +48,55 @@ this:
 2.  **Binding (Startup)**: When the service starts (`IHostedService.StartAsync`):
     -   It creates a **Queue** (specific to the service, e.g., `orders-queue`).
     -   It **binds** the Queue to the Exchange using the Routing Keys of all registered subscriptions.
-3.  **Consuming**: A background listener waits for messages on the Queue.
+3.  **Consuming**: A background listener waits for messages on the Queue. The start-up (waiting
+    for the broker, declaring and binding the queue, `basic.consume`) runs in the background so it
+    never holds host start-up, but its outcome is recorded: see [Consumer health](#consumer-health).
 4.  **Processing**:
     -   When a message arrives, it is deserialized back to the C# Event object.
     -   A DI scope is created.
     -   The handler registered for that event type is resolved and executed. Handlers are keyed by event type, so there is **exactly one handler per event type** per service.
     -   **Ack**: on success the message is acknowledged and removed from the queue. On failure it is republished to the service's `.dlx` dead-letter exchange and then acked — so there is **no redelivery or retry** on this path.
+
+### Consumer health
+
+`AddRabbitMQEventBus` registers a `rabbitmq-consumer` health check
+(`EventBus.RabbitMQ/RabbitMQConsumerHealthCheck.cs`). ServiceDefaults serves it on `/health`; it
+has no `live` tag, so `/alive` ignores it and a broken consumer fails readiness without restarting
+the service (its HTTP API keeps working).
+
+| Consumer state | Health |
+| --- | --- |
+| Waiting for the broker, or still declaring and binding | `Degraded` |
+| Consuming | `Healthy` |
+| Start-up threw after the connection opened (e.g. `ACCESS_REFUSED`, a queue declared with other arguments) | `Unhealthy`, with the exception; also logged at Error |
+| Consumer channel closed (e.g. the broker restarted, until the client recovers it) | `Unhealthy` |
+
+"Consuming" means the consumer channel is open **and** the broker has the consumer registered
+(`basic.consume-ok`); a consumer the broker cancelled (e.g. its queue was deleted) is Unhealthy
+even on an open channel. The queue is declared and bound first and consumed last.
+
+A connection that drops while the consumer is being set up sends the start-up back to the
+connection wait, with a capped backoff: a close with 320 (connection forced) or 541 (internal
+error), a close the client library initiated (missed heartbeats, a broken socket), a socket or I/O
+error, an unreachable broker, or an RPC continuation timeout. The half set-up channel is disposed
+first. Anything else is not retried, because it is a configuration error or unexpected: 403 access
+refused, 404 not found, 405 resource locked, 406 precondition failed, 503/530/540. Fix the cause and
+restart the service. `RabbitMqStreamConsumer` (CDC) is not covered by this check yet.
+
+Messages are acked (or dead-lettered) on the channel that delivered them, so a handler still running
+when a set-up retry replaced the consumer channel cannot ack with a delivery tag from another
+channel.
+
+The bus also implements `IEventBusConsumerStatus` (`EventBus/Abstractions`): `ConsumingSince` is
+when the consumer last started receiving without a break (from the injected `TimeProvider`), `null`
+while it is starting, failed, its channel is closed or the broker cancelled it (the channel's
+shutdown and the consumer's unregistration reset it; the next read once it consumes again starts a
+new period). The orchestrator's saga timeout sweeper waits for a whole timeout of consuming before it
+compensates anything ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#timeouts)).
+
+```bash
+curl -k https://localhost:<service-port>/health   # Development only, like every ServiceDefaults endpoint
+```
 
 ### 3. Stream subscribing flow (CDC)
 
@@ -169,7 +212,7 @@ graph LR
 
 **Delivery is at least once.** The row's `id` is the event's own `IntegrationEvent.Id`, so a retry
 republishes the same Id and consumers de-duplicate on it (`IdentifiedBehavior` + processed messages,
-in Orders.API and Products.API). Once a row has been pruned, a replayed handler that re-sends the
+in Orders.API, Products.API and, for `RestoreCart`, ShoppingCart.API). Once a row has been pruned, a replayed handler that re-sends the
 same Id inserts and publishes it again. Payments.API de-duplicates on the checkout instead of the
 message Id: one `payments` row per `CorrelationId`
 ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#payments)).

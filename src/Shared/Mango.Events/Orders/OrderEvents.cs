@@ -16,6 +16,9 @@ public record OrderCancelledEvent(Guid CorrelationId, Guid OrderId) : Integratio
 
 public record OrderCreatedEvent(Guid CorrelationId, Guid OrderId) : IntegrationEvent;
 
+/// <summary>Orders.API has completed the order; the saga is Completed only once this arrives.</summary>
+public record OrderCompletedEvent(Guid CorrelationId, Guid OrderId) : IntegrationEvent;
+
 public record PaymentFailedEvent(Guid CorrelationId, string Reason) : IntegrationEvent;
 
 public record PaymentSucceededEvent(Guid CorrelationId) : IntegrationEvent;
