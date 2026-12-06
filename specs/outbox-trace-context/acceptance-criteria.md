@@ -12,7 +12,7 @@ sub-item, with each test or command in backticks:
   then `TraceParent` is that activity's `Id` (`00-<trace id>-<span id>-<flags>`) and `TraceState`
   its `TraceStateString`.
   - Evidence: `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj` ->
-    `Passed!  - Failed:     0, Passed:   134, Skipped:     0, Total:   134`. xUnit
+    `Passed!  - Failed:     0, Passed:   140, Skipped:     0, Total:   140`. xUnit
     `Create_When_W3CActivityIsCurrent_Then_CapturesItsTraceparentAndTracestate`,
     `Create_When_CurrentActivityIsNotSampled_Then_CapturesItsTraceparentWithTheFlagOff`. Red check:
     with `Create` capturing nothing, both failed.
@@ -37,6 +37,9 @@ sub-item, with each test or command in backticks:
   - Evidence: xUnit `PublishPendingAsync_When_RowCarriesTraceContext_Then_PublishesInAChildOfTheEnqueuingSpan`
     (source, `Internal`, trace id, parent span id, remote parent, `messaging.message.id`, row
     Published). Red check: with the relay span disabled it failed, and with `isRemote: false` too.
+    The span ends with its publish: xUnit
+    `PublishPendingAsync_When_BatchMixesRowsWithAndWithoutContext_Then_OnlyTheFirstPublishRunsInItsTrace`
+    (the next row's publish and all four saves run with no current span).
 - [x] AC-6: Given a due row with no stored trace context (written before the migration) or one that
   does not parse, when the relay publishes it, then it is published and marked Published as before,
   with no relay span around the publish.
@@ -45,17 +48,21 @@ sub-item, with each test or command in backticks:
 - [x] AC-7: Given a due row with a stored trace context whose publish fails, when the relay records
   the failure, then the relay span ends with status Error and the row goes back to Pending with
   backoff as before.
-  - Evidence: xUnit `PublishPendingAsync_When_PublishFailsUnderStoredTraceContext_Then_RelaySpanEndsWithErrorAndRowIsRetried`.
+  - Evidence: xUnit `PublishPendingAsync_When_PublishFailsUnderStoredTraceContext_Then_RelaySpanEndsWithErrorAndRowIsRetried`
+    (2 cases: a broker failure retried with backoff, an unroutable event at `RetryMaxDelay`). A
+    shutdown is not a failure: `PublishPendingAsync_When_TheRelayStopsMidPublish_Then_RelaySpanIsNotMarkedError`.
+    Red check: without the unroutable branch's tags, or without the shutdown condition, each failed.
 - [x] AC-8: Given a host that calls `AddOutbox` and builds an OpenTelemetry tracer provider (as
   `Mango.ServiceDefaults` does), when the relay starts a span, then the tracer provider records it.
   - Evidence: xUnit `AddOutbox_When_HostBuildsATracerProvider_Then_ItRecordsTheRelaySpans` (tracer
-    provider built from DI with a recording processor). Red check: without the registration in
+    provider built from DI with a recording processor; 2 cases: `AddOutbox` before and after
+    `AddOpenTelemetry`). Red check: without the registration in
     `AddOutbox` it failed.
 - [x] AC-9: Given an activity is current, when `RabbitMQEventBus.PublishAsync` publishes an event,
   then its publish span is a `Producer` child of that activity, and the message's `traceparent`
   header carries the current trace id and the publish span's id.
   - Evidence: `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj` ->
-    `Passed!  - Failed:     0, Passed:    48, Skipped:     0, Total:    48`. xUnit
+    `Passed!  - Failed:     0, Passed:    49, Skipped:     0, Total:    49`. xUnit
     `PublishAsync_When_AnActivityIsCurrent_Then_PublishesAProducerChildAndInjectsItsTraceIntoTheHeaders`.
     Red check: with the kind back to `Client` it failed.
 - [x] AC-10: Given a delivered message whose `traceparent` header names a trace, when
@@ -85,8 +92,17 @@ sub-item, with each test or command in backticks:
   span id, so the bus injects that trace instead of starting a new one (added at the lead's review,
   2026-12-06).
   - Evidence: xUnit `PublishPendingAsync_When_StoredParentWasNotSampled_Then_PublishesInAnUnrecordedSpanOfTheSameTrace`
-    (`OutboxTracingTests`: a real `TracerProvider`, in its own non-parallel collection). Red check:
-    with `isRemote: false` it failed.
+    (`OutboxTracingTests`: a real `TracerProvider`, in its own non-parallel collection) proves the
+    relay half; `PublishAsync_When_TheCurrentSpanIsNotSampled_Then_InjectsItsContextUnrecorded`
+    (`RabbitMQEventBusTracingTests`, real `TracerProvider` on the bus's source) proves the bus half:
+    the `traceparent` header carries the unrecorded span's trace and span id, Recorded off. Red
+    check: with `isRemote: false` the first failed; without the bus's fallback to the current span
+    the second failed.
+- [x] AC-14: Given an in-process telemetry listener that throws in `Sample` or `ActivityStarted`,
+  when the relay publishes a row with a stored context, then the row is published and its outcome
+  recorded as before, with no span left current (added at the code review, 2026-12-06).
+  - Evidence: xUnit `PublishPendingAsync_When_AListenerThrows_Then_PublishesAndRecordsTheOutcomeAsBefore`
+    (2 cases). Red check: without the catch in `StartRelayActivity` both failed.
 
 ## Non-functional
 - [x] Security: no new endpoint or configuration; spans and the new columns hold trace ids and

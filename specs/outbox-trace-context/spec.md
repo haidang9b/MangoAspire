@@ -119,10 +119,16 @@ Mango.Orchestrators (`SagaDbContext`: every saga command and `CheckoutFailedEven
 - **Span kinds:** per the OpenTelemetry messaging conventions, the span whose context travels in
   the message is a `Producer`, and the span that processes a pushed message is a `Consumer`, as
   `RabbitMqStreamConsumer` already does.
-- **Packages:** none added. OpenTelemetry 1.17.0 reaches `Mango.Infrastructure` through
-  `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL`, as it reaches `EventBus.RabbitMQ` through
-  `Aspire.RabbitMQ.Client`.
-- **Privacy:** `traceparent` and `tracestate` hold ids and vendor flags, no personal data.
+- **Packages:** `Mango.Infrastructure` references `OpenTelemetry.Api.ProviderBuilderExtensions`
+  1.17.0 (central, same version as the rest of OpenTelemetry), which defines
+  `ConfigureOpenTelemetryTracerProvider`. It used to arrive only through
+  `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL` (changed at the code review, 2026-12-06).
+- **Privacy:** `traceparent` is ids and flags only. `tracestate` is copied from whatever the inbound
+  request or message carried, so it is client-supplied and could hold anything: it is bounded (512
+  characters, longer is dropped), stored next to the payload, never displayed or logged by the
+  outbox, and only sent on in the next message's header, as the bus already did before
+  REL-OUTBOX-001. Stripping an inbound `tracestate` at the gateway is a possible follow-up, not
+  done here (code review, 2026-12-06).
 - No new endpoint, configuration key, event contract or frontend change.
 
 ## Open questions

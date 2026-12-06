@@ -132,7 +132,9 @@ Prometheus as `http_server_request_duration_seconds_*`, `http_client_request_dur
 [Adding traces](#adding-traces-tempo) below. A checkout is one trace across services: HTTP calls
 carry the W3C `traceparent` header, RabbitMQ messages carry it in their headers, and the
 transactional outbox stores it with each row so the relay publishes in the original trace
-([EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)). Every log record keeps its `trace_id`, so Loki
+([EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)). Two kinds of message start a trace of their
+own: those the saga timeout sweeper sends (no request started them), and outbox rows written before
+migration `AddOutboxTraceContext`. Every log record keeps its `trace_id`, so Loki
 can show one trace's log lines from every service even without a trace store.
 
 ### Label mapping

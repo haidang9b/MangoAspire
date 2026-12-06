@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:06:00Z
-updatedUtc: 2026-12-06T15:35:00Z
+updatedUtc: 2026-12-06T16:00:00Z
 completedUtc: null
 tags: [observability, tracing, outbox, eventbus, rabbitmq, checkout-saga]
 ---
@@ -99,8 +99,8 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
     capture and relay span disabled, kinds back to `Client` → 10 failed; registration removed and
     `isRemote: false` → 3 failed; all pass with the fix
 - [x] **Step 3 — Verification and quality**
-  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 1051
-    passed, 0 failed (17 new), also with `DOTNET_ENVIRONMENT`/`ASPNETCORE_ENVIRONMENT=Testing`;
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 1058
+    passed, 0 failed (24 new, after the code review), also with `DOTNET_ENVIRONMENT`/`ASPNETCORE_ENVIRONMENT=Testing`;
     no SPA change
   - [x] Zero compiler warnings (fix-warnings) — no new ones: 106 before and after (`--no-incremental`),
     the sorted warning lists identical; `dotnet format --verify-no-changes --include <28 changed .cs>` clean
@@ -150,9 +150,10 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
   as `RabbitMqDependencyInjectionExtensions` does: it only adds the source to the tracer provider the
   host builds (`Mango.ServiceDefaults`) and never starts the SDK itself, so `AddOutbox` stays free of
   side effects in tests and hosts without telemetry. Same effect in the services.
-- **No new package reference.** OpenTelemetry 1.17.0 reaches `Mango.Infrastructure` transitively
-  through `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL` (`project.assets.json`), the same way
-  `EventBus.RabbitMQ` gets it through `Aspire.RabbitMQ.Client`.
+- **~~No new package reference~~ — revised at the code review:** `Mango.Infrastructure` now
+  references `OpenTelemetry.Api.ProviderBuilderExtensions` 1.17.0 explicitly (version central in
+  `Directory.Packages.props`, matching `OpenTelemetry.Extensions.Hosting` in ServiceDefaults), so
+  `ConfigureOpenTelemetryTracerProvider` no longer depends on Aspire's Npgsql package.
 - **Span kinds** `Producer` (publish) and `Consumer` (receive), per the OpenTelemetry messaging
   conventions; the stream consumer already uses `Consumer`. Names and `messaging.*` tags unchanged,
   so nothing that filters on them moves.
@@ -174,6 +175,21 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
   database round trip.
 - **No `.claude/rules/memory/` rule for the new memory file.** `index.md` points to it; a path rule
   would add a harness change (Copilot mirror) for little gain.
+- **Code review (2026-12-06, verdict approve), minors applied:**
+  - `StartRelayActivity` never throws: a throwing listener (`Sample` or `ActivityStarted`) yields no
+    span, and `Activity.Current` is restored, because `ActivityStarted` runs once the span is
+    current. Not inside the publish `try`, so a broken listener never counts as a failed publish.
+  - A shutdown cancellation no longer marks the relay span Error.
+  - Early return when the source has no listeners; tags only when `IsAllDataRequested`.
+  - Tests added: throwing listeners, shutdown, unroutable Error, a two-row batch pinning that the
+    next publish and every save run outside the previous row's span, registration order, and the
+    bus's fallback injection under the real SDK sampler (completes AC-13).
+- **Follow-ups, not done here:**
+  - Strip an inbound `tracestate` at the gateway: today it is client-supplied and travels through
+    the outbox (bounded at 512, never logged), as it travelled in message headers before.
+  - Rename the Orchestrators design-time factory, called `ProductDbContextFactory` in
+    `src/Services/Mango.Orchestrators/Data/IDesignTimeDbContextFactory.cs` (pre-existing copy-paste
+    name; the new `SagaDbContextTests` uses it as is).
 
 ## Gotchas
 - .NET 11 sets W3C level 2's random-trace-id flag: `Activity.Id` and OpenTelemetry's injected
@@ -208,3 +224,11 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
   `dotnet test` 1051 passed (default and `Testing`), format clean on changed files, `-Check` OK.
 - Docs (`EVENT_BUS.md`, `OBSERVABILITY.md`) and memory (`domains/observability.md`) updated. Status
   `awaiting_approval`: lead review, AC-12 and the e2e run remain.
+- Code review (verdict approve, minors and nits): relay-span start can no longer throw (and restores
+  `Activity.Current`), shutdown not marked Error, `HasListeners` early return and tags only when
+  all data is requested, explicit `OpenTelemetry.Api.ProviderBuilderExtensions` 1.17.0 reference,
+  honest `tracestate` privacy wording, `OBSERVABILITY.md` exceptions. 7 more tests (throwing
+  listeners, shutdown, unroutable Error, two-row isolation, registration order, the bus's fallback
+  under the real sampler); AC-13 now proven on both halves, AC-14 appended. Red checks: each new
+  test failed with its fix removed. Build 106 → 106 warnings; `dotnet test` 1058 passed (default and
+  `Testing`); format clean; `-Check` OK.
