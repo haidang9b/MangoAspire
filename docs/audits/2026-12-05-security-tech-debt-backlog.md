@@ -1,14 +1,15 @@
 # Security and Technical-Debt Backlog — 2026-12-05
 
-**Status:** in progress. Six tickets have been filed under `.agent/tickets/<ID>/ticket.md` and merged; the others are not yet filed. See [Status (updated 2026-12-05)](#status-updated-2026-12-05).
+**Status:** in progress. Twelve of the 25 items are fixed and two are partly done; their tickets are under `.agent/tickets/<ID>/ticket.md`. The other items are not yet filed. See [Status (updated 2026-12-06)](#status-updated-2026-12-06).
 
 ## About this backlog
 
-### Status (updated 2026-12-05)
-Checked against master at `baf6b14`, after PRs #52–#62.
-- **Fixed (5), struck through:** SEC-XSS-001 (#57), SEC-SPA-001 (#56), SEC-PCI-001 (#55), REL-OUTBOX-001 (#52) and DATA-CONC-001 (#54, #62). Each section opens with a **Fixed** note: PR, spec and what remains.
-- **Partly done (4):** REL-SAGA-001 (#53, #59), SEC-DEPS-003 (#44, #61), TEST-INT-001 (#52) and REFACTOR-CONFIG-001 (#52). Each section opens with a **Partly done** line.
-- **Open (16):** the rest. SEC-AUTH-001's branch is still not merged, so "Do this right now" still applies.
+### Status (updated 2026-12-06)
+Checked against master at `86f0f9d`, after PRs #63–#70.
+- **Fixed (12), struck through:** SEC-AUTH-001 (#69), SEC-XSS-001 (#57), SEC-PCI-001 (#55), SEC-SPA-001 (#56), REL-OUTBOX-001 (#52), REL-SAGA-001 (#53, #59, #66), DATA-CONC-001 (#54, #62), BUG-COUPON-001 (#68), SEC-AUTH-002 (#69), SEC-DEPS-003 (#44, #61, #65), SEC-CHAT-001 (#67) and REL-SAGA-002 (#70). Each section opens with a **Fixed** note: PR, spec and what remains.
+- **Partly done (2):** TEST-INT-001 (#52) and REFACTOR-CONFIG-001 (#52). Each section opens with a **Partly done** line.
+- **Open (11):** the rest.
+- **Operator steps still to do** (not code): SEC-AUTH-001's steps 6 and 7. Restart both identity providers so Duende generates a fresh signing key, and review the Admin accounts in both identity databases.
 - Follow-ups recorded by the merged tickets are collected in [Follow-ups found while fixing](#follow-ups-found-while-fixing-2026-12-05).
 - Ticket bodies are unchanged, as the record of the audit.
 
@@ -39,12 +40,12 @@ Two findings are marked **(suspected)**. They come from reading the code and wer
 
 ---
 
-## Do this right now (before any ticket)
+## ~~Do this right now (before any ticket)~~
 
-> **Still open (2026-12-05).** `fix/SEC-AUTH-001-service-auth` is not an ancestor of master, and no master commit implements it. Master still tracks `src/Services/Identity.API/tempkey.jwk` and one `keys/is-signing-key-*.json` file, and `.gitignore` covers neither. Both items below still apply.
+> **Done (2026-12-06).** SEC-AUTH-001 reached master inside #69 (squash `86f0f9d`). Master tracks no `tempkey.jwk` or `keys/is-signing-key-*.json`, and `.gitignore` covers both. The key rotation (restarting both identity providers) and the Admin-account review are still open; see SEC-AUTH-001 below.
 
-1. **Do not run `git add .`** A newly generated signing key, `src/Services/Identity.API/keys/is-signing-key-E328….json`, is untracked and not ignored. One broad `git add` would commit it. SEC-AUTH-001 below fixes `.gitignore`.
-2. **Merge the finished branch `fix/SEC-AUTH-001-service-auth`** (ticket SEC-AUTH-001 below). It closes three of the most serious problems on master.
+1. ~~**Do not run `git add .`** A newly generated signing key, `src/Services/Identity.API/keys/is-signing-key-E328….json`, is untracked and not ignored. One broad `git add` would commit it. SEC-AUTH-001 below fixes `.gitignore`.~~
+2. ~~**Merge the finished branch `fix/SEC-AUTH-001-service-auth`** (ticket SEC-AUTH-001 below). It closes three of the most serious problems on master.~~
 
 ---
 
@@ -52,21 +53,21 @@ Two findings are marked **(suspected)**. They come from reading the code and wer
 
 | # | ID | Kind | Priority | Severity | Effort | Title |
 |---|---|---|---|---|---|---|
-| 0 | SEC-AUTH-001 *(exists)* | security | P0 | Critical | S | Rebase and merge the service-auth branch |
+| 0 | ~~SEC-AUTH-001~~ *(exists)* | security | P0 | Critical | S | ~~Rebase and merge the service-auth branch~~ ✅ #69 |
 | 1 | ~~SEC-XSS-001~~ | security | P0 | Critical | S | ~~Stop rendering product descriptions as raw HTML; add security headers~~ ✅ #57 |
 | 2 | ~~SEC-PCI-001~~ | security | P0 | High | L | ~~Stop storing card number and CVV~~ ✅ #55 |
 | 3 | SEC-CRED-001 | security | P0 | High | M | Remove default admin password, add lockout and rate limits, move secrets out of git |
 | 4 | ~~SEC-SPA-001~~ | security | P0 | High | M | ~~Harden SPA token storage and logout~~ ✅ #56 |
 | 5 | ~~REL-OUTBOX-001~~ | bug | P1 | High | L | ~~Publish events only after commit (transactional outbox)~~ ✅ #52 |
-| 6 | REL-SAGA-001 | bug | P1 | High | M | Make the checkout saga and payments idempotent · partly done (#53, #59) |
+| 6 | ~~REL-SAGA-001~~ | bug | P1 | High | M | ~~Make the checkout saga and payments idempotent~~ ✅ #53, #59, #66 |
 | 7 | ~~DATA-CONC-001~~ | bug | P1 | High | S | ~~Add concurrency control on stock and indexes on user columns~~ ✅ #54 |
-| 8 | BUG-COUPON-001 | bug | P1 | Medium | M | Zero-total checkouts strand stock; add coupon limits |
-| 9 | SEC-AUTH-002 | security | P1 | Medium | M | Validate token audience, scope Orders, give services their own identity |
+| 8 | ~~BUG-COUPON-001~~ | bug | P1 | Medium | M | ~~Zero-total checkouts strand stock; add coupon limits~~ ✅ #68 |
+| 9 | ~~SEC-AUTH-002~~ | security | P1 | Medium | M | ~~Validate token audience, scope Orders, give services their own identity~~ ✅ #69 |
 | 10 | CI-SEC-001 | chore | P1 | High | M | Secret scanning, Dependabot, CodeQL, SHA-pinned actions |
 | 11 | CI-GATE-001 | chore | P1 | Medium | S | Add lint, format, audit and e2e gates to CI |
-| 12 | SEC-DEPS-003 | security | P1 | Medium | M | Dependency updates since SEC-DEPS-002 · partly done (#44, #61) |
-| 13 | SEC-CHAT-001 | security | P2 | Medium | M | Chat rate limiting, cost limits and guard fail-open |
-| 14 | REL-SAGA-002 | bug | P2 | Medium | M | Saga compensation, timeouts and consumer health |
+| 12 | ~~SEC-DEPS-003~~ | security | P1 | Medium | M | ~~Dependency updates since SEC-DEPS-002~~ ✅ #44, #61, #65 |
+| 13 | ~~SEC-CHAT-001~~ | security | P2 | Medium | M | ~~Chat rate limiting, cost limits and guard fail-open~~ ✅ #67 |
+| 14 | ~~REL-SAGA-002~~ | bug | P2 | Medium | M | ~~Saga compensation, timeouts and consumer health~~ ✅ #70 |
 | 15 | SEC-HARDEN-001 | security | P2 | Low | S | Smaller hardening items |
 | 16 | TEST-INT-001 | chore | P2 | Medium | L | Integration-test harness and missing test projects · partly done (#52) |
 | 17 | REFACTOR-IDP-001 | refactor | P2 | Medium | L | Keep one identity provider *(needs a decision)* |
@@ -82,9 +83,9 @@ Two findings are marked **(suspected)**. They come from reading the code and wer
 
 ## P0 — exploitable today
 
-### 0. SEC-AUTH-001 *(existing ticket)* — Rebase and merge the service-auth branch
+### 0. ~~SEC-AUTH-001 *(existing ticket)* — Rebase and merge the service-auth branch~~
 
-> **Open.** Not merged as of master `baf6b14`. Product writes and CDC snapshots are still anonymous, and both register pages still honour a posted role.
+> **Fixed** in #69 (squash `86f0f9d`), 2026-12-06. SEC-AUTH-002's branch was cut from `fix/SEC-AUTH-001-service-auth` with master merged in, so its PR carried SEC-AUTH-001's seven commits; the old branch itself was never merged. Master tracks no signing key, and `.gitignore` covers `**/tempkey.jwk` and `src/Services/Identity.API/keys/`. Both register pages always assign Customer. Product writes, CDC snapshots and settings need Admin, product GETs stay anonymous, and coupon lookup needs the `mango` scope. Remaining (operator steps 6 and 7, not code): restart both identity providers so Duende generates a fresh signing key, and review the Admin accounts in `identitydb` and `openidentitydb`. Both are open in `.agent/tickets/SEC-AUTH-002/ticket.md`.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -307,7 +308,7 @@ A failed silent renew clears React state but leaves the stored user, so stale to
 
 ### 5. ~~REL-OUTBOX-001 — Publish events only after commit (transactional outbox)~~
 
-> **Fixed** in #52 (squash `3f28b2b`), 2026-12-05. No spec; see `.agent/tickets/REL-OUTBOX-001/ticket.md`. A shared outbox in `Mango.Infrastructure`, written in the handler's own save, and a relay `BackgroundService` with retry, capped backoff and pruning, used by ShoppingCart, Products, Orders (its event log migrated in place) and the orchestrator. RabbitMQ publishes wait for publisher confirms, and the Polly retry now actually retries. Deliberate changes: the `TransactionId` index was dropped because nothing queries it, and step 6 (fold Orders' `TransactionBehavior` into `TxBehavior`) moved to REFACTOR-VSA-001. The integration tests in "Done when" were replaced by unit tests plus a manual run on a scratch Postgres; the Postgres-backed tests moved to TEST-INT-001. Remaining: Payments.API still publishes directly (it has no database, so not inside a transaction) and does not de-duplicate (follow-up 1). This ticket asked to merge with or after REL-SAGA-001; it merged first (see Suggested order).
+> **Fixed** in #52 (squash `3f28b2b`), 2026-12-05. No spec; see `.agent/tickets/REL-OUTBOX-001/ticket.md`. A shared outbox in `Mango.Infrastructure`, written in the handler's own save, and a relay `BackgroundService` with retry, capped backoff and pruning, used by ShoppingCart, Products, Orders (its event log migrated in place) and the orchestrator. RabbitMQ publishes wait for publisher confirms, and the Polly retry now actually retries. Deliberate changes: the `TransactionId` index was dropped because nothing queries it, and step 6 (fold Orders' `TransactionBehavior` into `TxBehavior`) moved to REFACTOR-VSA-001. The integration tests in "Done when" were replaced by unit tests plus a manual run on a scratch Postgres; the Postgres-backed tests moved to TEST-INT-001. Remaining: Payments.API still publishes directly (it has no database, so not inside a transaction) and does not de-duplicate (follow-up 1). Both resolved by #66 (REL-PAY-001), 2026-12-05: Payments now has a database and an outbox. This ticket asked to merge with or after REL-SAGA-001; it merged first (see Suggested order).
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -343,9 +344,9 @@ Several handlers publish to RabbitMQ before their database transaction commits, 
 
 ---
 
-### 6. REL-SAGA-001 — Make the checkout saga and payments idempotent
+### 6. ~~REL-SAGA-001 — Make the checkout saga and payments idempotent~~
 
-> **Partly done:** the saga side, in #53 (squash `bb6706f`) and its review follow-ups #59 (`eba5489`), 2026-12-05. Spec: `specs/saga-idempotency/`. A saga start is de-duplicated by `SourceEventId` and a partial unique index on `cart_id`; every step checks the expected state, with an `xmin` concurrency token; command ids are deterministic per saga and step; the `throw-fake-exception` hook is gone; the duplicate-delivery tests for the orchestrator pass. **Remaining:** Payments (step 4). Payments.API has no database and no processed-message store, so a redelivered or re-published `CreatePaymentCommand` charges again in the simulation; the merged work recorded this as a follow-up and no ticket holds it yet (follow-up 1). The internal ticket `.agent/tickets/REL-SAGA-001/` is closed as `completed` for the saga scope, so Payments needs a new ticket. The Postgres-backed race tests went to TEST-INT-001, and spec AC-14 (orchestrator log on a running AppHost) is open.
+> **Fixed:** the saga in #53 (squash `bb6706f`) and #59 (`eba5489`), and Payments in #66 (`0f88db7`, ticket REL-PAY-001), all 2026-12-05. Specs: `specs/saga-idempotency/`, `specs/payment-idempotency/`. A saga start is de-duplicated by `SourceEventId` and a partial unique index on `cart_id`; every step checks the expected state, with an `xmin` concurrency token; command ids are deterministic per saga and step; the `throw-fake-exception` hook is gone; the duplicate-delivery tests for the orchestrator pass. Payments.API now has its own database, `paymentdb`, with one `payments` row per `CorrelationId` and per `OrderId` (unique indexes). The row is claimed before the simulated charge, so a redelivered or re-published `CreatePaymentCommand` gets the recorded result back without a second charge, and the result goes out through the outbox. Remaining: the Postgres-backed race tests for the saga and the payment claim belong to TEST-INT-001; saga-idempotency AC-14 (orchestrator log on a running AppHost) awaits a manual check.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -414,7 +415,9 @@ The cart's and order's `user_id` columns have no index, and the cart has no uniq
 
 ---
 
-### 8. BUG-COUPON-001 — Zero-total checkouts strand stock; add coupon limits
+### 8. ~~BUG-COUPON-001 — Zero-total checkouts strand stock; add coupon limits~~
+
+> **Fixed** in #68 (squash `59c2c52`), 2026-12-06. Spec: `specs/coupon-limits/`. Checkout refuses a subtotal or total of zero or less, and a coupon whose discount covers the subtotal, before anything is published. Saga steps decline instead of dead-lettering: Payments.API answers no token, a total of zero or less or an empty order id with `PaymentFailedEvent`; Products.API answers no items or a quantity of zero or less with `StockReservationFailedEvent`, and sums a repeated product id. Coupons have an optional minimum order, expiry, total use limit and per-customer limit. Checkout counts a use through Coupons.API's `POST /api/coupon-redemptions`, and a cancelled order gives it back. Remaining: any shopper token that reaches Coupons.API's own port can use up a coupon's `MaxUses` (accepted risk, follow-up 19); uses counted for a checkout that never produced an order are not reclaimed (follow-up 20); the seeded codes `10OFF`–`40OFF` should be deactivated in any real deployment.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -448,7 +451,9 @@ Repeating this drains a product's stock. Coupons also have no expiry, no use lim
 
 ---
 
-### 9. SEC-AUTH-002 — Validate token audience, scope Orders, give services their own identity
+### 9. ~~SEC-AUTH-002 — Validate token audience, scope Orders, give services their own identity~~
+
+> **Fixed** in #69 (squash `86f0f9d`), 2026-12-06, which also carried SEC-AUTH-001. Spec: `specs/token-audience/`. Every API validates its own audience through the shared `AddMangoJwtAuthentication()`, and both identity providers put the API audiences in tokens that carry the `mango` scope. The Orders routes require `ApiScope`. Service-to-service calls keep forwarding the user's token (spec OQ-2); client credentials or token exchange waits for REFACTOR-IDP-001 (follow-up 19). Remaining: spec AC-11 (ChatAgent → ShoppingCart/Coupons with a reachable model) awaits a manual check; follow-ups 21 and 22 come from this ticket.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -561,9 +566,9 @@ The audit gate was planned in SEC-DEPS-001 and SEC-DEPS-002 (their Step 4) but n
 
 ---
 
-### 12. SEC-DEPS-003 — Dependency updates since SEC-DEPS-002
+### 12. ~~SEC-DEPS-003 — Dependency updates since SEC-DEPS-002~~
 
-> **Partly done:** Dependabot moved `i18next` to 26 (#44, `3ea5428`) and `cross-spawn` to 7.1.2 (#61, `baf6b14`). `pnpm audit` on 2026-12-05 reports 2 moderate findings, both `minimatch`: the accepted residual GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, which is not yet documented. **Remaining:** a `minimatch` override, or the new advisory documented in `.agent/memory/domains/frontend-spa.md`; Duende 7.4.7 (deprecated) and its licence; the unused `Microsoft.SemanticKernel.Abstractions` pin; the xunit.v3 plan; a language-switching check after the i18next major upgrade (CI builds pass, but no manual check is recorded).
+> **Fixed** in #65 (squash `182a7f5`), 2026-12-05, after Dependabot's #44 (`i18next` 26, `3ea5428`) and #61 (`cross-spawn` 7.1.2, `baf6b14`). Spec: `specs/dependency-updates-2026-12/`. Duende is on 7.4.15, and the licence position with no key configured is documented (`docs/architecture/overview.md`, Licensing). `minimatch` now resolves to 11.0.10 without an override, so `pnpm audit` goes from 2 moderate findings to 0. The unused `Microsoft.SemanticKernel.Abstractions` pin is gone, and `tests/e2e/tests/language.spec.ts` covers language switching after the i18next upgrade. Remaining: the xunit.v3 migration is its own ticket, CHORE-XUNIT3-001 (not started); OpenIddict's vendor advisories, found while fixing, are a documented residual with ticket SEC-DEPS-004 (not started).
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -598,7 +603,9 @@ New advisories and deprecations have appeared since SEC-DEPS-002. `dotnet list p
 
 ## P2 — hardening and bigger decisions
 
-### 13. SEC-CHAT-001 — Chat rate limiting, cost limits and guard fail-open
+### 13. ~~SEC-CHAT-001 — Chat rate limiting, cost limits and guard fail-open~~
+
+> **Fixed** in #67 (squash `ca517d8`), 2026-12-06. Spec: `specs/chat-limits/`. The suspected limiter bug was real. The limiter now partitions on `ClaimTypes.NameIdentifier`, then `sub`, then the client IP, tested with a principal built by JwtBearer's own token handlers. The model gets at most the last `History:PromptTurns` turns within `History:PromptCharBudget` characters, the draft call caps output with `max_completion_tokens`, and history lives in a size-limited `MemoryCache` with a sliding expiry. `Guard:FailOpen` now covers only a guard call that produced no reply; a reply without a usable verdict blocks. Remaining: the optional daily token quota was deferred (follow-up 23); spec AC-16 (the draft call against the configured Azure OpenAI deployment) awaits a manual check.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -630,9 +637,9 @@ New advisories and deprecations have appeared since SEC-DEPS-002. `dotnet list p
 
 ---
 
-### 14. REL-SAGA-002 — Saga compensation, timeouts and consumer health
+### 14. ~~REL-SAGA-002 — Saga compensation, timeouts and consumer health~~
 
-> **Open.** None of the four items is done: checkout still deletes the cart and never restores it, the saga still completes on `PaymentSucceededEvent`, there is no saga sweeper, and the consumer still starts through `Task.Factory.StartNew`. Related changes since the audit: the outbox (#52) removed lost publishes as a cause of stuck sagas, and a payment command without a token is now declined with `PaymentFailedEvent` instead of being dead-lettered (#55).
+> **Fixed** in #70 (squash `6888f2e`), 2026-12-06. Spec: `specs/saga-compensation/`. Every failure transition, a timeout included, enqueues `CheckoutFailedEvent`, and ShoppingCart restores the cart from it once (checkouts under an hour old). `PaymentSucceededEvent` moves the saga to `CompletingOrder`, and only Orders' `OrderCompletedEvent` completes it. `SagaTimeoutSweeper` times out sagas left in `Started`, `OrderCreated`, `StockReserved` or `CompletingOrder` for longer than `SagaTimeout:Timeout` (15 minutes by default), releasing stock and cancelling the order as the state requires. A paid saga in `CompletingOrder` is reported for an operator instead. A `rabbitmq-consumer` health check on `/health` reports Unhealthy when the consumer setup failed or its channel closed. Remaining: a payment that succeeds after its saga timed out is charged for a cancelled order and needs a manual refund; follow-ups 24 and 25 come from this ticket.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -959,7 +966,7 @@ It also keeps positional Duende client config alive in the AppHost. Its only tes
 
 ### 24. CHORE-TICKETS-001 — Ticket and docs housekeeping
 
-> **Open,** and the list has grown. Merged but not `completed` on master: REL-OUTBOX-001, HARNESS-SPEC-FIRST-001 and LOW-STOCK-001 (`awaiting_approval`), and COUPON-ADMIN-001 (`in_progress`). SEC-PCI-001, REL-SAGA-001 and DATA-CONC-001 are closed (`completed`, specs `shipped`). `.agent/tickets/SEC-REGISTER-001/ticket.md` (`not_started`) duplicates SEC-AUTH-001's Admin self-registration fix. `architecture.md` still has the wrong ServiceDefaults path and still omits `Mango.Orchestrators.Tests`.
+> **Open,** and the list has grown. Merged but not `completed` on master: REL-OUTBOX-001, HARNESS-SPEC-FIRST-001 and LOW-STOCK-001 (`awaiting_approval`), and COUPON-ADMIN-001 (`in_progress`). Since 2026-12-06 also SEC-DEPS-003, REL-PAY-001, SEC-CHAT-001, BUG-COUPON-001, SEC-AUTH-002 and REL-SAGA-002: each is `awaiting_approval` with its spec `approved`, not `shipped`, and most wait on a user confirmation named in the ticket's Step 4. SEC-PCI-001, REL-SAGA-001 and DATA-CONC-001 are closed (`completed`, specs `shipped`). SEC-AUTH-001's ticket file is now on master (`completed`), and SEC-REGISTER-001 is `abandoned`. `architecture.md` still has the wrong ServiceDefaults path and still omits `Mango.Orchestrators.Tests`.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -991,11 +998,11 @@ It also keeps positional Duende client config alive in the AppHost. Its only tes
 
 ## Suggested order
 
-1. **This week:** SEC-AUTH-001 (merge), ~~SEC-XSS-001~~, SEC-CRED-001, ~~SEC-SPA-001~~, CI-SEC-001.
+1. **This week:** ~~SEC-AUTH-001~~ (merged in #69), ~~SEC-XSS-001~~, SEC-CRED-001, ~~SEC-SPA-001~~, CI-SEC-001.
 2. **Next:**
    - TEST-INT-001 (the harness first; partly done);
-   - then ~~SEC-PCI-001~~, REL-SAGA-001 (Payments part left), ~~DATA-CONC-001~~ and BUG-COUPON-001.
-3. **Then:** ~~REL-OUTBOX-001~~, SEC-AUTH-002, CI-GATE-001, SEC-DEPS-003 (partly done), SEC-CHAT-001, REL-SAGA-002.
+   - then ~~SEC-PCI-001~~, ~~REL-SAGA-001~~, ~~DATA-CONC-001~~ and ~~BUG-COUPON-001~~.
+3. **Then:** ~~REL-OUTBOX-001~~, ~~SEC-AUTH-002~~, CI-GATE-001, ~~SEC-DEPS-003~~, ~~SEC-CHAT-001~~, ~~REL-SAGA-002~~.
 4. **Decisions to make early, because they shrink the rest:**
    - REFACTOR-IDP-001 (keep one identity provider);
    - REFACTOR-WEB-001 (retire Mango.Web);
@@ -1008,23 +1015,25 @@ It also keeps positional Duende client config alive in the AppHost. Its only tes
 > - SEC-XSS-001 and SEC-SPA-001 merged first, but SEC-AUTH-001, planned before them, is still unmerged.
 > - The P1 fixes landed before the TEST-INT-001 harness, so their Postgres checks were run by hand; the tests they skipped are listed for TEST-INT-001 (follow-up 8).
 > - REL-OUTBOX-001 (#52) merged about 40 minutes before REL-SAGA-001 (#53), although its ticket asked to merge with or after it. In that window master ran the outbox without saga state guards or deterministic command ids, so a relay re-publish could reserve stock or charge a second time. #53 closed the window (`docs/EVENT_BUS.md`, "Known limits").
+>
+> **And on 2026-12-06:** SEC-AUTH-001 never merged on its own. SEC-AUTH-002 was built on its branch, so both landed together in #69, after the other P1 and P2 fixes. TEST-INT-001 still has no harness, so the Postgres checks of #66–#70 were again run by hand or deferred (follow-up 8).
 
 ---
 
 ## Follow-ups found while fixing (2026-12-05)
 
-Collected from the Open Questions, Gotchas and follow-ups of the merged tickets and from their specs. None has a ticket of its own yet; items that belong to an existing ticket point to it.
+Collected from the Open Questions, Gotchas and follow-ups of the merged tickets and from their specs. None has a ticket of its own yet; items that belong to an existing ticket point to it. Rows 19–25 were added on 2026-12-06 from the tickets merged in #65–#70. Struck-through rows are resolved.
 
 | # | Follow-up | Source | Recorded in |
 |---|---|---|---|
-| 1 | **Payments idempotency.** Payments.API has no database, so no processed-message store and no outbox: a redelivered or re-published `CreatePaymentCommand` charges again in the simulation. This is REL-SAGA-001's remaining step 4. | REL-SAGA-001, REL-OUTBOX-001 | REL-SAGA-001 ticket (Follow-ups); REL-OUTBOX-001 ticket (Open Questions); `docs/CHECKOUT_SAGA.md` (Payments) |
+| 1 | ~~**Payments idempotency.** Payments.API has no database, so no processed-message store and no outbox: a redelivered or re-published `CreatePaymentCommand` charges again in the simulation. This is REL-SAGA-001's remaining step 4.~~ Resolved by #66 (REL-PAY-001). | REL-SAGA-001, REL-OUTBOX-001 | REL-SAGA-001 ticket (Follow-ups); REL-OUTBOX-001 ticket (Open Questions); `docs/CHECKOUT_SAGA.md` (Payments) |
 | 2 | **Cart line race.** `UpsertCart.AddOrIncrementLineAsync` has no unique `(cart_header_id, product_id)` and increments by read-modify-write, so concurrent adds of one product can create duplicate lines or lose an increment. | DATA-CONC-001 | DATA-CONC-001 ticket (Follow-ups) |
-| 3 | **Reservation input.** `ReserveProductStock` builds a dictionary over the items, so a repeated product id throws, and its validator accepts quantities ≤ 0. The saga then never gets a stock event. | DATA-CONC-001 | DATA-CONC-001 ticket (Follow-ups) |
+| 3 | ~~**Reservation input.** `ReserveProductStock` builds a dictionary over the items, so a repeated product id throws, and its validator accepts quantities ≤ 0. The saga then never gets a stock event.~~ Resolved by #68 (BUG-COUPON-001): quantities ≤ 0 are declined with `StockReservationFailedEvent`, and repeated ids are summed. | DATA-CONC-001 | DATA-CONC-001 ticket (Follow-ups) |
 | 4 | **Under-selling under contention.** In 40-way mixed traffic on one product, 2–6 of 20 reservations ran out of attempts with stock still available; those orders are cancelled and nothing is oversold. Fix: an atomic conditional decrement (`… WHERE available_stock >= n`), once TEST-INT-001 can test it. | DATA-CONC-001 | DATA-CONC-001 ticket (Risks, Follow-ups) |
 | 5 | **Orders timestamp switch.** `OrdersDbContext.OnModelCreating` sets `Npgsql.EnableLegacyTimestampBehavior` after EF's type mapping has already read it. Drop the switch, or set it at startup and migrate the column types. #62 only made the test independent of it. | DATA-CONC-001 | DATA-CONC-001 ticket (Open Questions) |
-| 6 | **Control characters at checkout.** `CheckoutRequestValidator` accepts control characters in names and phone; a NUL fails the Orders insert, so the saga stays in `Started`. REL-SAGA-002's sweeper would be the safety net. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
+| 6 | **Control characters at checkout.** `CheckoutRequestValidator` accepts control characters in names and phone; a NUL fails the Orders insert, so the saga stays in `Started`. Since #70, REL-SAGA-002's sweeper times such a saga out and restores the cart; the validator is unchanged. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
 | 7 | **Stale Designer model.** The orchestrator's `20261204181504_AddOutbox.Designer.cs` lacks REL-SAGA-001's idempotency fields. Harmless when applying migrations; the snapshot and the newest Designer are complete. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
-| 8 | **Postgres-backed tests** skipped for lack of a harness: outbox relay race, commit and rollback through the interceptor, the Orders in-place migration, the processed-message race and the transient-commit retry; the saga's unique-index races and `xmin` conflict; stock reserve and release races, the cart migration merge, concurrent first add-to-cart and the savepoint branches; `ReleaseProductStock`, which EF InMemory cannot run. See TEST-INT-001. | REL-OUTBOX-001, REL-SAGA-001, DATA-CONC-001 | Each ticket (Open Questions or Follow-ups) |
+| 8 | **Postgres-backed tests** skipped for lack of a harness: outbox relay race, commit and rollback through the interceptor, the Orders in-place migration, the processed-message race and the transient-commit retry; the saga's unique-index races and `xmin` conflict; the payment claim race and a database rejecting a duplicate payment (REL-PAY-001); provider-level tests for SEC-AUTH-002 (OpenIddict resources per scope, seeding, Admin-free registration); stock reserve and release races, the cart migration merge, concurrent first add-to-cart and the savepoint branches; `ReleaseProductStock`, which EF InMemory cannot run. See TEST-INT-001. | REL-OUTBOX-001, REL-SAGA-001, DATA-CONC-001, REL-PAY-001, SEC-AUTH-002 | Each ticket (Open Questions or Follow-ups) |
 | 9 | **OpenIdentity `DbInitializer` tests** for `AddMissingPermissionAsync`: skipped because OpenIdentity.App has no test project. See TEST-INT-001. | SEC-SPA-001 | SEC-SPA-001 ticket (Review fixes) |
 | 10 | **Mango.Web `&amp;`.** `Views/Home/Index.cshtml` and `Views/Home/Details.cshtml` encode the description twice, so `&` shows as `&amp;` (display bug only). Moot if REFACTOR-WEB-001 retires Mango.Web. | SEC-XSS-001 | SEC-XSS-001 ticket (Open Questions) |
 | 11 | **Stricter CSP.** `default-src`, `connect-src`, `frame-src`, `img-src` and `font-src` need the deployment's URLs at container start, for example nginx templates with `envsubst`. | SEC-XSS-001 | SEC-XSS-001 ticket (Decisions, Open Questions) |
@@ -1034,7 +1043,14 @@ Collected from the Open Questions, Gotchas and follow-ups of the merged tickets 
 | 15 | **Operator clean-up.** Purge dead-letter messages from before SEC-PCI-001, which may hold card data; optionally `VACUUM FULL`. | SEC-PCI-001 | `docs/CHECKOUT_SAGA.md` (Operator clean-up) |
 | 16 | **Live description scan.** Run the markup query from the ticket against `products` on any database with real data. | SEC-XSS-001 | SEC-XSS-001 ticket (Open Questions) |
 | 17 | **Unused checkout DTOs.** See CHORE-CLEANUP-001. | SEC-PCI-001 | SEC-PCI-001 ticket (Scope) |
-| 18 | **Manual acceptance checks still open:** SEC-XSS-001 AC-3, AC-4, AC-7; SEC-SPA-001 AC-3 to AC-13 and the revoked-refresh-token check; SEC-PCI-001 AC-11, AC-12; REL-SAGA-001 AC-14 (orchestrator log); DATA-CONC-001 AC-17 and the index-use check. | All merged tickets | `specs/<slug>/acceptance-criteria.md` |
+| 18 | **Manual acceptance checks still open:** SEC-XSS-001 AC-3, AC-4, AC-7; SEC-SPA-001 AC-3 to AC-13 and the revoked-refresh-token check; SEC-PCI-001 AC-11, AC-12; REL-SAGA-001 AC-14 (orchestrator log); DATA-CONC-001 AC-17 and the index-use check; SEC-AUTH-002 AC-11 (ChatAgent path); SEC-CHAT-001 AC-16 (Azure OpenAI draft call). | All merged tickets | `specs/<slug>/acceptance-criteria.md` |
+| 19 | **Service identity.** Services forward the user's token (SEC-AUTH-002 OQ-2). So any shopper token that reaches Coupons.API's own port (docker-compose publishes 7002) can `POST /api/coupon-redemptions` with random cart ids and use up a coupon's `MaxUses`; audience validation does not stop it, because the forwarded token names `coupons-api`. Fix: a service-only policy on the redemption endpoint, with ShoppingCart calling under its own identity (client credentials or token exchange), once REFACTOR-IDP-001 leaves one provider. | BUG-COUPON-001, SEC-AUTH-002 | BUG-COUPON-001 ticket (Risks); SEC-AUTH-002 ticket (Follow-ups); `specs/coupon-limits/spec.md` |
+| 20 | **Orphaned coupon uses.** A use counted for a checkout that then fails before an order exists (a coupon or cart change, or a saga that dies before `CreateOrder`) is never given back. Fix: a sweeper that releases redemptions older than N minutes whose `cart_id` has no order. | BUG-COUPON-001 | BUG-COUPON-001 ticket (Risks) |
+| 21 | **Two admin policies.** `AuthPolicies.AdminOnly` (ordinal match on `ClaimTypes.Role`) and `AuthorizationOptionsExtensions.AdminPolicy` (case-insensitive, `role` or `ClaimTypes.Role`) both exist; merge them. | SEC-AUTH-002 | SEC-AUTH-002 ticket (Follow-ups); `specs/token-audience/spec.md` (Out) |
+| 22 | **`run-app.ps1 -IdentityType OpenIddict` runs Duende.** The AppHost launch profile sets `IdentityType=Duende`, which overrides the variable the script sets. Workaround: `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`. Needs its own bug ticket. | SEC-AUTH-002 | SEC-AUTH-002 ticket (Follow-ups) |
+| 23 | **Daily per-user chat token quota.** Deferred from SEC-CHAT-001 (its optional step 5). | SEC-CHAT-001 | `specs/chat-limits/spec.md` (Out, OQ-2) |
+| 24 | **Stranded reservation after an `OrderCreated` timeout.** When Products reserved but its `StockReservedEvent` outbox row ended `Failed`, the timeout cancels without a release, so the stock stays reserved until the row is retried. Fix: a reservation record in Products keyed by correlation id. | REL-SAGA-002 | REL-SAGA-002 ticket (Risks) |
+| 25 | **Payments after a timeout.** A downstream service that is down for longer than the saga timeout processes its queued command after the compensation, so a payment can succeed for a cancelled order, which needs a manual refund. Fix: Payments refuses a `CreatePaymentCommand` older than the saga timeout minus a margin and replies with `PaymentFailedEvent`. | REL-SAGA-002 | REL-SAGA-002 ticket (Risks); `docs/CHECKOUT_SAGA.md` |
 
 Checked and already resolved: DATA-CONC-001 flagged the behaviour order in `.claude/rules/backend.md`. Before #52 the rule put `IdentifiedBehavior` first; since #52 it reads Logging → Validation → Tx → Identified, which matches the code.
 
