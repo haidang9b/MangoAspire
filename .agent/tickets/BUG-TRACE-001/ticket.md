@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:06:00Z
-updatedUtc: 2026-12-06T15:40:00Z
+updatedUtc: 2026-12-06T15:35:00Z
 completedUtc: null
 tags: [observability, tracing, outbox, eventbus, rabbitmq, checkout-saga]
 ---
@@ -80,36 +80,49 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
 - No open questions (see Decisions). Risks: rows already in an outbox at deploy publish under a new
   trace once; the five migrations run on the shared dev databases (nullable columns only, so `master`
   and sibling branches keep working).
+- Merge with BUG-ORDER-001: if it adds an Orders.API migration, both branches edit
+  `OrdersDbContextModelSnapshot.cs` (different entities); the second to merge re-checks
+  `HasPendingModelChanges` after the merge.
 
 ## Steps
-- [ ] **Step 1 — Reproduce and diagnose**
+- [x] **Step 1 — Reproduce and diagnose**
   - [x] Confirm repro steps and capture the failing behavior — from code and git history (the stack
     is the user's and the lead runs e2e); the Loki repro is written into the test plan for the lead
   - [x] Identify root cause
   - [x] Write `specs/outbox-trace-context/` (analyze-requirement)
   - [x] Write the fix plan above
-  - [ ] Fix plan approved by the user
+  - [x] Fix plan approved by the user — approved by the lead; fix approach approved by the user on 2026-12-06 ("please commit and create a new branch to fix")
   - [x] ~~set activeTicketId~~ — skipped: parallel run, the brief forbids editing `.agent/state/current.json`
-- [ ] **Step 2 — Fix**
-  - [ ] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after
-- [ ] **Step 3 — Verification and quality**
-  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
-  - [ ] Zero compiler warnings (fix-warnings)
+- [x] **Step 2 — Fix**
+  - [x] Implement the fix in the affected slice(s) — `462ed45` (outbox, five migrations), `432614c` (span kinds)
+  - [x] Add or update a regression test that fails before the fix and passes after — red checks:
+    capture and relay span disabled, kinds back to `Client` → 10 failed; registration removed and
+    `isRemote: false` → 3 failed; all pass with the fix
+- [x] **Step 3 — Verification and quality**
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — `dotnet test MangoAspire.sln`: 1051
+    passed, 0 failed (17 new), also with `DOTNET_ENVIRONMENT`/`ASPNETCORE_ENVIRONMENT=Testing`;
+    no SPA change
+  - [x] Zero compiler warnings (fix-warnings) — no new ones: 106 before and after (`--no-incremental`),
+    the sorted warning lists identical; `dotnet format --verify-no-changes --include <28 changed .cs>` clean
+  - [ ] AC-12 (`lead e2e`): Loki by `trace_id` after a checkout; plus the lead's full e2e run (Duende and OpenIddict)
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the fix, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs` with the fix, if applicable — `docs/EVENT_BUS.md`, `docs/OBSERVABILITY.md`
+  - [x] Conventional commit created
+  - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious — new
+    `domains/observability.md` (indexed), pointer in `domains/checkout-saga.md`
+  - [ ] Lead review + e2e; PR merged; then ship (spec `shipped`, ticket `completed`)
 
 ## Links
 - Branch: `fix/BUG-TRACE-001-outbox-trace-context` (worktree `.claude/worktrees/agent-abc8f6df625fa3e7f`, from master `f66ba14`)
-- Commits:
+- Commits: `07ef226` spec and ticket; `462ed45` outbox trace context + migrations + tests; `432614c`
+  span kinds + event-bus tests; then docs, memory and evidence (see `git log`)
 - PRs:
 - Files: `src/Shared/Mango.Infrastructure/Outbox/` (`OutboxMessage.cs`, `OutboxMessageConfiguration.cs`,
   `OutboxProcessor.cs`, `OutboxExtensions.cs`, new `OutboxTelemetry.cs`),
   `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`, `src/Services/{ShoppingCart.API,Mango.Orchestrators,Orders.API,Products.API,Payments.API}/Data/Migrations/`
-- Docs: `specs/outbox-trace-context/`
-- Memory:
+- Docs: `specs/outbox-trace-context/`; `docs/EVENT_BUS.md` (Transactional outbox: trace paragraph,
+  table, How to test), `docs/OBSERVABILITY.md` (Traces, Querying by `trace_id`, sources)
+- Memory: `.agent/memory/domains/observability.md` (new, in `index.md`); `.agent/memory/domains/checkout-saga.md` (pointer)
 
 ## Decisions
 - **Capture in `OutboxMessage.Create`, from `Activity.Current`.** It is the one factory every row
@@ -151,8 +164,28 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
 - **Timeout-sweeper messages start their own trace.** They have no ambient request or message;
   joining them to the checkout would need a context on the saga state. Out of scope.
 - **No open questions.** Every choice above is technical and the lead's brief delegated them.
+- **Unsampled parents need no code (lead review point 2).** The lead worried that a not-sampled stored
+  parent makes `StartActivity` return null. With `isRemote: true`, OpenTelemetry's sampler returns
+  PropagationData for a remote unsampled parent (an unrecorded span), not None, so the bus injects
+  that span's context and the trace id survives. Pinned by AC-13's test with a real `TracerProvider`;
+  `isRemote: false` makes it fail.
+- **Relay span covers the outcome's log line, not the save.** The final `TrySaveAsync` moved from
+  `PublishAsync` to its caller, so the span (a `using var` in `PublishAsync`) ends before the
+  database round trip.
+- **No `.claude/rules/memory/` rule for the new memory file.** `index.md` points to it; a path rule
+  would add a harness change (Copilot mirror) for little gain.
 
 ## Gotchas
+- .NET 11 sets W3C level 2's random-trace-id flag: `Activity.Id` and OpenTelemetry's injected
+  `traceparent` end in `-03`/`-02`. The first test drafts compared `-01`/`-00` text and failed;
+  tests compare parsed fields and the Recorded bit.
+- Unit tests that check the `traceparent` header must install the SDK's default propagator first
+  (`Sdk.SetDefaultTextMapPropagator`): `RabbitMQTelemetry` reads it once, and it is a no-op until
+  the SDK's static constructor runs.
+- `sed -i` turned `RabbitMQEventBus.cs` from CRLF to LF in the working tree; restored byte-safe
+  (`git ls-files --eol` shows `w/crlf` again), as DOTNET11-001's gotcha warns.
+- `dotnet ef` needs `--namespace`: Mango.Orchestrators' migrations live in
+  `Mango.SagaOrchestrators.Data.Migrations` and Products' in `Mango.Services.Products.Data.Migrations`.
 ## Open Questions
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -166,3 +199,12 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
 - Root cause confirmed from the code and `git show 3f28b2b`; propagator checked in a scratch host.
 - Spec `specs/outbox-trace-context/` written (12 ACs, AC-12 `lead e2e`, no OQs); stopped for the
   lead's approval.
+- Approved by the lead; fix approach approved by the user on 2026-12-06 ("please commit and create a
+  new branch to fix"). Spec `approved`, ticket `in_progress`. The lead added: record the unsampled-
+  parent edge case (handled, AC-13 appended), keep `tests/e2e` passing (untouched), and BUG-ORDER-001
+  runs in parallel (`CartCheckedOutEvent.CartDetailsDto`, `CheckoutHandler`, Orders `CreateOrder`).
+- Implemented: outbox capture/restore, registration, five migrations (`dotnet ef migrations script`
+  shows two `ADD` columns each), span kinds; 17 new tests. Verified: build 106 → 106 warnings,
+  `dotnet test` 1051 passed (default and `Testing`), format clean on changed files, `-Check` OK.
+- Docs (`EVENT_BUS.md`, `OBSERVABILITY.md`) and memory (`domains/observability.md`) updated. Status
+  `awaiting_approval`: lead review, AC-12 and the e2e run remain.

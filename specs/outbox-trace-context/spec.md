@@ -1,6 +1,6 @@
 # Outbox trace context
 
-**Status:** in-review
+**Status:** approved
 **Owner:** Dang Phan
 **Last updated:** 2026-12-06
 
@@ -100,6 +100,11 @@ Mango.Orchestrators (`SagaDbContext`: every saga command and `CheckoutFailedEven
     Aspire dashboard follows parents. A retry hours later still lands in the original trace, which
     is accurate.
   - No stored context, or one that does not parse: no relay span, publish as today.
+  - An unsampled parent (no Recorded flag) is not a gap (lead review, AC-13): parsed with
+    `isRemote: true`, it makes OpenTelemetry's parent-based sampler create an unrecorded span
+    rather than none, so the bus injects that span's context and the later hops keep the trace id,
+    unrecorded, as an unsampled request did before REL-OUTBOX-001. A local parent would get no span,
+    and the publish would fall back to a new root.
 - **Registration:** `AddOutbox` calls `ConfigureOpenTelemetryTracerProvider(… AddSource(…))`. It adds
   the source to whatever tracer provider the host builds (`Mango.ServiceDefaults`) without starting
   the SDK itself. Without the registration no listener samples the relay span, and the publish falls

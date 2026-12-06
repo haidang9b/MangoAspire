@@ -14,7 +14,9 @@ listeners are process-wide and xUnit runs test classes in parallel.
   `Activity.Current` when it is called.
 - `tests/Mango.Infrastructure.Tests/Outbox/OutboxTracingTests.cs` (new): `AddOutbox` plus an
   OpenTelemetry tracer provider with a recording processor; a span of the outbox source reaches it
-  (AC-8).
+  (AC-8). A real `TracerProvider` with the default sampler and an unsampled stored parent (AC-13);
+  the class runs in its own non-parallel collection, because an `ActivitySource` takes the highest
+  sampling result of all listeners in the process.
 - `tests/EventBus.RabbitMQ.Tests`: the `traceparent` header and the publish span's kind
   (`RabbitMQEventBusPublishTests`, AC-9); the receive span's parent and kind
   (`RabbitMQEventBusTests`, AC-10). Unit tests construct no OpenTelemetry SDK, so the test sets the
@@ -40,6 +42,7 @@ listeners are process-wide and xUnit runs test classes in parallel.
 | AC-10 |      x       |             |            |        |
 | AC-11 |      x       |             |      x     |        |
 | AC-12 |              |             |            | x (lead e2e) |
+| AC-13 |      x       |             |            |        |
 
 ## Scenarios
 - Priority 1 (main flow): a row enqueued inside a span stores its context (AC-1, AC-4); the relay
@@ -50,7 +53,8 @@ listeners are process-wide and xUnit runs test classes in parallel.
   AC-3); the source is registered with the host's tracer provider (AC-8); the migrations match the
   model (AC-11).
 - Priority 3 (unhappy / edge): a row from before the migration and a malformed `trace_parent` still
-  publish (AC-6); a failed publish marks the relay span Error and is retried as before (AC-7).
+  publish (AC-6); a failed publish marks the relay span Error and is retried as before (AC-7); an
+  unsampled stored parent keeps its trace id through the relay (AC-13).
 
 ## Lead verification (AC-12, `lead e2e`)
 The collector forwards logs, not traces, to Loki (`docs/OBSERVABILITY.md`), and every OTLP log
