@@ -1,5 +1,5 @@
 ﻿using EventBus.RabbitMQ;
-using Orders.API.Intergrations.Handlers;
+using Orders.API.Integrations.Handlers;
 
 namespace Orders.API.Extensions;
 

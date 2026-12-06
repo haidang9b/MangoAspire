@@ -1,13 +1,17 @@
 ﻿using Mango.Core.Domain;
 using Mango.Infrastructure;
+using Mango.Infrastructure.Behaviors;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
-using Orders.API.Behaviours;
 
 namespace Orders.API.Tests.Behaviours;
 
-public class TransactionBehaviorTests
+/// <summary>
+/// Orders commands run through the shared <see cref="TxBehavior{TRequest, TResponse}"/> since
+/// REFACTOR-VSA-001 folded Orders' own TransactionBehavior into it; these cases moved with it.
+/// </summary>
+public class TxBehaviorTests
 {
     private const string PaymentToken = "tok_do-not-log-0001";
     private const string Email = "do-not-log@example.com";
@@ -28,8 +32,8 @@ public class TransactionBehaviorTests
         var dbFacadeResolver = new Mock<IDbFacadeResolver>();
         dbFacadeResolver.Setup(r => r.Database).Returns(database.Object);
 
-        var logger = new RecordingLogger<TransactionBehavior<CreateOrder.Command, ResultModel<Guid>>>();
-        var behavior = new TransactionBehavior<CreateOrder.Command, ResultModel<Guid>>(
+        var logger = new RecordingLogger<TxBehavior<CreateOrder.Command, ResultModel<Guid>>>();
+        var behavior = new TxBehavior<CreateOrder.Command, ResultModel<Guid>>(
             dbFacadeResolver.Object, logger);
 
         var command = new CreateOrder.Command
@@ -66,8 +70,8 @@ public class TransactionBehaviorTests
             .ReplaceService<IExecutionStrategyFactory, RetryOnceExecutionStrategyFactory>()
             .Options;
         await using var context = new OrdersDbContext(options);
-        var behavior = new TransactionBehavior<CreateTestCommand, ResultModel<bool>>(
-            context, NullLogger<TransactionBehavior<CreateTestCommand, ResultModel<bool>>>.Instance);
+        var behavior = new TxBehavior<CreateTestCommand, ResultModel<bool>>(
+            context, NullLogger<TxBehavior<CreateTestCommand, ResultModel<bool>>>.Instance);
         var attempts = 0;
         var orderId = Guid.NewGuid();
 

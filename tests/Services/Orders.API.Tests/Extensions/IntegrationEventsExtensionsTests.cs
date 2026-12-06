@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Orders.API.Extensions;
-using Orders.API.Intergrations.Handlers;
+using Orders.API.Integrations.Handlers;
 
 namespace Orders.API.Tests.Extensions;
 
