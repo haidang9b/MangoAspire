@@ -1,6 +1,6 @@
 import type { Page, Request, Route } from '@playwright/test';
 import { test, expect } from '../support/fixtures';
-import { env, storageStatePath } from '../support/env';
+import { accounts, env, storageStatePath } from '../support/env';
 import { addToCart, emptyCart, findProductInStock, oidcUser } from '../support/api';
 
 // SPA-DEBT-001: specs/spa-code-quality/acceptance-criteria.md
@@ -62,6 +62,26 @@ const refusal = (error: string) => ({
 const storedUsers = (page: Page) =>
     page.evaluate(() => Object.keys(window.sessionStorage).filter(key => key.startsWith('oidc.user:')));
 
+/**
+ * Signs the customer in through the login form, in this test's own empty context, and returns the
+ * access token the tab starts with. Tests whose renewal really redeems the refresh token use this
+ * instead of the saved session: OpenIddict rotates refresh tokens and treats a second redemption of
+ * the one every spec shares as a replay, which revokes it.
+ */
+async function signInAsCustomer(page: Page): Promise<string> {
+    await page.goto('/');
+    await page.getByRole('button', { name: /login/i }).click();
+    await page.locator('#Username').fill(accounts.customer.userName);
+    await page.locator('#Password').fill(accounts.customer.password);
+    await page.locator('button[value="login"]').click();
+    await expect(page.getByRole('button', { name: /logout/i })).toBeVisible({ timeout: 60_000 });
+    return page.evaluate(() => {
+        const key = Object.keys(window.sessionStorage).find(name => name.startsWith('oidc.user:'));
+        if (!key) throw new Error('No stored OIDC user after signing in.');
+        return (JSON.parse(window.sessionStorage.getItem(key) ?? '{}') as { access_token: string }).access_token;
+    });
+}
+
 async function switchToVietnamese(page: Page): Promise<void> {
     await page.getByRole('combobox', { name: 'Language' }).selectOption('vi');
     await expect(page.getByRole('combobox', { name: 'Ngôn ngữ' })).toBeVisible();
@@ -91,16 +111,14 @@ async function expectSessionKeptAfterOneRefresh(page: Page, rejected: string[], 
     expect(renewals, 'refresh-token requests').toHaveLength(1);
 }
 
-test.describe('one renewal for the whole app (AC-1, AC-2, AC-3, AC-18)', () => {
-    test.use({ storageState: storageStatePath('customer') });
-
+test.describe('one renewal for the whole app, each test on its own sign-in (AC-1, AC-2, AC-18)', () => {
     test('parallel 401s renew the session once and retry every call', async ({ page }) => {
-        const startToken = oidcUser('customer').access_token;
+        const startToken = await signInAsCustomer(page);
         const rejected = await rejectTokenAtGateway(page, startToken);
         const renewals = recordRefreshTokenRequests(page);
 
         // The catalogue page loads products and categories at once, both with the starting token.
-        await page.goto('/');
+        await page.reload();
 
         await expect(page.locator('.product-card').first()).toBeVisible();
         await expect(page.locator('.filter-chip').nth(1)).toBeVisible();
@@ -108,44 +126,8 @@ test.describe('one renewal for the whole app (AC-1, AC-2, AC-3, AC-18)', () => {
         expect(renewals, 'refresh-token requests').toHaveLength(1);
     });
 
-    test('a refused renewal signs the tab out and leaves it on the page', async ({ page }) => {
-        const startToken = oidcUser('customer').access_token;
-        await rejectTokenAtGateway(page, startToken);
-        const renewals = recordRefreshTokenRequests(page);
-        // The identity provider refuses the refresh token, as it does an expired or revoked one.
-        await onRefreshToken(page, route => route.fulfill(refusal('invalid_grant')));
-
-        await page.goto('/');
-
-        // Signed out in place: no sign-in redirect, and no stored user left behind. The user is
-        // removed before the shared renewal settles, so no waiting request resends the refused token.
-        await expect(page.locator('nav.navbar').getByRole('button', { name: 'Login', exact: true })).toBeVisible();
-        expect(renewals, 'refresh-token requests').toHaveLength(1);
-        expect(new URL(page.url()).origin).toBe(spaOrigin);
-        expect(new URL(page.url()).pathname).toBe('/');
-        expect(await storedUsers(page)).toEqual([]);
-    });
-
-    test('a refused renewal on a protected page signs in again and comes back to it', async ({ page }) => {
-        await rejectTokenAtGateway(page, oidcUser('customer').access_token);
-        await onRefreshToken(page, route => route.fulfill(refusal('invalid_grant')));
-        // Set up before the visit: the sign-in passes through /callback on its way back.
-        const backFromSignIn = page.waitForURL(/\/callback\?/, { timeout: 30_000 });
-
-        await page.goto('/orders');
-
-        // The guard signs in again (silently, through the identity provider's session cookie) and
-        // returns to /orders, where the new token loads the orders.
-        await backFromSignIn;
-        await expect(page).toHaveURL(/\/orders$/);
-        await expect(page.getByRole('heading', { name: 'Your Orders' })).toBeVisible();
-        await expect(page.locator('.error-banner')).toHaveCount(0);
-    });
-
     test('the automatic renewal and in-flight 401s share one refresh request', async ({ page }) => {
-        const startToken = oidcUser('customer').access_token;
-        await page.goto('/');
-        await expect(page.locator('.product-card').first()).toBeVisible();
+        const startToken = await signInAsCustomer(page);
         // The stored token now "expires" in 62 s. oidc-client-ts raises accessTokenExpiring 60 s
         // before expiry, so after the reload its automatic renewal starts within about 2 s.
         await page.evaluate(() => {
@@ -190,6 +172,7 @@ test.describe('one renewal for the whole app (AC-1, AC-2, AC-3, AC-18)', () => {
     });
 
     test('an API that refuses every token gets one renewal, not a loop', async ({ page }) => {
+        await signInAsCustomer(page);
         // Every gateway call answers 401, whatever the token, as an API with a wrong audience would.
         let cartCalls = 0;
         await page.route(isGatewayApi, async route => {
@@ -198,7 +181,7 @@ test.describe('one renewal for the whole app (AC-1, AC-2, AC-3, AC-18)', () => {
         });
         const renewals = recordRefreshTokenRequests(page);
 
-        await page.goto('/');
+        await page.reload();
 
         await expect(page.locator('.products-page__error')).toBeVisible();
         // The renewal re-renders the auth state, so the cart is fetched again with the new token and
@@ -207,6 +190,44 @@ test.describe('one renewal for the whole app (AC-1, AC-2, AC-3, AC-18)', () => {
         // Room for a second refresh-token request to show up, which must not happen.
         await page.waitForTimeout(2_000);
         expect(renewals, 'refresh-token requests').toHaveLength(1);
+    });
+});
+
+test.describe('a refused renewal ends the session (AC-3, AC-19)', () => {
+    test.use({ storageState: storageStatePath('customer') });
+
+    test('a refused renewal signs the tab out and leaves it on the page', async ({ page }) => {
+        const startToken = oidcUser('customer').access_token;
+        await rejectTokenAtGateway(page, startToken);
+        const renewals = recordRefreshTokenRequests(page);
+        // The identity provider refuses the refresh token, as it does an expired or revoked one.
+        await onRefreshToken(page, route => route.fulfill(refusal('invalid_grant')));
+
+        await page.goto('/');
+
+        // Signed out in place: no sign-in redirect, and no stored user left behind. The user is
+        // removed before the shared renewal settles, so no waiting request resends the refused token.
+        await expect(page.locator('nav.navbar').getByRole('button', { name: 'Login', exact: true })).toBeVisible();
+        expect(renewals, 'refresh-token requests').toHaveLength(1);
+        expect(new URL(page.url()).origin).toBe(spaOrigin);
+        expect(new URL(page.url()).pathname).toBe('/');
+        expect(await storedUsers(page)).toEqual([]);
+    });
+
+    test('a refused renewal on a protected page signs in again and comes back to it', async ({ page }) => {
+        await rejectTokenAtGateway(page, oidcUser('customer').access_token);
+        await onRefreshToken(page, route => route.fulfill(refusal('invalid_grant')));
+        // Set up before the visit: the sign-in passes through /callback on its way back.
+        const backFromSignIn = page.waitForURL(/\/callback\?/, { timeout: 30_000 });
+
+        await page.goto('/orders');
+
+        // The guard signs in again (silently, through the identity provider's session cookie) and
+        // returns to /orders, where the new token loads the orders.
+        await backFromSignIn;
+        await expect(page).toHaveURL(/\/orders$/);
+        await expect(page.getByRole('heading', { name: 'Your Orders' })).toBeVisible();
+        await expect(page.locator('.error-banner')).toHaveCount(0);
     });
 });
 
@@ -242,10 +263,9 @@ test.describe('a renewal that fails without ending the session (AC-4, AC-19)', (
     }
 });
 
-test.describe('chat renewal (AC-8)', () => {
-    test.use({ storageState: storageStatePath('customer') });
-
+test.describe('chat renewal, on its own sign-in (AC-8)', () => {
     test('a chat message refused with 401 is sent once more after one renewal', async ({ page }) => {
+        await signInAsCustomer(page);
         const renewals = recordRefreshTokenRequests(page);
         const sentWith: (string | null)[] = [];
         await page.route(url => url.origin === gatewayOrigin && url.pathname === '/api/chat', async route => {
@@ -263,7 +283,6 @@ test.describe('chat renewal (AC-8)', () => {
             });
         });
 
-        await page.goto('/');
         await page.getByTitle('Chat with Assistant').click();
         await page.getByPlaceholder('Type your message...').fill('Hi');
         await page.locator('.chat-input-area button[type="submit"]').click();

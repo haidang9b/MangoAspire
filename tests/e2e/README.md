@@ -61,8 +61,9 @@ The tests use the seed **customer** account and change real data:
 - coupons cannot be deleted, so each run adds a few `E2E…` coupons. Every test leaves the ones it
   made inactive, so they can't be applied to a cart. The cart test also empties the customer's cart;
 - the SPA-DEBT-001 Vietnamese walk adds one product to the customer's cart and empties the cart
-  afterwards; its parallel-401 test redeems the setup run's refresh token once (Duende reuses it;
-  OpenIddict rotates it, which the other tests don't notice, as they use the saved access token);
+  afterwards; its tests that really renew a session (parallel 401s, the timer, the loop, the chat)
+  sign the customer in on their own, so they never redeem the refresh token the setup run saved
+  for every spec (OpenIddict rotates refresh tokens and revokes one that is redeemed twice);
 - the low-stock tests change the store-wide reorder threshold (`inventory.reorder_threshold`) to
   make some products low, and put back the value they found after each test.
 
