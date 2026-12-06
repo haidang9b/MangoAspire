@@ -263,7 +263,7 @@
     "adminCouponsDescription": "Trang quản trị mã giảm giá.",
     "inventoryDescription": "Mức tồn kho và các sản phẩm sắp hết hàng.",
     "settingsDescription": "Cài đặt chung cho cửa hàng.",
-    "checkoutHealthDescription": "Các lượt thanh toán đi được bao xa trong quy trình thanh toán."
+    "checkoutHealthDescription": "Tỷ lệ lượt thanh toán qua từng bước của quy trình thanh toán."
   },
   "auth": {
     "signingIn": "Đang đăng nhập…",
