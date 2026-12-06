@@ -15,7 +15,9 @@
     "page": "Trang",
     "of": "của",
     "retry": "Thử lại",
-    "pageLoadError": "Không tải được trang này. Hãy tải lại để thử lại."
+    "pageLoadError": "Không tải được trang này. Hãy tải lại để thử lại.",
+    "appError": "Đã xảy ra sự cố. Hãy tải lại trang để thử lại.",
+    "reload": "Tải lại"
   },
   "nav": {
     "home": "Trang chủ",

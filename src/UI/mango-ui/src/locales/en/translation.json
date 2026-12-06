@@ -15,7 +15,9 @@
     "page": "Page",
     "of": "of",
     "retry": "Retry",
-    "pageLoadError": "This page couldn't be loaded. Reload to try again."
+    "pageLoadError": "This page couldn't be loaded. Reload to try again.",
+    "appError": "Something went wrong. Reload the page to try again.",
+    "reload": "Reload"
   },
   "nav": {
     "home": "Home",
