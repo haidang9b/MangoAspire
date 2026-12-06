@@ -1,0 +1,197 @@
+---
+id: SPA-DEBT-001
+kind: refactor
+status: awaiting_approval
+priority: normal
+createdUtc: 2026-12-06T09:34:31Z
+updatedUtc: 2026-12-06T09:34:31Z
+completedUtc: null
+tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# SPA-DEBT-001 — SPA code quality: one API client, encoded URLs, app-wide error boundary, complete i18n, no committed .env
+
+## Plan
+*Approved by the user before Step 2 starts.*
+
+### Requirement
+Spec: `specs/spa-code-quality/` (problem with re-checked evidence, scope, OQ-1 to OQ-4, AC-1 to
+AC-17, test plan). Source: backlog item 22 in `docs/audits/2026-12-05-security-tech-debt-backlog.md`
+and follow-up 12 (refresh-token rotation waits for this single renewal).
+
+### Motivation
+- `useApiClient` builds a new axios instance and 401 interceptor per `useApi()` call (13 callers),
+  so parallel 401s start parallel `signinSilent()` calls, which oidc-client-ts does not
+  de-duplicate. That blocks refresh-token rotation (follow-up 12) and, on failure, throws the user to
+  the sign-in page from any page without a return path.
+- The chat (`fetch`) and userinfo (global `axios`) bypass the client.
+- User-typed and data-supplied path parameters go into URLs unencoded.
+- A crash in `Navbar`, `ChatPopup` or a provider blanks the app.
+- About 70 hard-coded English strings, five missing keys that show raw, and the chat placeholder
+  reading "Add".
+- A tracked `.env` that disagrees with the code's fallbacks, and a Vite proxy comment that is false.
+
+### Before / after
+| Area | Before | After |
+|---|---|---|
+| HTTP client | `hooks/useApiClient.ts`: `useMemo(axios.create)` per hook call; `useApi` memoises services per call | `api/apiClient.ts`: one module-level instance, one request and one 401 interceptor; `hooks/useApi.ts` returns module-level services; `useApiClient` deleted |
+| Token | each caller reads `userManager.getUser()` | `auth/accessToken.ts`: `getAccessToken()` (waits for a running renewal) and `renewAccessToken(rejectedToken)` |
+| Renewal | each 401 calls `signinSilent()`; failure → `signinRedirect()` | `authConfig.ts`: `userManager` is a `UserManager` subclass whose `signinSilent` returns the running renewal if there is one (the automatic timer goes through it too); the 401 path renews only with a refresh token, retries once, and on an `ErrorResponse` removes the stored user (guards decide, OQ-1) |
+| Chat | raw `fetch` with its own `getUser()`, `Bearer undefined` when signed out | still `fetch` (streamed body), token from `getAccessToken()`, one retry after `renewAccessToken()` |
+| userinfo | global `axios`, token passed by `AuthContext` | `apiClient` with an absolute identity URL; `AuthContext` no longer passes the token |
+| Sign-out | revokes while a renewal may be running | awaits `userManager.pendingRenewal` first |
+| Path params | raw template literals | `encodeURIComponent` in `api/*.ts`, `ProductCard`, `OrdersPage` |
+| Error boundary | `RouteErrorBoundary` around the routes only | shared `components/ErrorBoundary` class; `components/AppErrorBoundary` around `<App />` in `main.tsx`; `RouteErrorBoundary` keeps its reset-on-navigation |
+| i18n | ~70 literals, 5 missing keys, inline English defaults, glued sentences | every string in `locales/en` and `locales/vi`; one key per sentence; dead `||` fallbacks removed |
+| Env | tracked `.env` (7101); fallbacks repeated in 3 files; proxy → `http://localhost:5000` | `.env` untracked and deleted; `.env.example`; `constants/urls.ts` (7000 / 8080 / gateway + `/api`); `vite-env.d.ts` types the `VITE_*` vars; proxy → gateway |
+
+### Risk and rollback
+- **Renewal regressions** (most risk): a wrong condition could loop or sign users out. Mitigations:
+  one retry per request (`retried` flag), renewal only with a refresh token and only when the
+  rejected token is still the stored one, user removed only on an `ErrorResponse`. The e2e spec
+  covers one renewal and a refused renewal; the existing signed-in specs cover the happy path.
+- **SEC-SPA-001**: storage, revocation, cross-tab sign-out and guards are untouched; the userinfo
+  `401` during sign-out (user stored without a refresh token) starts no renewal; sign-out waits for a
+  running renewal.
+- **i18n**: a typo shows a raw key; the locale-parity check (AC-13) catches missing keys.
+- **Error boundary**: `regressions.spec.ts` still covers the route boundary.
+- **Env**: the AppHost already injects `VITE_IDENTITY_URL`, and the other two `.env` values equal the
+  fallbacks; the lead's e2e from this worktree without `.env` proves it.
+- **Rollback**: revert the branch's commits; each area is its own commit. A developer who relied on
+  the committed `.env` for an OpenIddict run outside the AppHost copies `.env.example`.
+
+### Steps
+1. Spec, ticket and plan (this step); stop for the lead's approval.
+2. Env: `constants/urls.ts`, `vite-env.d.ts`, `.env.example`, untrack and delete `.env`, Vite proxy
+   fallback and comment.
+3. Auth and client: `UserManager` subclass with the shared renewal, `auth/accessToken.ts`,
+   `api/apiClient.ts`, `useApi` on module-level services, `userApi`, chat, sign-out waiting for a
+   running renewal; delete `useApiClient`.
+4. `encodeURIComponent` on every path parameter.
+5. Shared `ErrorBoundary`, `AppErrorBoundary` in `main.tsx`, `RouteErrorBoundary` on the shared class.
+6. i18n: every string to both locales with Vietnamese, chat placeholder, glued sentences, missing
+   keys, dead fallbacks.
+7. e2e: `tests/e2e/tests/spa-code-quality.spec.ts` and its README row; typecheck only.
+8. Verify: lint, build, e2e typecheck, the AC search commands, locale parity, harness `-Check`.
+9. Docs and memory: SPA `README.md` and `ARCHITECTURE.md`, `docs/frontend/i18n.md`,
+   `tests/e2e/README.md`, `.agent/memory/domains/frontend-spa.md`.
+
+### Verification
+- `pnpm --dir src/UI/mango-ui lint` and `pnpm --dir src/UI/mango-ui build`.
+- `pnpm --dir tests/e2e typecheck` for the new spec (not run: the lead runs e2e).
+- Search commands over `src/UI/mango-ui/src` for AC-7, AC-9, AC-12, AC-17; a node one-liner for
+  locale parity (AC-13); `git ls-files` for AC-15.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-agent-harness.ps1 -Check`.
+- Lead e2e and manual checks: AC-1, AC-3, AC-5, AC-6, AC-10, AC-11, AC-14, AC-16 (see the spec's
+  test plan).
+
+## Steps
+- [ ] **Step 1 — Scope and plan**
+  - [x] Write `specs/spa-code-quality/` (spec, acceptance criteria, test plan, open questions) per `.claude/skills/analyze-requirement/SKILL.md`
+  - [x] Run OQ-1 to OQ-4 through `analyze-open-questions` (decided by the lead's pre-authorisation, recorded in each block)
+  - [x] Define motivation and the before/after shape
+  - [x] Identify risk and rollback strategy
+  - [x] Write the plan above
+  - [ ] Plan approved by the user
+- [ ] **Step 2 — Execute**
+  - [ ] Env: URL constants, `vite-env.d.ts`, `.env.example`, untrack and delete `.env`, Vite proxy fallback
+  - [ ] One API client, token getter and shared renewal; chat and userinfo on them; sign-out waits for a running renewal
+  - [ ] `encodeURIComponent` on every path parameter
+  - [ ] App-wide error boundary
+  - [ ] i18n: every user-facing string in both locales, chat placeholder fixed
+  - [ ] e2e spec for the new behaviour (typecheck only)
+- [ ] **Step 3 — Verification**
+  - [ ] Lint and build green; e2e typecheck green
+  - [ ] ACs ticked with evidence; lead-e2e and manual ACs listed
+  - [ ] Zero compiler warnings (fix-warnings)
+- [ ] **Step 4 — Documentation, memory and completion**
+  - [ ] Sync `/docs`, if the refactor changes documented structure
+  - [ ] Conventional commit created
+  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+  - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three tickets run in parallel worktrees and would conflict on it (lead's brief)
+
+## Links
+- Branch: `refactor/SPA-DEBT-001-spa-code-quality`
+- Commits:
+- PRs:
+- Files:
+  - `src/UI/mango-ui/src/hooks/useApiClient.ts`, `hooks/useApi.ts`, `hooks/index.ts`
+  - `src/UI/mango-ui/src/api/` (all modules), `src/UI/mango-ui/src/auth/` (`authConfig.ts`, `AuthContext.tsx`, guards, callbacks)
+  - `src/UI/mango-ui/src/App.tsx`, `main.tsx`, `components/RouteErrorBoundary/`, `components/ChatPopup/`, `components/Navbar/`, `components/Modal/`, `components/Pagination/`, `components/ProductCard/`
+  - `src/UI/mango-ui/src/pages/` (cart, checkout, confirmation, orders, order details, products, product details, admin products, admin coupons, inventory, settings, checkout health)
+  - `src/UI/mango-ui/src/context/CartContext.tsx`, `hooks/useFetch.ts`, `hooks/useProducts.ts`
+  - `src/UI/mango-ui/src/locales/en/translation.json`, `locales/vi/translation.json`
+  - `src/UI/mango-ui/.env`, `vite.config.ts`; read only: `src/Mango.AppHost/AppHost.cs:263-272`
+  - `tests/e2e/tests/`, `tests/e2e/README.md`
+- Docs:
+  - Spec: `specs/spa-code-quality/`
+- Memory: `.agent/memory/domains/frontend-spa.md`
+
+## Decisions
+- **OQ-1 to OQ-4** are decided in `specs/spa-code-quality/open-questions.md` (lead
+  pre-authorisation): a refused renewal ends the session and the guards decide; everything the SPA
+  writes is translated, server text is not; glued and mislabelled strings are fixed; the identity
+  fallback stays `https://localhost:8080`.
+- **Serialise renewals in a `UserManager` subclass** (override `signinSilent`), not in a wrapper
+  function. Reason: the automatic renewal timer (`SilentRenewService`) calls `userManager.signinSilent()`
+  itself, so only an override makes it share the in-flight renewal with the 401 path; a wrapper
+  would leave two paths that can overlap after a laptop wakes, which rotation would break.
+- **The 401 path renews only with a refresh token, and only if the rejected token is still the
+  stored one.** Reason: the iframe fallback needs third-party cookies (SEC-SPA-001 kept
+  `offline_access` for that reason), and after a sign-out's revocation the stored user has its access
+  token but no refresh token, and `AuthContext` reloads userinfo, which answers `401`; that must not
+  start a renewal. A changed stored token means another call already renewed: retry with it.
+- **Only an `ErrorResponse` ends the session.** Reason: a timeout or network error says nothing about
+  the refresh token; signing the user out over a blip would be worse than failing one call.
+- **Keep `fetch` for the chat.** Reason: the reply is a streamed body, which axios' XHR adapter
+  cannot read incrementally; the fetch adapter's stream mode would rewrite the reader for no gain.
+  The chat still uses the shared getter and renewal.
+- **userinfo goes through `apiClient`.** Reason: same token, same renewal. Side effect: an expired
+  stored user with a working refresh token is renewed while `AuthContext` loads, before the guards run,
+  so fewer sign-in redirects; the guards are unchanged.
+- **Sign-out awaits a running renewal before revoking.** Reason: otherwise a renewal that finishes
+  mid-revocation stores a refresh token nobody revokes (the hazard SEC-SPA-001 guarded with
+  `stopSilentRenew()` for the timer only).
+- **App-wide boundary in `main.tsx`, around `<App />`.** Reason: it then covers the providers and
+  `App` itself, not only `Navbar` and `ChatPopup`. It sits outside the router, so it cannot reset on
+  navigation; its button reloads. The boundary class is shared with `RouteErrorBoundary`.
+- **Text rule for moved strings:** a key that exists and reads correctly keeps its wording (e2e
+  match visible text); missing keys get the fallback's text; dead `t('k') || 'English'` fallbacks go.
+- **URL constants in `constants/urls.ts`, typed `VITE_*` in `vite-env.d.ts`.** Reason: one place per
+  fallback, and `import.meta.env.VITE_*` stops being `any`.
+- **Vite proxy fallback → `https://localhost:7000`, comment corrected.** Reason: nothing listens on
+  5000 and the AppHost sets no `GATEWAY_URL`; the proxy only matters if `VITE_GATEWAY_URL` is set
+  empty.
+
+## Gotchas
+- Vite merges `process.env` `VITE_*` over `.env` files (`loadEnv`, vite 8.3.8), so under the AppHost
+  the committed `.env`'s `VITE_IDENTITY_URL=…7101` never applied; only runs outside the AppHost used it.
+- The SPA's own `.gitignore` does not ignore `.env`; the root `.gitignore:413` does (and keeps
+  `.env.example` with `!.env.example`).
+- `src/UI/mango-ui/.vite/deps/` is tracked build output too (follow-up, not touched here).
+- i18next returns the key itself for a missing key, so `t('k') || 'fallback'` never falls back; the
+  product form showed `admin.stock *` and `— common.select —`.
+
+## Open Questions
+See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
+
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-06
+- Agent C of three parallel agents, in its own worktree. Branched
+  `refactor/SPA-DEBT-001-spa-code-quality` from `origin/master` `df3db7e`.
+- Re-checked every piece of the audit's evidence; the i18n gap is about 70 strings, not 14, with five
+  missing keys. Found the AppHost injects only `PORT` and `VITE_IDENTITY_URL` into Vite, and that
+  oidc-client-ts 3.5.0 does not de-duplicate `signinSilent`.
+- Wrote the spec and plan; stopped for the lead's approval.
