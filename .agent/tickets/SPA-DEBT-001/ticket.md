@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T09:58:51Z
+updatedUtc: 2026-12-06T10:22:11Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -109,7 +109,7 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - [x] e2e spec for the new behaviour, including AC-14 in Vietnamese (typecheck only) (`28eaff8`); no existing spec depended on the changed text (searched `tests/e2e/tests` and `tests/e2e/support`)
 - [x] **Step 3 — Verification**
   - [x] Lint and build green; e2e typecheck green (`pnpm --dir src/UI/mango-ui lint` exit 0, `build` exit 0, `pnpm --dir tests/e2e typecheck` exit 0)
-  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-7, AC-9, AC-12, AC-13, AC-15, AC-17 and the three non-functional items; open for the lead: AC-1, AC-3, AC-6, AC-10, AC-11, AC-14, AC-16 lead e2e; AC-2, AC-4, AC-5, AC-8 manual, AC-5 also `auth-logout.spec.ts`)
+  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-7, AC-9, AC-12, AC-13, AC-15, AC-17, AC-20 and the three non-functional items; open for the lead: AC-1, AC-3, AC-6, AC-10, AC-11, AC-14, AC-16, AC-18 lead e2e; AC-19 lead e2e plus manual; AC-2, AC-4, AC-5, AC-8, AC-21 manual, AC-5 also `auth-logout.spec.ts`)
   - [x] Zero compiler warnings (fix-warnings): no new lint or build warning; the build's only warning (`__dirname` in `vite.config.ts:11`) predates this branch
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure (`8186652`)
@@ -131,6 +131,8 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - `28eaff8` e2e spec
   - `8186652` docs
   - `0390abf` memory
+  - `1eacd58`, `de02900` ticket state and AC evidence
+  - Review fixes: `460fa50` renewal loop guard and refused-grant-only session end; `846fb90` token origins, stale header, chat body cancel; `200cd74` `oidc-client-ts ~3.5.0`; `153f7ff` render-time error text; `b95445f` `.env.example` and vi wording; `c503b0e` e2e loop case; `ed704ef` docs and memory; `14f7392` AC-18 to AC-21
 - PRs:
 - Files:
   - New: `src/UI/mango-ui/src/api/apiClient.ts`, `auth/accessToken.ts`, `constants/urls.ts`, `vite-env.d.ts`, `components/ErrorBoundary/`, `components/AppErrorBoundary/`, `src/UI/mango-ui/.env.example`, `tests/e2e/tests/spa-code-quality.spec.ts`
@@ -163,8 +165,35 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   `offline_access` for that reason), and after a sign-out's revocation the stored user has its access
   token but no refresh token, and `AuthContext` reloads userinfo, which answers `401`; that must not
   start a renewal. A changed stored token means another call already renewed: retry with it.
-- **Only an `ErrorResponse` ends the session.** Reason: a timeout or network error says nothing about
-  the refresh token; signing the user out over a blip would be worse than failing one call.
+- **Only a refused grant ends the session** (refined in review): an `ErrorResponse` whose `error`
+  is `invalid_grant`, or `login_required` / `interaction_required` / `consent_required` on the
+  iframe path. A network error, a timeout, `server_error`, `temporarily_unavailable` or another 5xx
+  keeps it. Reason: those say nothing about the refresh token; signing the user out over a blip
+  would be worse than failing one call.
+- **Lead decision (review, 2026-12-06): the same rule for the automatic timer, a deliberate change
+  to SEC-SPA-001.** SEC-SPA-001's `onSilentRenewError` removed the user on any timer error, which
+  broke AC-4 whenever the timer started or joined the renewal. The removal now happens inside the
+  subclass's shared renewal for every caller, and `onSilentRenewError` only logs. Reason (lead):
+  an expired access token is still refused by the APIs, and the next renewal retries.
+- **The refused-grant removal runs inside the shared renewal, before it settles** (review). Reason:
+  requests waiting in `getAccessToken()` resumed before the 401 caller's `removeUser()` and resent
+  the refused token, starting a second refresh with a refused refresh token.
+- **Renewal-loop guard: no renewal of a token renewed less than 30 s ago** (review, Important).
+  Reason: every renewal raises `userLoaded` → `setUser`, which re-runs the cart effect and
+  userinfo with fresh requests that have no `retried` flag; an API refusing every token (a wrong
+  audience) chained 401 → refresh → 401 forever. The subclass records the last renewed token before
+  the shared promise settles, so no request can 401 on it before the record exists.
+- **Token only to the gateway, identity and SPA origins; a missing token deletes the header**
+  (review). Reason: an absolute URL to another host must never get the bearer token, and a retry
+  whose user was removed must not resend the refused one.
+- **Errors are translated at render** (review): `useFetch` keeps the thrown value (`LocalizedError`
+  / `fetchFailure` for SPA-owned text; axios errors become translated generic or connection text);
+  the checkout, product form and delete dialog keep a `UiMessage`. Reason: text translated when
+  caught stays in the old language after a switch, and axios' own message is English. Pre-existing
+  state messages in `CouponFormModal`, `AdminCouponsPage` (`actionError`) and `SettingRow`, and the
+  chat's error bubble (a transcript entry), were left as they are.
+- **`oidc-client-ts ~3.5.0`** (review). Reason: the override relies on `SilentRenewService` calling
+  the public `signinSilent()`; recorded as a version hold in memory.
 - **Keep `fetch` for the chat.** Reason: the reply is a streamed body, which axios' XHR adapter
   cannot read incrementally; the fetch adapter's stream mode would rewrite the reader for no gain.
   The chat still uses the shared getter and renewal.
@@ -235,3 +264,10 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
   e2e spec, docs, memory. Lint, build and e2e typecheck pass; `-Check` reports OK. Static ACs ticked
   with evidence; runtime ACs left for the lead's e2e and manual checks. Status back to
   `awaiting_approval` for the lead's review and e2e.
+- Lead code review: approve with one Important finding (renewal loop) and nine more. Fixed all ten:
+  the 30 s renewal-loop guard; refused-grant-only session end inside the shared renewal, for the
+  timer too (lead decision, changes SEC-SPA-001); token origins and stale-header removal; the
+  `oidc-client-ts ~3.5.0` hold; preflight comments; render-time error text (`useFetch`,
+  `UiMessage`); chat body cancel; `.env.example`; vi wording. New e2e case for the loop, and the
+  refused-renewal case now expects exactly one refresh. AC-18 to AC-21 appended. Lint, build, e2e
+  typecheck and `-Check` pass.
