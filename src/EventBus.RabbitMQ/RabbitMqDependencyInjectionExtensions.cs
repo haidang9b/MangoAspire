@@ -26,8 +26,16 @@ public static class RabbitMQDependencyInjectionExtensions
                tracing.AddSource(RabbitMQTelemetry.ActivitySourceName);
            });
 
-        builder.Services.Configure<EventBusOptions>(builder.Configuration.GetSection(SectionName));
-        builder.Services.Configure<StreamConsumerOptions>(builder.Configuration.GetSection($"{SectionName}:{StreamSectionName}"));
+        // Validated when the host starts: a missing queue or exchange name stops the service with
+        // a message naming the key, instead of reaching the broker as an empty name.
+        builder.Services.AddOptions<EventBusOptions>()
+            .BindConfiguration(SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        builder.Services.AddOptions<StreamConsumerOptions>()
+            .BindConfiguration($"{SectionName}:{StreamSectionName}")
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         builder.Services.AddSingleton<RabbitMQTelemetry>();
         builder.Services.TryAddSingleton(TimeProvider.System); // ConsumingSince timestamps

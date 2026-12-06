@@ -1,6 +1,6 @@
 ﻿using Identity.API.Data;
 using Identity.API.Initializer;
-using Microsoft.EntityFrameworkCore;
+using Mango.Infrastructure.Extensions;
 
 namespace Identity.API.Extensions;
 
@@ -31,11 +31,10 @@ public static class WebApplicationExtensions
     public static async Task<WebApplication> InitializeAndMigrateIdentityDbAsync(
         this WebApplication app)
     {
-        using var scope = app.Services.CreateScope();
+        // Validates the settings (the seed accounts included) before migrating.
+        await app.MigrateDatabaseAsync<ApplicationDbContext>();
 
-        var dbContext = scope.ServiceProvider
-            .GetRequiredService<ApplicationDbContext>();
-        await dbContext.Database.MigrateAsync();
+        using var scope = app.Services.CreateScope();
 
         var initializer = scope.ServiceProvider
             .GetRequiredService<IDBInitializer>();

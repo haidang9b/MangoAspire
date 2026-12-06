@@ -1,5 +1,6 @@
 ﻿using EventBus.Abstractions;
 using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
@@ -8,6 +9,7 @@ using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Refit;
 using ShoppingCart.API.Services;
 
@@ -24,8 +26,8 @@ public static class IServiceCollectionExtensions
             services.AddOpenApi();
 
             services.AddPostgresDbContext<ShoppingCartDbContext>(
-                configuration.GetConnectionString("shoppingcartdb")
-                    ?? throw new ArgumentNullException("shoppingcartdb"),
+                configuration.GetConnectionString(ResourceNames.Databases.ShoppingCart)
+                    ?? throw new ArgumentNullException(ResourceNames.Databases.ShoppingCart),
                 doMoreDbContextOptionsConfigure: (sp, options) =>
                 {
                     options.AddInterceptors(
@@ -64,13 +66,8 @@ public static class IServiceCollectionExtensions
             // could never reach anything.
             services.AddCurrentUserContext();
 
-            // Configure ServiceUrls options
-            services.Configure<ServiceUrlsOptions>(
-                configuration.GetSection(ServiceUrlsOptions.SectionName));
-
-            // Get service URLs from configuration
-            var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
-                ?? new ServiceUrlsOptions();
+            // Validated at startup; the coupon client's base address reads the validated options.
+            services.AddServiceUrlsOptions(configuration);
 
             services.AddMangoJwtAuthentication(configuration, ApiAudiences.ShoppingCart);
 
@@ -78,7 +75,8 @@ public static class IServiceCollectionExtensions
             // request builder an opt-in package, so the plain overload throws at resolution
             // time and every checkout failed with a 500.
             services.AddRefitGeneratedClient<ICouponsApi>()
-                .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.CouponsApi))
+                .ConfigureHttpClient((sp, c) =>
+                    c.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ServiceUrlsOptions>>().Value.CouponsApi))
                 .AddAuthToken();
             return services;
         }

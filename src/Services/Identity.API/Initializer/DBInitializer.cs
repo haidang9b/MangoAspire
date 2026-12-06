@@ -28,9 +28,6 @@ public class DBInitializer : IDBInitializer
         var admin = _seedUsers.Admin;
         var customer = _seedUsers.Customer;
 
-        admin.Validate($"{SeedUsersOptions.SectionName}:{nameof(SeedUsersOptions.Admin)}");
-        customer.Validate($"{SeedUsersOptions.SectionName}:{nameof(SeedUsersOptions.Customer)}");
-
         if (await _roleManager.FindByNameAsync(admin.Role) == null)
         {
             await _roleManager.CreateAsync(new IdentityRole(admin.Role));

@@ -1,6 +1,5 @@
 ﻿using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 using ShoppingCart.API.Routes;
 
 namespace ShoppingCart.API.Extensions;
@@ -37,12 +36,10 @@ public static class WebApplicationExtensions
             return app;
         }
 
+        /// <summary>Validates the settings, then migrates the database (shared routine).</summary>
         public async Task<WebApplication> MigrateDatabaseAsync()
         {
-            using var scope = app.Services.CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<ShoppingCartDbContext>();
-            await dbContext.Database.MigrateAsync();
-
+            await app.MigrateDatabaseAsync<ShoppingCartDbContext>();
             return app;
         }
     }

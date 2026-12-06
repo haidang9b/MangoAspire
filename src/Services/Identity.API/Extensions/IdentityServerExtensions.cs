@@ -5,7 +5,6 @@ using Identity.API.Initializer;
 using Identity.API.Models;
 using Identity.API.Services;
 using Mango.Core.Auth;
-using Mango.Core.Options;
 using Mango.Infrastructure.Extensions;
 
 namespace Identity.API.Extensions;
@@ -15,7 +14,8 @@ public static class IdentityServerExtensions
     public static IServiceCollection AddIdentityServerConfiguration(
         this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<SeedUsersOptions>(configuration.GetSection(SeedUsersOptions.SectionName));
+        // Validated when the host starts, so a seed account is never created without a password.
+        services.AddSeedUsersOptions(configuration);
 
         services.AddScoped<IDBInitializer, DBInitializer>();
         services.AddCacheManager();

@@ -1,4 +1,4 @@
-﻿using Mango.Core.Options;
+﻿using Mango.Core.Hosting;
 using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
 using OpenIdentity.App.Services;
@@ -14,7 +14,7 @@ public static class WebApplicationBuilderExtensions
         // Add services to the container.
         builder.Services.AddControllersWithViews();
 
-        builder.AddNpgsqlDbContext<ApplicationDbContext>("openidentitydb");
+        builder.AddNpgsqlDbContext<ApplicationDbContext>(ResourceNames.Databases.OpenIdentity);
 
         builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
@@ -80,8 +80,7 @@ public static class WebApplicationBuilderExtensions
                 options.UseAspNetCore();
             });
 
-        builder.Services.Configure<SeedUsersOptions>(
-            builder.Configuration.GetSection(SeedUsersOptions.SectionName));
+        builder.Services.AddOpenIdentitySeedOptions(builder.Configuration);
 
         builder.Services.AddScoped<IDbInitializer, DbInitializer>();
 
@@ -89,5 +88,21 @@ public static class WebApplicationBuilderExtensions
         builder.Services.AddScoped<UserProfileCache>();
 
         return builder;
+    }
+
+    /// <summary>
+    /// The seed accounts and the seeded OpenIddict clients, both validated when the host starts, so
+    /// a missing secret or a malformed redirect URI stops the service before it seeds anything.
+    /// </summary>
+    public static IServiceCollection AddOpenIdentitySeedOptions(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSeedUsersOptions(configuration);
+
+        services.AddOptions<OpenIddictClientsOptions>()
+            .Bind(configuration.GetSection(OpenIddictClientsOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        return services;
     }
 }

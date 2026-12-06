@@ -11,13 +11,14 @@ public class DbInitializer(
     IOpenIddictApplicationManager applicationManager,
     IOpenIddictScopeManager scopeManager,
     IOptions<SeedUsersOptions> seedUsers,
-    IConfiguration configuration) : IDbInitializer
+    IOptions<OpenIddictClientsOptions> clients) : IDbInitializer
 {
-    public async Task InitializeAsync()
+    // UserManager and RoleManager take no token; the OpenIddict managers do.
+    public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         await SeedRolesAndUsersAsync();
-        await SeedScopesAsync();
-        await SeedClientsAsync();
+        await SeedScopesAsync(cancellationToken);
+        await SeedClientsAsync(cancellationToken);
     }
 
     // -------------------------------------------------------
@@ -27,9 +28,6 @@ public class DbInitializer(
     {
         var admin = seedUsers.Value.Admin;
         var customer = seedUsers.Value.Customer;
-
-        admin.Validate($"{SeedUsersOptions.SectionName}:{nameof(SeedUsersOptions.Admin)}");
-        customer.Validate($"{SeedUsersOptions.SectionName}:{nameof(SeedUsersOptions.Customer)}");
 
         // Create roles if they don't exist
         if (!await roleManager.RoleExistsAsync(admin.Role))
@@ -82,47 +80,47 @@ public class DbInitializer(
     // -------------------------------------------------------
     //  OpenIddict Scopes (Resources)
     // -------------------------------------------------------
-    private async Task SeedScopesAsync()
+    private async Task SeedScopesAsync(CancellationToken cancellationToken)
     {
-        if (await scopeManager.FindByNameAsync("openid") == null)
+        if (await scopeManager.FindByNameAsync("openid", cancellationToken) == null)
         {
             await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
             {
                 Name = "openid",
                 DisplayName = "OpenID"
-            });
+            }, cancellationToken);
         }
 
-        if (await scopeManager.FindByNameAsync("profile") == null)
+        if (await scopeManager.FindByNameAsync("profile", cancellationToken) == null)
         {
             await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
             {
                 Name = "profile",
                 DisplayName = "User Profile"
-            });
+            }, cancellationToken);
         }
 
-        if (await scopeManager.FindByNameAsync("email") == null)
+        if (await scopeManager.FindByNameAsync("email", cancellationToken) == null)
         {
             await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
             {
                 Name = "email",
                 DisplayName = "User Email"
-            });
+            }, cancellationToken);
         }
 
-        if (await scopeManager.FindByNameAsync("offline_access") == null)
+        if (await scopeManager.FindByNameAsync("offline_access", cancellationToken) == null)
         {
             await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
             {
                 Name = "offline_access",
                 DisplayName = "Offline Access"
-            });
+            }, cancellationToken);
         }
 
         // The mango scope's resources are every API's audience (ApiAudiences), the same set
         // AuthorizationController puts in user tokens.
-        var mangoScope = await scopeManager.FindByNameAsync("mango");
+        var mangoScope = await scopeManager.FindByNameAsync("mango", cancellationToken);
         if (mangoScope == null)
         {
             var descriptor = new OpenIddictScopeDescriptor
@@ -131,41 +129,40 @@ public class DbInitializer(
                 DisplayName = "API Access"
             };
             descriptor.Resources.UnionWith(ApiAudiences.All);
-            await scopeManager.CreateAsync(descriptor);
+            await scopeManager.CreateAsync(descriptor, cancellationToken);
         }
         else
         {
             // Databases seeded before SEC-AUTH-002 hold the single resource "mango".
-            await SetResourcesAsync(mangoScope, ApiAudiences.All);
+            await SetResourcesAsync(mangoScope, ApiAudiences.All, cancellationToken);
         }
 
-        if (await scopeManager.FindByNameAsync("roles") == null)
+        if (await scopeManager.FindByNameAsync("roles", cancellationToken) == null)
         {
             await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
             {
                 Name = "roles",
                 DisplayName = "User Roles"
-            });
+            }, cancellationToken);
         }
     }
 
     // -------------------------------------------------------
     //  OpenIddict Clients (Applications)
     // -------------------------------------------------------
-    private async Task SeedClientsAsync()
+    private async Task SeedClientsAsync(CancellationToken cancellationToken)
     {
-        // Mango Web — Authorization Code + PKCE
-        var webClientId = configuration["OpenIddict:Clients:MangoWeb:ClientId"] ?? "mango";
-        if (await applicationManager.FindByClientIdAsync(webClientId) == null)
-        {
-            var redirectUri = configuration["OpenIddict:Clients:MangoWeb:RedirectUri"] ?? "https://localhost:7002/signin-oidc";
-            var postLogoutUri = configuration["OpenIddict:Clients:MangoWeb:PostLogoutUri"] ?? "https://localhost:7002/signout-callback-oidc";
-            var secret = configuration["OpenIddict:Clients:MangoWeb:ClientSecret"] ?? throw new InvalidOperationException("Mango Web client secret not configured.");
+        var web = clients.Value.MangoWeb;
+        var machine = clients.Value.MangoServices;
+        var spa = clients.Value.MangoSpa;
 
+        // Mango Web — Authorization Code + PKCE
+        if (await applicationManager.FindByClientIdAsync(web.ClientId, cancellationToken) == null)
+        {
             await applicationManager.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = webClientId,
-                ClientSecret = secret,
+                ClientId = web.ClientId,
+                ClientSecret = web.ClientSecret,
                 DisplayName = "Mango Web",
                 ConsentType = ConsentTypes.Implicit,
                 Permissions =
@@ -183,22 +180,19 @@ public class DbInitializer(
                     Permissions.Prefixes.Scope + "mango",
                     Permissions.Prefixes.Scope + "roles"
                 },
-                RedirectUris = { new Uri(redirectUri) },
-                PostLogoutRedirectUris = { new Uri(postLogoutUri) },
+                RedirectUris = { new Uri(web.RedirectUri) },
+                PostLogoutRedirectUris = { new Uri(web.PostLogoutUri) },
                 Requirements = { Requirements.Features.ProofKeyForCodeExchange }
-            });
+            }, cancellationToken);
         }
 
         // Mango Services — Client Credentials (machine-to-machine)
-        var serviceClientId = configuration["OpenIddict:Clients:MangoServices:ClientId"] ?? "mango-services";
-        if (await applicationManager.FindByClientIdAsync(serviceClientId) == null)
+        if (await applicationManager.FindByClientIdAsync(machine.ClientId, cancellationToken) == null)
         {
-            var secret = configuration["OpenIddict:Clients:MangoServices:ClientSecret"] ?? throw new InvalidOperationException("Mango Services client secret not configured.");
-
             await applicationManager.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = serviceClientId,
-                ClientSecret = secret,
+                ClientId = machine.ClientId,
+                ClientSecret = machine.ClientSecret,
                 DisplayName = "Mango Services (M2M)",
                 Permissions =
                 {
@@ -206,27 +200,22 @@ public class DbInitializer(
                     Permissions.GrantTypes.ClientCredentials,
                     Permissions.Prefixes.Scope + "mango"
                 }
-            });
+            }, cancellationToken);
         }
 
         // Mango SPA — Authorization Code + PKCE (public client)
-        var spaClientId = configuration["OpenIddict:Clients:MangoSpa:ClientId"] ?? "mango-spa";
-        var spaClient = await applicationManager.FindByClientIdAsync(spaClientId);
+        var spaClient = await applicationManager.FindByClientIdAsync(spa.ClientId, cancellationToken);
         if (spaClient != null)
         {
             // Databases seeded before SEC-SPA-001 lack the permission the SPA needs to revoke
             // its tokens on sign-out.
-            await AddMissingPermissionAsync(spaClient, Permissions.Endpoints.Revocation);
+            await AddMissingPermissionAsync(spaClient, Permissions.Endpoints.Revocation, cancellationToken);
         }
         else
         {
-            var redirectUri = configuration["OpenIddict:Clients:MangoSpa:RedirectUri"] ?? "http://localhost:5173/callback";
-            var silentRedirectUri = configuration["OpenIddict:Clients:MangoSpa:SilentRedirectUri"] ?? "http://localhost:5173/silent-callback";
-            var postLogoutUri = configuration["OpenIddict:Clients:MangoSpa:PostLogoutUri"] ?? "http://localhost:5173";
-
             await applicationManager.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = spaClientId,
+                ClientId = spa.ClientId,
                 DisplayName = "Mango SPA",
                 ConsentType = ConsentTypes.Implicit,
                 ClientType = ClientTypes.Public,
@@ -248,41 +237,41 @@ public class DbInitializer(
                 },
                 RedirectUris =
                 {
-                    new Uri(redirectUri),
-                    new Uri(silentRedirectUri)
+                    new Uri(spa.RedirectUri),
+                    new Uri(spa.SilentRedirectUri)
                 },
-                PostLogoutRedirectUris = { new Uri(postLogoutUri) },
+                PostLogoutRedirectUris = { new Uri(spa.PostLogoutUri) },
                 Requirements = { Requirements.Features.ProofKeyForCodeExchange }
-            });
+            }, cancellationToken);
         }
     }
 
     /// <summary>Makes the scope's resources exactly <paramref name="resources"/>, writing only on a difference.</summary>
-    private async Task SetResourcesAsync(object scope, IReadOnlyCollection<string> resources)
+    private async Task SetResourcesAsync(object scope, IReadOnlyCollection<string> resources, CancellationToken cancellationToken)
     {
-        var current = await scopeManager.GetResourcesAsync(scope);
+        var current = await scopeManager.GetResourcesAsync(scope, cancellationToken);
         if (current.Length == resources.Count && resources.All(current.Contains))
         {
             return;
         }
 
         var descriptor = new OpenIddictScopeDescriptor();
-        await scopeManager.PopulateAsync(descriptor, scope);
+        await scopeManager.PopulateAsync(descriptor, scope, cancellationToken);
         descriptor.Resources.Clear();
         descriptor.Resources.UnionWith(resources);
-        await scopeManager.UpdateAsync(scope, descriptor);
+        await scopeManager.UpdateAsync(scope, descriptor, cancellationToken);
     }
 
-    private async Task AddMissingPermissionAsync(object application, string permission)
+    private async Task AddMissingPermissionAsync(object application, string permission, CancellationToken cancellationToken)
     {
-        if (await applicationManager.HasPermissionAsync(application, permission))
+        if (await applicationManager.HasPermissionAsync(application, permission, cancellationToken))
         {
             return;
         }
 
         var descriptor = new OpenIddictApplicationDescriptor();
-        await applicationManager.PopulateAsync(descriptor, application);
+        await applicationManager.PopulateAsync(descriptor, application, cancellationToken);
         descriptor.Permissions.Add(permission);
-        await applicationManager.UpdateAsync(application, descriptor);
+        await applicationManager.UpdateAsync(application, descriptor, cancellationToken);
     }
 }

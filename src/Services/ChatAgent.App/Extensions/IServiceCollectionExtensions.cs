@@ -10,6 +10,7 @@ using ChatAgent.App.Guards.Untrusted;
 using ChatAgent.App.Plugins;
 using EventBus.Abstractions;
 using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Core.Options;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
@@ -18,6 +19,7 @@ using Mediator.Abstractions;
 using Mediator.Extensions;
 // Brings pgvector's UseVector() extension on NpgsqlDbContextOptionsBuilder into scope.
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Refit;
 using System.ClientModel;
 using System.ClientModel.Primitives;
@@ -36,8 +38,8 @@ public static class IServiceCollectionExtensions
         services.AddOpenApi();
 
         services.AddPostgresDbContext<ChatAgentDbContext>(
-            configuration.GetConnectionString("chatagentdb")
-                ?? throw new ArgumentNullException("chatagentdb"),
+            configuration.GetConnectionString(ResourceNames.Databases.ChatAgent)
+                ?? throw new ArgumentNullException(ResourceNames.Databases.ChatAgent),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(
@@ -65,7 +67,12 @@ public static class IServiceCollectionExtensions
 
         services.AddDocumentApi("ChatAgent", "v1", "ChatAgent");
 
-        services.Configure<AIAgentConfiguration>(configuration.GetSection(AIAgentConfiguration.SectionName));
+        // Validated when the host starts: a missing model setting names its key instead of failing
+        // inside Semantic Kernel's registration or on the first chat.
+        services.AddOptions<AIAgentConfiguration>()
+            .Bind(configuration.GetSection(AIAgentConfiguration.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddAIAgent(configuration);
 
         services.AddApiServices(configuration);
@@ -140,8 +147,8 @@ public static class IServiceCollectionExtensions
 
     private static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration)
     {
-        var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
-                ?? new ServiceUrlsOptions();
+        // Validated at startup; the clients' base addresses read the validated options.
+        services.AddServiceUrlsOptions(configuration);
 
         // Coupons and carts stay as live HTTP calls: they are transactional writes against
         // another service's state, so a local replica would be wrong. Products are not
@@ -152,11 +159,13 @@ public static class IServiceCollectionExtensions
         // time unless Refit.Reflection is installed. Both interfaces generate inline (no
         // RF006), so the generated implementations are used directly.
         services.AddRefitGeneratedClient<ICouponsApi>()
-            .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.CouponsApi))
+            .ConfigureHttpClient((sp, c) =>
+                c.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ServiceUrlsOptions>>().Value.CouponsApi))
             .AddAuthToken();
 
         services.AddRefitGeneratedClient<ICartApi>()
-            .ConfigureHttpClient(c => c.BaseAddress = new Uri(serviceUrls.ShoppingCartApi))
+            .ConfigureHttpClient((sp, c) =>
+                c.BaseAddress = new Uri(sp.GetRequiredService<IOptions<ServiceUrlsOptions>>().Value.ShoppingCartApi))
             .AddAuthToken();
 
         // Add HttpClient for Bing Search
@@ -170,11 +179,10 @@ public static class IServiceCollectionExtensions
 
     private static IServiceCollection AddAIAgent(this IServiceCollection services, IConfiguration configuration)
     {
+        // Read here only for what registration itself needs (deployment names, HTTP budgets). The
+        // required settings are checked by the options validation at startup, not by throws here.
         var config = configuration.GetSection(AIAgentConfiguration.SectionName).Get<AIAgentConfiguration>()
-            ?? throw new ArgumentNullException(AIAgentConfiguration.SectionName);
-
-        var apiUrl = config.ApiUrl ?? throw new ArgumentNullException(nameof(AIAgentConfiguration.ApiUrl));
-        var apiKey = config.ApiKey ?? throw new ArgumentNullException(nameof(AIAgentConfiguration.ApiKey));
+            ?? new AIAgentConfiguration();
 
         // Routed through IHttpClientFactory so AddServiceDefaults' standard resilience handler
         // actually applies. Constructed bare, the SDK uses its own pipeline and never sees that
@@ -201,9 +209,12 @@ public static class IServiceCollectionExtensions
                 .GetRequiredService<IHttpClientFactory>()
                 .CreateClient(AzureOpenAiClientName);
 
+            // Validated at startup, so both are present and the URL is absolute.
+            var agent = serviceProvider.GetRequiredService<IOptions<AIAgentConfiguration>>().Value;
+
             return new AzureOpenAIClient(
-                new Uri(apiUrl),
-                new ApiKeyCredential(apiKey),
+                new Uri(agent.ApiUrl!),
+                new ApiKeyCredential(agent.ApiKey!),
                 new AzureOpenAIClientOptions
                 {
                     Transport = new HttpClientPipelineTransport(httpClient),
@@ -214,12 +225,18 @@ public static class IServiceCollectionExtensions
                 });
         });
 
-        var modelId = config.ModelId ?? throw new ArgumentNullException(nameof(AIAgentConfiguration.ModelId));
+        var modelId = config.ModelId;
+        var kernelBuilder = services.AddKernel();
 
-        // A null client means "resolve one from the service provider", which is what lets the
-        // registration above supply the factory-built transport.
-        var kernelBuilder = services.AddKernel()
-            .AddAzureOpenAIChatCompletion(modelId, azureOpenAIClient: null);
+        // Semantic Kernel throws on a blank deployment name right here, during registration. Skipped
+        // instead, so the startup validation reports AIAgent:ModelId by name; the host never starts
+        // without it, so nothing can resolve the missing chat service.
+        if (!string.IsNullOrWhiteSpace(modelId))
+        {
+            // A null client means "resolve one from the service provider", which is what lets the
+            // registration above supply the factory-built transport.
+            kernelBuilder.AddAzureOpenAIChatCompletion(modelId, azureOpenAIClient: null);
+        }
 
         // A separate, usually cheaper, deployment for guard calls. Registered under a
         // service key so GuardChatClient can pick it up without disturbing the main

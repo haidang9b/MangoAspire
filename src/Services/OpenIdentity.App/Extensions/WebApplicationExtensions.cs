@@ -1,5 +1,5 @@
-﻿using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
+﻿using Mango.Infrastructure.Extensions;
+using Mango.ServiceDefaults;
 using OpenIdentity.App.Routes;
 
 namespace OpenIdentity.App.Extensions;
@@ -48,13 +48,13 @@ public static class WebApplicationExtensions
 
     public static async Task<WebApplication> InitializeOpenIdentityDatabaseAsync(this WebApplication app)
     {
-        // Auto-migrate the database and seed on startup.
+        // Validates the settings (seed accounts and clients) before migrating, then seeds.
+        await app.MigrateDatabaseAsync<ApplicationDbContext>();
+
         using (var scope = app.Services.CreateScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var initializer = scope.ServiceProvider.GetRequiredService<IDbInitializer>();
-            await db.Database.MigrateAsync();
-            await initializer.InitializeAsync();
+            await initializer.InitializeAsync(app.Lifetime.ApplicationStopping);
         }
 
         return app;

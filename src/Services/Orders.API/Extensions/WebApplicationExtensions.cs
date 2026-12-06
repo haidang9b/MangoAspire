@@ -1,6 +1,5 @@
 ﻿using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 using Orders.API.Routes;
 
 namespace Orders.API.Extensions;
@@ -34,12 +33,10 @@ public static class WebApplicationExtensions
     }
 
 
+    /// <summary>Validates the settings, then migrates the database (shared routine).</summary>
     public static async Task<WebApplication> MigrateDatabaseAsync(this WebApplication app)
     {
-        using var scope = app.Services.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<OrdersDbContext>();
-        await dbContext.Database.MigrateAsync();
-
+        await app.MigrateDatabaseAsync<OrdersDbContext>();
         return app;
     }
 }

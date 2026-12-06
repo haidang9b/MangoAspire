@@ -1,0 +1,172 @@
+﻿using Mango.Core.Auth;
+using Mango.Core.Options;
+using Mango.Infrastructure.Extensions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace Mango.Infrastructure.Tests.Extensions;
+
+/// <summary>
+/// REFACTOR-CONFIG-001: the shared <c>ServiceUrls</c> and <c>SeedUsers</c> registrations stop the
+/// host at startup with a message naming the key, and accept what the dev stack supplies.
+/// </summary>
+public class OptionsRegistrationExtensionsTests
+{
+    [Theory]
+    [InlineData("identity-app")]
+    [InlineData("")]
+    [InlineData("ftp://identity-app")]
+    [InlineData("/connect/token")]
+    public async Task AddMangoJwtAuthentication_When_IdentityAppIsNotAnAbsoluteHttpUrl_Then_StartThrowsNamingTheKey(string value)
+    {
+        // Arrange
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = value },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Orders));
+
+        // Act
+        var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+
+        // Assert
+        exception.Message.ShouldContain("ServiceUrls:IdentityApp");
+    }
+
+    [Theory]
+    [InlineData("ServiceUrls:ProductsApi")]
+    [InlineData("ServiceUrls:ShoppingCartApi")]
+    [InlineData("ServiceUrls:CouponsApi")]
+    [InlineData("ServiceUrls:IdentityApp")]
+    [InlineData("ServiceUrls:OrdersApi")]
+    [InlineData("ServiceUrls:ChatAgentApp")]
+    public async Task AddServiceUrlsOptions_When_AUrlIsMalformed_Then_StartThrowsNamingTheKey(string key)
+    {
+        // Arrange
+        using var host = BuildHost(new() { [key] = "not a url" },
+            (services, configuration) => services.AddServiceUrlsOptions(configuration));
+
+        // Act
+        var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+
+        // Assert
+        exception.Message.ShouldContain(key);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://localhost:5001")]
+    [InlineData("http://identity.api:8080")]
+    public async Task ValidateAsync_When_DefaultsOrAnEndpointUrl_Then_ServiceUrlsPass(string? identityApp)
+    {
+        // Arrange - the defaults (service discovery names), an AppHost endpoint, a docker-compose URL.
+        Dictionary<string, string?> settings = identityApp is null ? [] : new() { ["ServiceUrls:IdentityApp"] = identityApp };
+        using var host = BuildHost(settings,
+            (services, configuration) => services.AddServiceUrlsOptions(configuration));
+
+        // Act
+        await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
+
+        // Assert
+        host.Services.GetRequiredService<IOptions<ServiceUrlsOptions>>().Value.IdentityApp
+            .ShouldBe(identityApp ?? "https://identity-app");
+    }
+
+    [Fact]
+    public void AddMangoJwtAuthentication_When_IdentityAppIsConfigured_Then_TheAuthorityIsTheValidatedValue()
+    {
+        // Arrange
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = "https://localhost:5001" },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Orders));
+
+        // Act
+        var options = host.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        // Assert
+        options.Authority.ShouldBe("https://localhost:5001");
+    }
+
+    [Fact]
+    public void AddServiceUrlsOptions_When_CalledByTwoRegistrations_Then_ValidatesOnce()
+    {
+        // Arrange - ShoppingCart and ChatAgent register it for their Refit clients and again through
+        // AddMangoJwtAuthentication; a second validator would report every failure twice.
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddServiceUrlsOptions(configuration);
+        services.AddMangoJwtAuthentication(configuration, ApiAudiences.ShoppingCart);
+
+        // Assert
+        services.Count(descriptor => descriptor.ServiceType == typeof(IValidateOptions<ServiceUrlsOptions>))
+            .ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("Admin", "Id")]
+    [InlineData("Admin", "UserName")]
+    [InlineData("Admin", "Password")]
+    [InlineData("Admin", "Role")]
+    [InlineData("Customer", "Password")]
+    [InlineData("Customer", "Role")]
+    public async Task AddSeedUsersOptions_When_ANestedAccountFieldIsMissing_Then_StartThrowsNamingTheField(string account, string field)
+    {
+        // Arrange - the accounts are nested objects, so this also proves that [ValidateObjectMembers]
+        // makes ValidateDataAnnotations recurse into them.
+        using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:{field}"] = "" }),
+            (services, configuration) => services.AddSeedUsersOptions(configuration));
+
+        // Act
+        var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+
+        // Assert
+        exception.Message.ShouldContain($"SeedUsersOptions.{account}");
+        exception.Message.ShouldContain($"SeedUsers:<Admin|Customer>:{field} is required.");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_When_TheIdentityProvidersSeedAccounts_Then_SeedUsersPass()
+    {
+        // Arrange
+        using var host = BuildHost(SeedUsers([]),
+            (services, configuration) => services.AddSeedUsersOptions(configuration));
+
+        // Act
+        await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
+
+        // Assert
+        host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value.Admin.Role.ShouldBe("Admin");
+    }
+
+    /// <summary>The seed accounts in Identity.API's and OpenIdentity.App's appsettings.json.</summary>
+    private static Dictionary<string, string?> SeedUsers(Dictionary<string, string?> overrides)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["SeedUsers:Admin:Id"] = "a1111111-1111-1111-1111-111111111111",
+            ["SeedUsers:Admin:UserName"] = "admin1@gmail.com",
+            ["SeedUsers:Admin:Password"] = "Admin123*",
+            ["SeedUsers:Admin:Role"] = "Admin",
+            ["SeedUsers:Customer:Id"] = "c2222222-2222-2222-2222-222222222222",
+            ["SeedUsers:Customer:UserName"] = "customer1@gmail.com",
+            ["SeedUsers:Customer:Password"] = "Customer123*",
+            ["SeedUsers:Customer:Role"] = "Customer",
+        };
+        foreach (var (key, value) in overrides)
+        {
+            settings[key] = value;
+        }
+
+        return settings;
+    }
+
+    private static IHost BuildHost(
+        Dictionary<string, string?> settings,
+        Action<IServiceCollection, IConfiguration> register)
+    {
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Configuration.AddInMemoryCollection(settings);
+        register(builder.Services, builder.Configuration);
+        return builder.Build();
+    }
+}
