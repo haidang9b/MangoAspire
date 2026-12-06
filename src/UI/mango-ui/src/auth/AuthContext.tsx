@@ -22,9 +22,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [isSigningOut, setIsSigningOut] = useState(false);
     const authChannel = useRef<BroadcastChannel | null>(null);
 
-    const fetchUserInfo = useCallback(async (u: User) => {
+    // Uses the stored user's token, which is the one just loaded: oidc-client-ts stores a user
+    // before it raises userLoaded.
+    const fetchUserInfo = useCallback(async () => {
         try {
-            const info = await userApi.getUserInfo(u.access_token);
+            const info = await userApi.getUserInfo();
             setUserInfo(info);
         } catch (error) {
             console.error('Failed to fetch user info:', error);
@@ -39,7 +41,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 const u = await userManager.getUser();
                 setUser(u);
                 if (u) {
-                    await fetchUserInfo(u);
+                    // An expired access token is renewed here (the shared client's 401 handling),
+                    // before the route guards see the user.
+                    await fetchUserInfo();
                 }
             } finally {
                 setIsLoading(false);
@@ -51,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Keep state in sync with token renewals / expirations
         const onUserLoaded = (u: User) => {
             setUser(u);
-            fetchUserInfo(u);
+            fetchUserInfo();
         };
         const onUserUnloaded = () => {
             setUser(null);
@@ -73,6 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
             setIsSigningOut(true);
             userManager.stopSilentRenew();
+            // Revoke the refresh token a running renewal brings back, not the one it replaces.
+            await userManager.pendingRenewal?.catch(() => undefined);
             try {
                 await userManager.revokeTokens();
             } catch (error) {
@@ -109,9 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, []);
     const logout = useCallback(async () => {
         setIsSigningOut(true);
-        // A renewal now would rotate the refresh token while the old one is being revoked.
+        // A renewal now would rotate the refresh token while the old one is being revoked. This
+        // also refuses renewals the API client would start (authConfig.ts).
         userManager.stopSilentRenew();
         authChannel.current?.postMessage(SIGNED_OUT);
+        // One already running finishes first, so the refresh token revoked is the one it brings back.
+        await userManager.pendingRenewal?.catch(() => undefined);
         // Read up front: signoutRedirect may have removed the user by the time it fails.
         const idToken = (await userManager.getUser())?.id_token;
         try {
