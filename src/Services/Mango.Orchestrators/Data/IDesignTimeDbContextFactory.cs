@@ -11,6 +11,8 @@ public class ProductDbContextFactory
     {
         var optionsBuilder = new DbContextOptionsBuilder<SagaDbContext>();
 
+        // Only `dotnet ef` uses this factory, and it never connects while adding a migration:
+        // the database name stands in for a connection string.
         optionsBuilder.UseNpgsql(ResourceNames.Databases.SagaOrchestrators)
             .UseSnakeCaseNamingConvention();
 

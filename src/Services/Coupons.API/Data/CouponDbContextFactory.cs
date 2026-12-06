@@ -10,6 +10,8 @@ public class CouponDbContextFactory : IDesignTimeDbContextFactory<CouponDbContex
     {
         var optionsBuilder = new DbContextOptionsBuilder<CouponDbContext>();
 
+        // Only `dotnet ef` uses this factory, and it never connects while adding a migration:
+        // the database name stands in for a connection string.
         optionsBuilder.UseNpgsql(ResourceNames.Databases.Coupons)
             .UseSnakeCaseNamingConvention();
 
