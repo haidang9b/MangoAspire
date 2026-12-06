@@ -26,22 +26,41 @@ public static class OutboxTelemetry
     /// also keeps the trace id when the parent was not sampled: OpenTelemetry's default sampler
     /// creates an unrecorded span for a remote unsampled parent rather than none, and the event bus
     /// injects that span's context.
+    /// <para>
+    /// Never throws. A listener whose <c>Sample</c> or <c>ActivityStarted</c> throws would otherwise
+    /// end the relay pass after the claim was saved, and repeated claims would abandon the row:
+    /// telemetry must not cost an event. Such a failure only loses the span.
+    /// </para>
     /// </remarks>
     internal static Activity? StartRelayActivity(OutboxMessage message)
     {
-        if (message.TraceParent is null
+        if (!ActivitySource.HasListeners()
+            || message.TraceParent is null
             || !ActivityContext.TryParse(message.TraceParent, message.TraceState, isRemote: true, out var parent))
         {
             return null;
         }
 
-        var activity = ActivitySource.StartActivity($"{EventName(message.EventType)} outbox relay", ActivityKind.Internal, parent);
+        var previous = Activity.Current;
+        try
+        {
+            var activity = ActivitySource.StartActivity($"{EventName(message.EventType)} outbox relay", ActivityKind.Internal, parent);
 
-        // Never the payload: events carry personal data.
-        activity?.SetTag("messaging.message.id", message.Id.ToString());
-        activity?.SetTag("mango.outbox.attempt", message.Attempts);
+            // Never the payload: events carry personal data.
+            if (activity is { IsAllDataRequested: true })
+            {
+                activity.SetTag("messaging.message.id", message.Id.ToString());
+                activity.SetTag("mango.outbox.attempt", message.Attempts);
+            }
 
-        return activity;
+            return activity;
+        }
+        catch (Exception)
+        {
+            // ActivityStarted runs once the span is current: don't publish under a span nobody ends.
+            Activity.Current = previous;
+            return null;
+        }
     }
 
     /// <summary><c>Namespace.Outer+CartCheckedOutEvent, Assembly</c> → <c>CartCheckedOutEvent</c>.</summary>

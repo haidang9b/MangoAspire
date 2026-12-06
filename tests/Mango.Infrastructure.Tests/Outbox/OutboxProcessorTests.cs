@@ -402,31 +402,89 @@ public class OutboxProcessorTests
         (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.Published);
     }
 
-    [Fact]
-    public async Task PublishPendingAsync_When_PublishFailsUnderStoredTraceContext_Then_RelaySpanEndsWithErrorAndRowIsRetried()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublishPendingAsync_When_PublishFailsUnderStoredTraceContext_Then_RelaySpanEndsWithErrorAndRowIsRetried(bool unroutable)
     {
-        // Arrange - the failed attempt shows up in the checkout's own trace.
+        // Arrange - the failed attempt shows up in the checkout's own trace. An unroutable event (no
+        // queue bound yet) is retried at the longest delay, a broker failure with backoff.
         List<Activity> stopped = [];
         using var listener = ListenToRelaySpans(stopped);
-        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Broker unreachable"));
+        Exception failure = unroutable
+            ? new UnroutableEventException(nameof(OrderPlacedTestEvent), "mango")
+            : new InvalidOperationException("Broker unreachable");
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>())).ThrowsAsync(failure);
         var enqueuedIn = await EnqueueInsideRequestAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
 
         // Act
         await RunPassAsync();
 
         // Assert
-        Activity span;
-        lock (stopped)
-        {
-            span = stopped.Where(a => a.TraceId == enqueuedIn.TraceId).ShouldHaveSingleItem();
-        }
-
+        var span = SingleSpanOf(stopped, enqueuedIn.TraceId);
         span.Status.ShouldBe(ActivityStatusCode.Error);
-        span.GetTagItem("exception.type").ShouldBe(typeof(InvalidOperationException).FullName);
+        span.GetTagItem("exception.type").ShouldBe(failure.GetType().FullName);
         var row = await SingleRowAsync();
         row.State.ShouldBe(OutboxMessageState.Pending);
-        row.NextAttemptAt.ShouldBe(_clock.Now.UtcDateTime + TimeSpan.FromSeconds(10));
+        row.NextAttemptAt.ShouldBe(_clock.Now.UtcDateTime + (unroutable ? _options.RetryMaxDelay : TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_TheRelayStopsMidPublish_Then_RelaySpanIsNotMarkedError()
+    {
+        // Arrange - a shutdown is not a failed publish; the checkout's trace stays clean.
+        List<Activity> stopped = [];
+        using var listener = ListenToRelaySpans(stopped);
+        using var stopping = new CancellationTokenSource();
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Returns<object, CancellationToken>(async (_, token) =>
+            {
+                await stopping.CancelAsync();
+                token.ThrowIfCancellationRequested();
+            });
+        var enqueuedIn = await EnqueueInsideRequestAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+
+        // Act
+        await using (var context = CreateContext())
+        {
+            await CreateProcessor(context).PublishPendingAsync(stopping.Token);
+        }
+
+        // Assert
+        var span = SingleSpanOf(stopped, enqueuedIn.TraceId);
+        span.Status.ShouldBe(ActivityStatusCode.Unset);
+        span.GetTagItem("exception.type").ShouldBeNull();
+        (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.Pending);
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_BatchMixesRowsWithAndWithoutContext_Then_OnlyTheFirstPublishRunsInItsTrace()
+    {
+        // Arrange - the relay span must end with its publish: neither the next row's publish nor any
+        // outcome save may run inside the previous row's trace.
+        using var listener = ListenToRelaySpans([]);
+        var enqueuedIn = await EnqueueInsideRequestAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Grace"));
+        List<Activity?> publishedIn = [];
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback(() => publishedIn.Add(Activity.Current))
+            .Returns(Task.CompletedTask);
+        var saves = new CurrentActivityOnSaveInterceptor();
+
+        // Act
+        await using (var context = CreateContext(saves))
+        {
+            await CreateProcessor(context).PublishPendingAsync(CancellationToken.None);
+        }
+
+        // Assert
+        publishedIn.Count.ShouldBe(2);
+        publishedIn[0].ShouldNotBeNull();
+        publishedIn[0]!.TraceId.ShouldBe(enqueuedIn.TraceId);
+        publishedIn[1].ShouldBeNull();
+        saves.CurrentAtEachSave.Count.ShouldBe(4); // claim and outcome, per row
+        saves.CurrentAtEachSave.ShouldAllBe(current => current == null);
     }
 
     [Fact]
@@ -489,6 +547,27 @@ public class OutboxProcessorTests
         };
         ActivitySource.AddActivityListener(listener);
         return listener;
+    }
+
+    private static Activity SingleSpanOf(List<Activity> stopped, ActivityTraceId traceId)
+    {
+        lock (stopped)
+        {
+            return stopped.Where(a => a.TraceId == traceId).ShouldHaveSingleItem();
+        }
+    }
+
+    /// <summary>Records <see cref="Activity.Current"/> as each save starts.</summary>
+    private sealed class CurrentActivityOnSaveInterceptor : SaveChangesInterceptor
+    {
+        public List<Activity?> CurrentAtEachSave { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            CurrentAtEachSave.Add(Activity.Current);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private async Task<int> RunPassAsync()

@@ -179,7 +179,11 @@ public sealed class OutboxProcessor<TDbContext>(
         }
         catch (Exception ex)
         {
-            activity?.SetExceptionTags(ex);
+            // A shutdown is not a failed publish, so it does not mark the checkout's trace Error.
+            if (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            {
+                activity?.SetExceptionTags(ex);
+            }
 
             var error = ex is OperationCanceledException && !stoppingToken.IsCancellationRequested
                 ? $"Publish timed out after {_options.PublishTimeout}"
