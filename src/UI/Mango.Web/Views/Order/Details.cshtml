@@ -155,15 +155,17 @@
             }
             @foreach (var item in Model.Items)
             {
+                @* A line stored without product details (before BUG-ORDER-001) has no name, and its price is unknown. *@
+                var hasDetails = item.ProductName is not null;
                 <tr>
                     <td style="color:var(--ec-text-muted); font-size:0.85rem;">@index</td>
-                    <td style="font-weight:600;">@item.ProductName</td>
+                    <td style="font-weight:600;">@(item.ProductName ?? "Product details unavailable")</td>
                     <td style="text-align:center;">
                         <span class="mango-badge mango-badge--neutral">@item.Count</span>
                     </td>
-                    <td style="text-align:right; color:var(--ec-text-muted);">@string.Format("{0:c}", item.Price)</td>
+                    <td style="text-align:right; color:var(--ec-text-muted);">@(hasDetails ? string.Format("{0:c}", item.Price) : "N/A")</td>
                     <td style="text-align:right; font-weight:700; color:var(--ec-accent);">
-                        @string.Format("{0:c}", item.Price * item.Count)
+                        @(hasDetails ? string.Format("{0:c}", item.Price * item.Count) : "N/A")
                     </td>
                 </tr>
                 index++;

@@ -75,10 +75,13 @@ export function OrderDetailsPage() {
                         {order.items.map((item) => (
                             <div key={item.id} className="order-item">
                                 <div className="item-info">
-                                    <span className="item-name">{item.productName}</span>
+                                    <span className="item-name">{item.productName ?? t('orders.productUnavailable')}</span>
                                     <span className="item-qty">{t('cart.quantity')}: {item.count}</span>
                                 </div>
-                                <span className="item-price">${(item.price * item.count).toFixed(2)}</span>
+                                {/* A line stored without product details has no name, and its price is unknown. */}
+                                <span className="item-price">
+                                    {item.productName === null ? t('common.notAvailable') : `$${(item.price * item.count).toFixed(2)}`}
+                                </span>
                             </div>
                         ))}
                     </div>

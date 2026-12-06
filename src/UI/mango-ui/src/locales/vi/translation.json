@@ -131,7 +131,8 @@
     "subtitle": "Theo dõi và quản lý lịch sử đơn hàng",
     "viewOrders": "Xem đơn hàng",
     "loadFailed": "Không tải được danh sách đơn hàng",
-    "loadDetailsFailed": "Không tải được chi tiết đơn hàng"
+    "loadDetailsFailed": "Không tải được chi tiết đơn hàng",
+    "productUnavailable": "Không có thông tin sản phẩm"
   },
   "admin": {
     "title": "Bảng điều khiển",

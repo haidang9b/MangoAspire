@@ -39,7 +39,7 @@ public class GetOrderById
                         {
                             Id = d.Id,
                             ProductId = d.ProductId,
-                            ProductName = d.ProductName ?? "Unknown",
+                            ProductName = d.ProductName,
                             Price = d.Price,
                             Count = d.Count
                         }).ToList()
