@@ -25,11 +25,16 @@ A premium, feature-rich React application built for the MangoAspire microservice
 
 ## ⚙️ Configuration
 
-The app uses environment variables defined in `.env`:
+No `.env` is needed for local development: under the AppHost the SPA gets `VITE_IDENTITY_URL` for
+the active identity provider, and the other values fall back to the local stack
+(`src/constants/urls.ts`). To point the SPA elsewhere, copy `.env.example` to `.env` (git-ignored):
 
 - `VITE_GATEWAY_URL`: Base URL for the YARP Gateway (default: `https://localhost:7000`).
-- `VITE_IDENTITY_URL`: URL for the Identity Server.
-- `VITE_CHAT_URL`: Dedicated endpoint for the Chat service via Gateway.
+- `VITE_IDENTITY_URL`: URL for the identity provider (default: `https://localhost:8080`, Duende's
+  Identity.API; OpenIddict's OpenIdentity.App runs on `https://localhost:7101`).
+- `VITE_CHAT_URL`: Base URL of the chat endpoint (default: the gateway URL plus `/api`).
+
+Variables already set in the environment win over `.env` files.
 
 ## 🛠️ Getting Started
 

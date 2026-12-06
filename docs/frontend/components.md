@@ -9,6 +9,13 @@ Recent UI refactorings have extracted monolithic structures into distinct, cohes
 
 ## Shared Components
 - `LanguageSelector`: Triggers global `i18next` language toggling, often utilizing the `useTranslation` hook, and is integrated into the Navbar.
+- Error boundaries, both built on one `ErrorBoundary` class (a message and a Reload button; reload,
+  because `React.lazy` keeps a failed import):
+  - `RouteErrorBoundary` wraps the routes in `App.tsx`. A page that fails to render, or a lazy chunk
+    that fails to download, shows Retry while the navbar stays; the next route clears it.
+  - `AppErrorBoundary` wraps `<App />` in `main.tsx`. It catches what the route boundary can't, such
+    as a render error in the navbar, the chat or a context provider, and shows a full-page message
+    instead of a blank page (SPA-DEBT-001).
 
 ## Theming and Styling
 We have actively migrated away from third-party UI libraries like Material UI to favor custom, lightweight UI primitive components.

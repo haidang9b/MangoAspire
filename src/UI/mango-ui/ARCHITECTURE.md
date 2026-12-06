@@ -59,9 +59,10 @@ const { data: product } = useFetch(
 
 > **Note**: The cache is module-level (shared for the lifetime of the browser tab). It is not persisted across page refreshes.
 - **Factory Pattern**: API services are defined as factory functions (e.g., `productsApi`, `cartApi`) that accept an Axios instance.
-- **`useApiClient`**: A custom hook that creates an Axios instance with base URL configuration and interceptors to automatically inject JWT Bearer tokens from the identity store.
-- **`useApi` Aggregator**: A simplified hook that provides access to all API services in a unified object, memoized for performance.
-- **Streaming API**: For the AI Chatbot, the `sendMessage` function uses the native `fetch` API directly to handle `ReadableStream` responses, allowing for real-time text streaming.
+- **`apiClient`** (`api/apiClient.ts`): the one module-level Axios instance. It attaches the access token to every request and, on a 401, renews the session once (however many requests failed together) and retries each request once. It never redirects to sign-in; a refused renewal removes the stored user and the route guards decide.
+- **`useApi` Aggregator**: returns the API services, built once at module level on `apiClient`, so the object is stable across renders.
+- **Access tokens** (`auth/accessToken.ts`): `getAccessToken()` and `renewAccessToken()`, shared by `apiClient` and the chat. `userManager` (`auth/authConfig.ts`) runs at most one silent renewal at a time, for the automatic timer and the 401 handler alike.
+- **Streaming API**: For the AI Chatbot, the `sendMessage` function uses the native `fetch` API directly to handle `ReadableStream` responses, allowing for real-time text streaming. It takes its token and its one retry after a 401 from `auth/accessToken.ts`.
 
 ### 2. State Management (`/src/context`)
 - **Context API + Hooks**: The application uses React Context for global state management to avoid prop drilling and complex external libraries like Redux.
