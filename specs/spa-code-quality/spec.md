@@ -72,8 +72,11 @@ page, translated screens, and a working app from a worktree without `.env`.
 - **One token getter and one renewal** (`src/auth/accessToken.ts`, `src/auth/authConfig.ts`):
   `getAccessToken()` and `renewAccessToken(rejectedToken)`. `userManager` runs at most one silent
   renewal at a time, shared by the automatic renewal timer and the 401 handler. A renewal uses the
-  refresh token only. A renewal the identity provider refuses removes the stored user, as a failed
-  automatic renewal already does (SEC-SPA-001); the API client never starts a sign-in redirect.
+  refresh token only, and a token a renewal brought back less than 30 s ago is not renewed again
+  (no loop against an API that refuses every token). Only a grant the identity provider refuses
+  removes the stored user, for the timer and the 401 handler alike, and before the renewal settles;
+  the API client never starts a sign-in redirect, and sends the token only to the gateway, the
+  identity provider and the SPA's own origin.
 - **Chat and userinfo on the same getter**: `chat.ts` keeps `fetch` for the streamed reply but
   takes its token from `getAccessToken()` and retries once after `renewAccessToken()`;
   `userApi.ts` uses the shared client.
@@ -125,8 +128,13 @@ page, translated screens, and a working app from a worktree without `.env`.
 - **Renewal**: `UserManager.signinSilent` is the one place every renewal goes through (the
   automatic timer calls it too), so overriding it in a subclass serialises them all. Callers that
   join a running renewal get its result; nothing in the app passes arguments to it. Only an
-  `ErrorResponse` from the identity provider (for example `invalid_grant`) ends the session; a
-  timeout or network error fails the request and keeps the session.
+  `ErrorResponse` whose `error` is `invalid_grant` (or `login_required`, `interaction_required` or
+  `consent_required` on the iframe path) ends the session; a network error, a timeout,
+  `server_error`, `temporarily_unavailable` or another 5xx keeps it. This also applies to the
+  automatic timer, whose error handler removed the user on any error under SEC-SPA-001: the lead
+  changed that in review (2026-12-06), because the APIs still refuse an expired access token and
+  the next renewal retries. oidc-client-ts is held at `~3.5.0`, since the override relies on its
+  timer calling the public `signinSilent()`.
 - **Vite env**: Vite merges `process.env` `VITE_*` variables over `.env` files (`loadEnv`,
   vite 8.3.8 `dist/node/chunks/node.js`), so under the AppHost the injected `VITE_IDENTITY_URL`
   always won over the committed `.env`. The gateway and chat values in that `.env` equal the code's

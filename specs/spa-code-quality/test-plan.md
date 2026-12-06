@@ -11,9 +11,10 @@ Integration coverage.
 - **e2e** is `tests/e2e/tests/spa-code-quality.spec.ts`, new in this ticket, plus the existing suite,
   run by the lead against the AppHost from this branch's worktree **with no `.env`** (AC-16). The new
   spec fakes the gateway's `401` with `page.route` for the token the tab starts with, counts
-  refresh-token requests, fakes a refused renewal (`400 invalid_grant`), opens the chat in both
-  languages, walks the main screens in Vietnamese, and makes the navbar throw by returning a
-  non-text `given_name` from userinfo.
+  refresh-token requests, fakes a refused renewal (`400 invalid_grant`), fakes an API that refuses
+  every token (the renewal-loop case, AC-18), opens the chat in both languages, walks the main
+  screens in Vietnamese, and makes the navbar throw by returning a non-text `given_name` from
+  userinfo.
 - **Manual** is a browser with DevTools open on the running stack, once per identity provider where
   the provider matters (AC-3, AC-5, AC-16).
 
@@ -36,6 +37,10 @@ Integration coverage.
 | AC-15 |              |             |     x      |        |     |
 | AC-16 |              |             |            |        |  x  |
 | AC-17 |              |             |     x      |        |     |
+| AC-18 |              |             |     x      |        |  x  |
+| AC-19 |              |             |     x      |   x    |  x  |
+| AC-20 |              |             |     x      |        |     |
+| AC-21 |              |             |     x      |   x    |     |
 
 AC-5's e2e is the existing `auth-logout.spec.ts`; AC-6's is the signed-in specs that seed
 `sessionStorage` (`support/fixtures.ts`); AC-16 is the whole suite passing from a worktree without
@@ -76,10 +81,13 @@ AC-5's e2e is the existing `auth-logout.spec.ts`; AC-6's is the signed-in specs 
     (AC-14).
 
 ## Risks
-- `page.route` on cross-origin calls: the faked responses carry `access-control-allow-origin`, and
-  `OPTIONS` preflights pass through to the real gateway. If Playwright surfaces preflights
-  differently on another channel, the faked `401` could read as a network error; the spec then fails
-  loudly rather than passing.
+- `page.route` on cross-origin calls: the faked responses carry `access-control-allow-origin` so the
+  page can read them, and Playwright 1.65 answers the CORS preflight of an intercepted request itself
+  (204). If that changes in a later Playwright, the faked `401` could read as a network error; the
+  spec then fails loudly rather than passing.
+- The renewal-loop case (AC-18) waits a fixed 2 s for a second refresh request that must not come;
+  a slow machine could in theory send it later. The cart re-fetch it polls for is the request that
+  would trigger it, so the window covers the real risk.
 - The refused-renewal spec redeems nothing, but the parallel-401 spec redeems the setup run's
   refresh token once. Duende reuses refresh tokens; OpenIddict rotates them, which does not affect
   the other specs, as they use the saved access token.
