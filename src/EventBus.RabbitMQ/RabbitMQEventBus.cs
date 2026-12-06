@@ -108,7 +108,7 @@ public sealed class RabbitMQEventBus(
         // result, so a failed publish was never retried. ct is the caller's token.
         await _pipeline.ExecuteAsync(async ct =>
         {
-            using var activity = _activitySource.StartActivity(activityName, ActivityKind.Client);
+            using var activity = _activitySource.StartActivity(activityName, ActivityKind.Producer);
 
             // Depending on Sampling (and whether a listener is registered or not), the activity above may not be created.
             // If it is created, then propagate its context. If it is not created, the propagate the Current context, if any.
@@ -534,7 +534,7 @@ public sealed class RabbitMQEventBus(
         // https://github.com/open-telemetry/semantic-conventions/blob/main/docs/messaging/messaging-spans.md
         var activityName = $"{eventArgs.RoutingKey} receive";
 
-        using var activity = _activitySource.StartActivity(activityName, ActivityKind.Client, parentContext.ActivityContext);
+        using var activity = _activitySource.StartActivity(activityName, ActivityKind.Consumer, parentContext.ActivityContext);
 
         SetActivityContext(activity, eventArgs.RoutingKey, "receive");
 
