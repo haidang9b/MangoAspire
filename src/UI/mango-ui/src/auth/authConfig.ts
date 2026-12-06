@@ -1,4 +1,4 @@
-import { UserManager, WebStorageStateStore, type SigninSilentArgs, type User } from 'oidc-client-ts';
+import { ErrorResponse, UserManager, WebStorageStateStore, type SigninSilentArgs, type User } from 'oidc-client-ts';
 import { IDENTITY_URL } from '@/constants/urls';
 
 // Earlier versions kept the user (with its refresh token) and the sign-in state in localStorage.
@@ -9,6 +9,14 @@ for (const key of Object.keys(window.localStorage)) {
     }
 }
 
+// The identity provider's answers that end the session: the refresh token is expired or revoked
+// (invalid_grant), or, on the iframe path, the user has to sign in again. Anything else (a network
+// error, a timeout, server_error, temporarily_unavailable, another 5xx) keeps the session: the APIs
+// still refuse the expired access token, and the next renewal tries again.
+const SESSION_ENDED = new Set(['invalid_grant', 'login_required', 'interaction_required', 'consent_required']);
+
+const endsSession = (error: unknown) => error instanceof ErrorResponse && SESSION_ENDED.has(error.error ?? '');
+
 /**
  * A UserManager that runs at most one silent renewal at a time.
  *
@@ -18,29 +26,53 @@ for (const key of Object.keys(window.localStorage)) {
  * overlapping calls would each present the same refresh token, and once refresh tokens rotate,
  * every call after the first fails with invalid_grant. Here a call made while a renewal runs gets
  * that renewal's outcome instead of starting another.
+ *
+ * Relies on SilentRenewService calling the public `signinSilent()`; oidc-client-ts is held at
+ * `~3.5.0` for that reason (re-check on any upgrade).
  */
 class SingleRenewalUserManager extends UserManager {
     private renewal: Promise<User | null> | null = null;
     private stopped = false;
+    private lastRenewal: { token: string; at: number } | null = null;
 
     /** The renewal in flight, or null. Outgoing requests and sign-out wait for it. */
     get pendingRenewal(): Promise<User | null> | null {
         return this.renewal;
     }
 
+    /** True if `token` is the access token a renewal brought back less than `ms` ago. */
+    renewedWithin(token: string, ms: number): boolean {
+        return this.lastRenewal?.token === token && Date.now() - this.lastRenewal.at < ms;
+    }
+
     /**
      * Starts a renewal, or joins the one already running. A caller that joins gets the running
      * renewal's result, and its own `args` are ignored; nothing in the app passes any.
      * After `stopSilentRenew()` no new renewal starts, from any caller.
+     *
+     * Both outcomes are recorded before the shared promise settles, so no caller, and no request
+     * waiting in `getAccessToken()`, resumes before them: the new token is remembered for the 401
+     * handler's loop check, and a refused grant removes the stored user (raising userUnloaded) for
+     * the timer and the 401 handler alike.
      */
     override signinSilent(args?: SigninSilentArgs): Promise<User | null> {
         if (!this.renewal) {
             if (this.stopped) {
                 return Promise.reject(new Error('Silent renewal is stopped: this tab is signing out.'));
             }
-            this.renewal = super.signinSilent(args).finally(() => {
-                this.renewal = null;
-            });
+            this.renewal = super.signinSilent(args)
+                .then(
+                    user => {
+                        if (user) this.lastRenewal = { token: user.access_token, at: Date.now() };
+                        return user;
+                    },
+                    async (error: unknown) => {
+                        if (endsSession(error)) await this.removeUser();
+                        throw error;
+                    })
+                .finally(() => {
+                    this.renewal = null;
+                });
         }
         return this.renewal;
     }

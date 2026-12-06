@@ -61,14 +61,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setUserInfo(null);
         };
-        const onSilentRenewError = async () => {
-            try {
-                // Drop the stored user too, or its stale tokens come back on the next reload.
-                await userManager.removeUser();
-            } finally {
-                setUser(null);
-                setUserInfo(null);
-            }
+        // A failed automatic renewal keeps the session unless the identity provider refused the
+        // grant; then authConfig.ts has already removed the stored user, which raised userUnloaded
+        // above. Any other failure (network, timeout, server error) is retried by the next renewal,
+        // and meanwhile the APIs refuse the expired access token.
+        const onSilentRenewError = (error: Error) => {
+            console.warn('Automatic token renewal failed:', error);
         };
         // Another tab signed out: revoke and drop this tab's own tokens too.
         const onAuthMessage = async (event: MessageEvent<unknown>) => {
