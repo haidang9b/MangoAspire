@@ -1,0 +1,30 @@
+# Acceptance criteria
+
+Each item is a checkable, observable statement. If it isn't testable, rewrite it.
+Number ACs once; after approval, never renumber them; append new ones instead. Tick an AC (`[x]`)
+only with cited evidence: a test name, or a command plus its output line. Write it on an indented
+sub-item, with each test or command in backticks:
+
+    - [x] AC-1: Given ..., when ..., then ...
+      - Evidence: `dotnet test` -> Passed: 12. xUnit `Handle_When_Valid_Then_Saves`.
+
+- [ ] AC-1: Given a cart whose lines reference products in ShoppingCart's replicated catalogue, when the customer checks out, then every line of the published `CartCheckedOutEvent` carries that product's `ProductName` and its unit `Price`, the same price the subtotal is computed from.
+- [ ] AC-2: Given a `CartCheckedOutEvent` whose lines carry a product name and price, when the saga starts, then the `CreateOrderCommand` it enqueues and its stored `ContextData` keep both values on every line, including after the JSON round trip the outbox and the event bus perform.
+- [ ] AC-3: Given a `CreateOrderCommand` whose lines carry a product name and price, when Orders.API creates the order, then each order line stores that name and price.
+- [ ] AC-4: Given a `CreateOrderCommand` in the shape sent before this fix (lines without `ProductName` and `Price`), when Orders.API handles it, then the order is still created and passes validation, and each line has a null name and a price of 0.
+- [ ] AC-5: Given an order line with a stored name and price, when the order's owner calls `GET /api/orders/{id}`, then the item returns that `productName` and `price`.
+- [ ] AC-6: Given an order line stored without a name, when the order's owner calls `GET /api/orders/{id}`, then the item's `productName` is `null` rather than the hard-coded "Unknown", and its `price` is 0. (OQ-1)
+- [ ] AC-7: Given a checkout placed through the gateway, when the customer calls `GET /api/orders/{id}` for the order it created, then each line has the product's real name and unit price, and the lines' price × count add up to the order total plus its discount.
+- [ ] AC-8: Given that order, when the customer opens `/orders/{id}` in the SPA, then each line shows the product's name and its line total (unit price × quantity), in English and again after switching to Vietnamese.
+- [ ] AC-9: Given an order line whose `productName` is `null`, when the SPA shows the order's details, then the line shows "Product details unavailable" in English and "Không có thông tin sản phẩm" in Vietnamese instead of a name, and "N/A" / "Không có" instead of a line total, and no raw translation key appears. (OQ-1)
+- [ ] AC-10: Given an order line whose `ProductName` is null, when Mango.Web renders the order's details view, then the line shows "Product details unavailable" instead of an empty name, and "N/A" instead of its unit price and line subtotal. (OQ-1)
+
+## Non-functional
+- [ ] Security: no new endpoint or route. `GET /api/orders/{id}` still returns only the caller's own order, and events, `ContextData` and outbox rows still hold no card data (the existing card-data tests stay green).
+- [ ] Compatibility: the event change is additive. A message without the new fields deserialises and creates its order (AC-4), and the build adds no compiler warnings over the `origin/master` baseline (106).
+- [ ] Performance: no new query or join. Checkout already loads each line's product, and `GetOrderById` keeps its single projection.
+
+## Out of scope (reminder)
+- Backfilling the 102 lines already stored without a name or price (OQ-2): they show the placeholder.
+- A product image on order lines (OQ-3).
+- The orders list page, and translating Mango.Web.

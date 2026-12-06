@@ -1,0 +1,173 @@
+---
+id: BUG-ORDER-001
+kind: bug
+status: awaiting_approval
+priority: normal
+createdUtc: 2026-12-06T15:14:21Z
+updatedUtc: 2026-12-06T15:14:21Z
+completedUtc: null
+tags: [orders, checkout, saga, events, spa, mango-web, i18n]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# BUG-ORDER-001 — Order details show "Unknown" and $0.00 for every product line
+
+## Plan
+*Approved by the user before Step 2 starts.*
+
+### Requirement
+Spec: `specs/order-line-products/` — the failure, the acceptance criteria for the fix and the test plan live there.
+
+Reported by the lead on 2026-12-06 (the user asked for this bug to be fixed): on the SPA's order
+details page every line shows "Unknown" and $0.00, so customers cannot see what they bought.
+
+### Repro
+1. Sign in to the SPA as the seed customer, add any product to the cart and check out.
+2. Open **Orders** → **View Details** for the new order.
+3. **Observed:** each line reads "Unknown", `Quantity: n` and `$0.00`; the subtotal and total
+   (from the order header) are right. In Vietnamese the name still reads "Unknown".
+4. **Expected:** each line shows the product's name and its line total (unit price at checkout ×
+   quantity), and the labels follow the language.
+
+Runtime evidence (the lead, 2026-12-06): in the dev database `orderdb`, all 102 rows of
+`order_details` have `product_name IS NULL` and `price = 0`.
+
+### Root cause
+Product data is never written to an order line; confirmed by reading the code and its history.
+
+- `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`: `CartDetailsDto` carries only `Id`,
+  `CartHeaderId`, `Count` and `ProductId`.
+- `src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs:42-53` loads each
+  line's `Product` (the CDC read model, which has `Name` and `Price`) and computes the subtotal from
+  `d.Product.Price`, but `:120-127` maps only ids and count into the event.
+- `src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs:61,64` stores the whole event
+  as `ContextData` and nests it, unchanged, in `CreateOrderCommand`; `DeserializeContext` (`:554`)
+  reads it back with `PropertyNameCaseInsensitive`. Nothing there drops or adds line fields, so new
+  fields flow through without a saga change.
+- `src/Services/Orders.API/Features/Orders/CreateOrder.cs:63-70` sets only `ProductId` and `Count`
+  on `OrderDetails`.
+- `src/Services/Orders.API/Features/Orders/GetOrderById.cs:42-43` returns
+  `ProductName = d.ProductName ?? "Unknown"` and `Price = d.Price` (0).
+
+**Correction to the brief's history:** the `product_name` and `price` columns came with the Orders
+`Init` migration (`20260119150505_Init.cs:47-48`, first committed in #2, `24a104a`); #8 (`7042ca6`)
+added the read path (`OrderItemDto`, `GetOrderById`, both UIs). `git log -S ProductName` shows no
+commit ever wrote them.
+
+### Fix
+1. `CartCheckedOutEvent.CartDetailsDto` gains `ProductName` (`string?`) and `Price` (`decimal`, the
+   unit price at checkout). Neither is `required`, so an older message reads as null and 0.
+2. ShoppingCart's `CheckoutHandler` fills both from `d.Product`, the same price the subtotal uses.
+3. The saga is unchanged; a unit test pins that the fields survive `ContextData` and the outbox's
+   JSON round trip of `CreateOrderCommand`.
+4. Orders' `CreateOrder` stores both on `OrderDetails` (existing columns, no migration).
+5. `GetOrderById` returns the stored name or `null`; `OrderItemDto.ProductName` becomes nullable.
+6. SPA: `OrderItemDto.productName: string | null`; a line without a name shows the translated
+   `orders.productUnavailable` and `common.notAvailable` for its line total (OQ-1).
+7. Mango.Web: `OrderItemDto.ProductName` nullable; its English-only view shows the same placeholder
+   and "N/A" for such a line (OQ-1).
+8. Historical rows stay as they are (OQ-2); no product image on lines (OQ-3).
+
+Affected slices: ShoppingCart `Features/Carts/Checkout`, Orders `Features/Orders` (`CreateOrder`,
+`GetOrderById`) and `Dtos`, the shared `Mango.Events`, the SPA's `OrderDetailsPage`, Mango.Web's
+order details view.
+
+### Regression test
+- xUnit: `CheckoutHandlerTests` (each line's name and unit price in the event), a new saga test in
+  `CheckoutSagaOrchestratorTests` (the fields survive context and command serialisation),
+  `CreateOrderTests` (stored; an old-shape message still creates the order), `GetOrderByIdTests`
+  (returned, or null).
+- E2E (lead runs it): new `tests/e2e/tests/order-details.spec.ts`: a real checkout, then
+  `GET /api/orders/{id}` and the SPA's `/orders/{id}` in EN and VI; a faked line without a name for
+  the placeholder in EN and VI.
+
+### Risks and open questions
+- **Mixed versions during deploy:** an orchestrator older than the event drops the new fields when
+  it re-serialises the event, and a ShoppingCart older than the fix sends none; those orders get
+  placeholder lines. Deploy Orders and the orchestrator with or before ShoppingCart. Sagas already
+  past order creation are unaffected.
+- **Mango.Web** reads the same API; without its change a null name would render an empty cell.
+- **Outbox and saga rows** grow by a name and a price per line (no personal or card data).
+- Open questions OQ-1 to OQ-3 are in `specs/order-line-products/open-questions.md`, decided under
+  the brief's "decide for yourself" (see Decisions); the lead confirms at the Step 1 approval.
+
+## Steps
+- [ ] **Step 1 — Reproduce and diagnose**
+  - [x] Confirm repro steps and capture the failing behavior
+  - [x] Identify root cause
+  - [x] Write `specs/order-line-products/` (analyze-requirement)
+  - [x] Write the fix plan above
+  - [ ] Fix plan approved by the user
+- [ ] **Step 2 — Fix**
+  - [ ] Implement the fix in the affected slice(s)
+  - [ ] Add or update a regression test that fails before the fix and passes after
+  - [ ] Extend the e2e suite (`order-details.spec.ts`) and typecheck it
+- [ ] **Step 3 — Verification and quality**
+  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
+  - [ ] Zero compiler warnings (fix-warnings)
+- [ ] **Step 4 — Documentation, memory and completion**
+  - [ ] Sync `/docs` with the fix, if applicable
+  - [ ] Conventional commit created
+  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+
+## Links
+- Branch: `fix/BUG-ORDER-001-order-line-products`
+- Commits:
+- PRs:
+- Files:
+  - `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`
+  - `src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs`
+  - `src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs` (read only: pass-through verified)
+  - `src/Services/Orders.API/Features/Orders/CreateOrder.cs`, `GetOrderById.cs`, `Dtos/OrderDtos.cs`
+  - `src/UI/mango-ui/src/pages/OrderDetailsPage/OrderDetailsPage.tsx`, `src/types/order.ts`,
+    `src/locales/{en,vi}/translation.json`
+  - `src/UI/Mango.Web/Models/OrderDto.cs`, `Views/Order/Details.cshtml`
+  - Tests: `tests/Services/{ShoppingCart.API,Mango.Orchestrators,Orders.API}.Tests/…`,
+    `tests/e2e/tests/order-details.spec.ts`, `tests/e2e/support/api.ts`
+- Docs:
+  - Spec: `specs/order-line-products/`
+- Memory:
+
+## Decisions
+- **D1 — Field names `ProductName` and `Price` on `CartDetailsDto`.** They match `OrderDetails`
+  and `OrderItemDto`, so the value keeps one name from event to screen; the XML doc says `Price` is
+  the unit price. Neither is `required`: C# `required` makes System.Text.Json reject a message
+  without the property, which would dead-letter checkouts queued before the deploy.
+- **D2 — The price is the one the subtotal used** (`d.Product.Price` from ShoppingCart's replica),
+  so the lines' price × count add up to the order total plus the discount.
+- **D3 — No saga change.** It stores and forwards the whole event; a test pins the round trip.
+- **D4 — No new validation in `CreateOrder`.** A rule on name or price would turn an older message
+  into a validation failure, which dead-letters `CreateOrderCommand` and leaves the saga to time out.
+- **D5 — No migration.** The columns exist since `Init`; this also keeps clear of BUG-TRACE-001's
+  new Orders migration.
+- **D6 — OQ-1: the API returns `null`, the clients show a placeholder** (option C): the SPA
+  translates it (`orders.productUnavailable`, EN + VI) and shows `common.notAvailable` instead of a
+  misleading $0.00 line total; Mango.Web, which is English-only, shows the English text and "N/A".
+  A line has no name exactly when it was stored without the snapshot, so the name stands for both.
+- **D7 — OQ-2: no backfill** (option A). Orders cannot read `productdb`, the saga's `ContextData`
+  holds no names either, and today's catalogue price is not the price paid. Dev data only.
+- **D8 — OQ-3: no product image on order lines** (option A). Neither details page has an image
+  slot; it would need an event field, a column and a migration for no reported need.
+- **D9 — The e2e `publishCartCheckedOut` helper sends the snapshot too**, so the event it fakes
+  matches what ShoppingCart publishes; the placeholder is checked with a faked `GET` instead.
+
+## Gotchas
+## Open Questions
+See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 to D8).
+
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-06
+- Branch `fix/BUG-ORDER-001-order-line-products` from `origin/master` (`f66ba14`). Root cause
+  re-verified in code and history (columns since `Init`, never written). Spec written; stopped for
+  the lead's approval.
