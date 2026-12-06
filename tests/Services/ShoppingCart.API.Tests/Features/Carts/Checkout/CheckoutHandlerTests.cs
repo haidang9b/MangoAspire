@@ -2,7 +2,10 @@
 using Mango.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Refit;
 using ShoppingCart.API.Features.Carts.Checkout;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 
 namespace ShoppingCart.API.Tests.Features.Carts;
@@ -104,8 +107,8 @@ public class CheckoutHandlerTests
         _dbContext.CartDetails.Add(existingDetail);
         await _dbContext.SaveChangesAsync();
 
-        _couponsApiMock.Setup(api => api.GetCouponAsync("SAVE10"))
-            .ReturnsAsync(ResultModel<CouponDto>.Create(new CouponDto { Code = "SAVE10", DiscountAmount = 10m }));
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.Is<RedeemCouponRequestDto>(r => r.Code == "SAVE10"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(new CouponRedemptionDto { Code = "SAVE10", DiscountAmount = 10m }));
 
         var handler = new CheckoutHandler(
             _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
@@ -166,8 +169,8 @@ public class CheckoutHandlerTests
         _dbContext.CartDetails.Add(existingDetail);
         await _dbContext.SaveChangesAsync();
 
-        _couponsApiMock.Setup(api => api.GetCouponAsync("SAVE10"))
-            .ReturnsAsync(ResultModel<CouponDto>.Create(new CouponDto { Code = "SAVE10", DiscountAmount = 10m }));
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.Is<RedeemCouponRequestDto>(r => r.Code == "SAVE10"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(new CouponRedemptionDto { Code = "SAVE10", DiscountAmount = 10m }));
 
         var handler = new CheckoutHandler(
             _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
@@ -200,8 +203,7 @@ public class CheckoutHandlerTests
     [Fact]
     public async Task HandleAsync_When_CouponNoLongerExists_Then_ThrowsDataVerificationException()
     {
-        // Arrange - Coupons.API answers 200 with a null payload for a code it does not know, so
-        // this is what a coupon withdrawn between applying and checking out looks like.
+        // Arrange - a redemption answered with no payload: treated as a coupon that is gone.
         var userId = "checkout-user";
         var cartHeaderId = Guid.NewGuid();
         _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
@@ -221,8 +223,8 @@ public class CheckoutHandlerTests
         _dbContext.CartDetails.Add(existingDetail);
         await _dbContext.SaveChangesAsync();
 
-        _couponsApiMock.Setup(api => api.GetCouponAsync("GONE"))
-            .ReturnsAsync(ResultModel<CouponDto>.Create(null));
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(null));
 
         var handler = new CheckoutHandler(
             _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
@@ -432,6 +434,180 @@ public class CheckoutHandlerTests
         await using var check = CreateContext();
         (await check.CartHeaders.AnyAsync(h => h.Id == cartHeaderId)).ShouldBeTrue();
         (await check.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_SubtotalIsZero_Then_RefusesAndKeepsCartWithoutWritingEvent()
+    {
+        // Arrange - a zero total used to reach Payments, dead-letter there and strand the stock.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var cartHeaderId = await SeedCartAsync(userId, price: 0m, count: 2);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe(CheckoutHandler.OrderTotalNotPositiveMessage);
+        (await _dbContext.CartHeaders.AnyAsync(h => h.Id == cartHeaderId)).ShouldBeTrue();
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+        _couponsApiMock.Verify(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CartHoldsCoupon_Then_RedeemsItForThisCartAtTheServerSubtotal()
+    {
+        // Arrange - the client claims a different total; Coupons.API gets the catalogue subtotal.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var cartHeaderId = await SeedCartWithCouponAsync(userId, "SAVE10", price: 25.00m, count: 2);
+        RedeemCouponRequestDto? sent = null;
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .Callback<RedeemCouponRequestDto, CancellationToken>((request, _) => sent = request)
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(new CouponRedemptionDto { Code = "SAVE10", DiscountAmount = 10m }));
+        var published = CaptureEnqueuedEvents();
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None);
+
+        // Assert
+        sent.ShouldNotBeNull();
+        sent.Code.ShouldBe("SAVE10");
+        sent.CartId.ShouldBe(cartHeaderId);
+        sent.Subtotal.ShouldBe(50.00m);
+        _couponsApiMock.Verify(api => api.GetCouponAsync(It.IsAny<string>()), Times.Never);
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.DiscountTotal.ShouldBe(10m);
+        checkedOut.OrderTotal.ShouldBe(40.00m);
+    }
+
+    [Theory]
+    [InlineData("That coupon's discount covers the whole order; add more items or remove the coupon.")]
+    [InlineData("That coupon needs an order of at least 50.00.")]
+    [InlineData("That coupon has been fully redeemed.")]
+    [InlineData("You have already used that coupon the maximum number of times.")]
+    public async Task HandleAsync_When_CouponsApiRefusesTheCoupon_Then_RefusesWithItsReasonAndKeepsCart(string reason)
+    {
+        // Arrange - Coupons.API answers 400 with a ResultModel, as GlobalExceptionHandler writes it.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var cartHeaderId = await SeedCartWithCouponAsync(userId, "FULL100", price: 15.99m, count: 1);
+        var refusal = await CreateApiExceptionAsync(HttpStatusCode.BadRequest,
+            $$"""{"data":"","isError":true,"errorMessage":"{{reason}}"}""");
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(refusal);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe(reason);
+        (await _dbContext.CartHeaders.AnyAsync(h => h.Id == cartHeaderId)).ShouldBeTrue();
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponsApiFails_Then_FailsClosedWithoutWritingEvent()
+    {
+        // Arrange
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartWithCouponAsync(userId, "SAVE10", price: 30.00m, count: 1);
+        var outage = await CreateApiExceptionAsync(HttpStatusCode.ServiceUnavailable, string.Empty);
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(outage);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldContain("Could not verify");
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("unreachable")]
+    [InlineData("timeout")]
+    public async Task HandleAsync_When_CouponsApiUnreachableOrTimesOut_Then_FailsClosedWithoutWritingEvent(string failure)
+    {
+        // Arrange - not an HTTP answer at all, so Refit throws no ApiException.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartWithCouponAsync(userId, "SAVE10", price: 30.00m, count: 1);
+        Exception thrown = failure == "unreachable"
+            ? new HttpRequestException("Connection refused")
+            : new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(thrown);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe(CheckoutHandler.CouponUnverifiedMessage);
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_RedeemedDiscountCoversSubtotal_Then_RefusesRatherThanPublishZeroTotal()
+    {
+        // Arrange - Coupons.API refuses this itself; the handler must not publish it either way.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartWithCouponAsync(userId, "FULL100", price: 15.99m, count: 1);
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(new CouponRedemptionDto { Code = "FULL100", DiscountAmount = 100m }));
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe(CheckoutHandler.OrderTotalNotPositiveMessage);
+        _outboxMock.Verify(outbox => outbox.Enqueue(It.IsAny<CartCheckedOutEvent>()), Times.Never);
+    }
+
+    private async Task<Guid> SeedCartWithCouponAsync(string userId, string couponCode, decimal price, int count)
+    {
+        var cartHeaderId = await SeedCartAsync(userId, price, count);
+        var header = await _dbContext.CartHeaders.SingleAsync(h => h.Id == cartHeaderId);
+        header.CouponCode = couponCode;
+        await _dbContext.SaveChangesAsync();
+        return cartHeaderId;
+    }
+
+    /// <summary>The exception Refit throws for a non-success answer from Coupons.API.</summary>
+    private static async Task<ApiException> CreateApiExceptionAsync(HttpStatusCode status, string body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "http://coupons-api/api/coupon-redemptions");
+        var response = new HttpResponseMessage(status)
+        {
+            RequestMessage = request,
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        return await ApiException.Create(request, HttpMethod.Post, response, new RefitSettings());
     }
 
     private ShoppingCartDbContext CreateContext(params IInterceptor[] interceptors)

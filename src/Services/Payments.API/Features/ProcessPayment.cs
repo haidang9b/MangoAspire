@@ -31,11 +31,11 @@ public class ProcessPayment
     {
         public Validator()
         {
+            // The one rule left: without a CorrelationId there is no saga to tell. Anything else a
+            // payment cannot go ahead with (no token, no order, a total of zero or less) is declined
+            // by the handler, because a validation failure dead-letters the message and strands
+            // the saga with the stock reserved.
             RuleFor(x => x.CorrelationId).NotEmpty();
-            RuleFor(x => x.OrderId).NotEmpty();
-            RuleFor(x => x.OrderTotal).GreaterThan(0);
-            // No rule for PaymentToken: a validation failure dead-letters the message and strands
-            // the saga, so the handler declines a missing token instead.
         }
     }
 
@@ -48,6 +48,8 @@ public class ProcessPayment
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
         internal const string MissingPaymentTokenReason = "Payment declined: no payment token";
+        internal const string NonPositiveTotalReason = "Payment declined: the order total must be greater than zero";
+        internal const string MissingOrderReason = "Payment declined: no order id";
 
         /// <summary>
         /// Savepoint taken before the claim insert, inside <c>TxBehavior</c>'s transaction.
@@ -86,10 +88,10 @@ public class ProcessPayment
             }
 
             // Declined, not rejected: PaymentFailedEvent lets the saga release stock and cancel.
-            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            if (GetDeclineReason(request) is { } declineReason)
             {
-                logger.LogWarning("Payment declined for order {OrderId}: no payment token", request.OrderId);
-                return await DeclineAsync(payment, MissingPaymentTokenReason, cancellationToken);
+                logger.LogWarning("Payment declined for order {OrderId}: {Reason}", request.OrderId, declineReason);
+                return await DeclineAsync(payment, declineReason, cancellationToken);
             }
 
             // Simulated provider call, after the claim, so a concurrent copy of this command waits on
@@ -112,6 +114,22 @@ public class ProcessPayment
                 logger.LogWarning("Payment failed for order {OrderId}", request.OrderId);
                 return await DeclineAsync(payment, "Payment declined", cancellationToken);
             }
+        }
+
+        /// <summary>Why the payment cannot go ahead at all, or null when it can be charged.</summary>
+        private static string? GetDeclineReason(Command request)
+        {
+            if (string.IsNullOrWhiteSpace(request.PaymentToken))
+            {
+                return MissingPaymentTokenReason;
+            }
+
+            if (request.OrderTotal <= 0)
+            {
+                return NonPositiveTotalReason;
+            }
+
+            return request.OrderId == Guid.Empty ? MissingOrderReason : null;
         }
 
         /// <summary>The payment recorded for this checkout or this order, if any.</summary>

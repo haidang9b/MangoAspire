@@ -77,4 +77,57 @@ public class GetCouponTests
         result.ShouldNotBeNull();
         result.Data.ShouldBeNull();
     }
+
+
+    [Fact]
+    public async Task HandleAsync_When_CouponHasExpired_Then_ReturnsNullData()
+    {
+        // Arrange - an expired coupon reads like an unknown one, so the cart refuses to apply it.
+        _dbContext.Coupons.Add(new Coupon
+        {
+            Id = Guid.NewGuid(),
+            Code = "OLD10",
+            DiscountAmount = 10,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(-1)
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new GetCoupon.Query.Handler(_dbContext);
+
+        // Act
+        var result = await handler.HandleAsync(new GetCoupon.Query { Code = "OLD10" }, CancellationToken.None);
+
+        // Assert
+        result.Data.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CouponExpiresLater_Then_ReturnsItsExpiryAndMinimum()
+    {
+        // Arrange
+        var expiresAt = DateTime.UtcNow.AddDays(3);
+        _dbContext.Coupons.Add(new Coupon
+        {
+            Id = Guid.NewGuid(),
+            Code = "LATER10",
+            DiscountAmount = 10,
+            MinOrderAmount = 40,
+            ExpiresAt = expiresAt,
+            MaxUses = 100,
+            MaxUsesPerUser = 1
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new GetCoupon.Query.Handler(_dbContext);
+
+        // Act
+        var result = await handler.HandleAsync(new GetCoupon.Query { Code = "LATER10" }, CancellationToken.None);
+
+        // Assert - shoppers see the terms that concern them, not the use counts.
+        result.Data.ShouldNotBeNull();
+        result.Data.ExpiresAt.ShouldBe(expiresAt);
+        result.Data.MinOrderAmount.ShouldBe(40);
+        result.Data.MaxUses.ShouldBeNull();
+        result.Data.UsedCount.ShouldBeNull();
+    }
 }

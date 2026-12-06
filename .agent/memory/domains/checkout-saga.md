@@ -54,7 +54,8 @@ Note the order: the order is created **before** stock is reserved.
   orchestrator de-duplicates by saga status (REL-SAGA-001).
 - Unroutable publishes (no queue bound yet) throw and are retried by the outbox at `RetryMaxDelay`,
   never marked Failed (a warning per attempt), except routing keys listed in
-  `EventBus:UnroutableEvents` (Orders: `OrderCancelledEvent`, which has no subscriber).
+  `EventBus:UnroutableEvents` (none today; Orders listed `OrderCancelledEvent` until Coupons.API
+  subscribed to it in BUG-COUPON-001).
 
 ## Payment data (SEC-PCI-001)
 
@@ -179,6 +180,26 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   rejected header and line after the unique-index violation).
 - Un-jittered retries re-collide in lockstep: against Postgres, 30 parallel reservations of a
   stock-10 product sold only 6 with 3 plain attempts; 5 jittered attempts sold all 10.
+
+## Business-invalid input and coupon uses (BUG-COUPON-001)
+
+- A saga-step consumer must answer bad input with its failure event, never a validation error: a
+  throw dead-letters the command and the saga waits for ever holding the stock. Payments declines
+  no token, total <= 0 and an empty order id with `PaymentFailedEvent`; Products declines no items
+  or a quantity <= 0 with `StockReservationFailedEvent`. Only a missing `CorrelationId` stays a
+  validator rule. Reserve and release both sum a repeated product id (duplicate cart lines).
+- Checkout refuses a total <= 0 up front, and counts the coupon use synchronously through
+  Coupons.API's internal `POST /api/coupon-redemptions` (row lock on the coupon, unique per
+  coupon + cart, re-counts a released cart). The give-back is Coupons.API consuming
+  `OrderCancelledEvent` (which now carries `CartId` and `CouponCode`; `order_headers.cart_id`),
+  de-duplicated by `IdentifiedBehavior`. There is deliberately no HTTP release endpoint: a shopper
+  could un-count a completed order's use.
+- Gaps: orphaned uses (ShoppingCart fails after Coupons counted the use and the shopper changes
+  coupon or cart; or the saga dies before the order exists) stay counted; the planned fix is a
+  sweeper releasing redemptions whose `cart_id` has no order. The redemption endpoint is reachable by
+  any shopper token wherever Coupons' port is (accepted risk; needs a service-only policy, which
+  SEC-AUTH-002's audience check does not give). The give-back key is safe only because REL-SAGA-002
+  restores a cart under a new id; a restore that reused the id could lose one count.
 
 ## Read side
 

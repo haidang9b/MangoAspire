@@ -160,6 +160,10 @@ namespace Orders.API.Data.Migrations
                         .HasColumnType("character varying(4)")
                         .HasColumnName("card_last4");
 
+                    b.Property<Guid?>("CartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cart_id");
+
                     b.Property<int>("CartTotalItems")
                         .HasColumnType("integer")
                         .HasColumnName("cart_total_items");

@@ -427,10 +427,12 @@ public class ProcessPaymentTests
     [Theory]
     [InlineData("tok_test_0001", 100, true)]
     [InlineData(null, 100, true)]
-    [InlineData("tok_test_0001", 0, false)]
-    public void Validate_When_CommandGiven_Then_ChecksTotalsButLeavesMissingTokenToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
+    [InlineData("tok_test_0001", 0, true)]
+    [InlineData("tok_test_0001", -5, true)]
+    public void Validate_When_CommandHasCorrelationId_Then_LeavesTokenAndTotalToHandler(string? paymentToken, decimal orderTotal, bool expectedValid)
     {
-        // Arrange
+        // Arrange - a validation failure dead-letters the command and strands the saga, so only a
+        // missing CorrelationId (nobody to tell) is a validation error.
         var validator = new ProcessPayment.Validator();
         var command = new ProcessPayment.Command
         {
@@ -446,6 +448,78 @@ public class ProcessPaymentTests
 
         // Assert
         result.IsValid.ShouldBe(expectedValid);
+    }
+
+    [Fact]
+    public void Validate_When_CorrelationIdMissing_Then_IsInvalid()
+    {
+        // Arrange
+        var validator = new ProcessPayment.Validator();
+        var command = new ProcessPayment.Command
+        {
+            CorrelationId = Guid.Empty,
+            OrderId = Guid.NewGuid(),
+            OrderTotal = 100,
+            PaymentToken = "tok_test_0001",
+            Email = "test@test.com"
+        };
+
+        // Act
+        var result = validator.Validate(command);
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-0.01)]
+    public async Task HandleAsync_When_OrderTotalNotPositive_Then_PublishesFailedEventWithoutCharging(decimal orderTotal)
+    {
+        // Arrange - a zero-total checkout (a coupon worth the whole cart) used to fail validation
+        // here, dead-letter, and leave the saga holding the reserved stock.
+        var command = CreateCommand(orderTotal: orderTotal);
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var result = await DeliverAsync(command, logger);
+
+        // Assert - declined, so the saga releases the stock and cancels the order.
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe(ProcessPayment.Handler.NonPositiveTotalReason);
+
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.Status.ShouldBe(PaymentStatus.Failed);
+        payment.FailureReason.ShouldBe(ProcessPayment.Handler.NonPositiveTotalReason);
+
+        var failed = (await ReadOutboxAsync()).ShouldHaveSingleItem().Deserialize().ShouldBeOfType<PaymentFailedEvent>();
+        failed.CorrelationId.ShouldBe(command.CorrelationId);
+        failed.Reason.ShouldBe(ProcessPayment.Handler.NonPositiveTotalReason);
+        Charges(logger).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_OrderIdMissing_Then_PublishesFailedEventWithoutCharging()
+    {
+        // Arrange
+        var command = CreateCommand(orderId: Guid.Empty);
+        var logger = new RecordingLogger<ProcessPayment.Handler>();
+
+        // Act
+        var result = await DeliverAsync(command, logger);
+
+        // Assert
+        result.IsError.ShouldBeTrue();
+        result.ErrorMessage.ShouldBe(ProcessPayment.Handler.MissingOrderReason);
+
+        var payment = (await ReadPaymentsAsync()).ShouldHaveSingleItem();
+        payment.Status.ShouldBe(PaymentStatus.Failed);
+        payment.FailureReason.ShouldBe(ProcessPayment.Handler.MissingOrderReason);
+
+        var failed = (await ReadOutboxAsync()).ShouldHaveSingleItem().Deserialize().ShouldBeOfType<PaymentFailedEvent>();
+        failed.CorrelationId.ShouldBe(command.CorrelationId);
+        failed.Reason.ShouldBe(ProcessPayment.Handler.MissingOrderReason);
+        Charges(logger).ShouldBe(0);
     }
 
     [Theory]

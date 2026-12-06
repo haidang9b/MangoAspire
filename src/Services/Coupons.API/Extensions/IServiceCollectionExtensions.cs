@@ -2,6 +2,7 @@
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
+using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -31,6 +32,10 @@ public static class IServiceCollectionExtensions
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TxBehavior<,>));
+        // Inside the transaction: a handled OrderCancelledEvent is recorded with the use it gave back.
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
+
+        services.AddProcessedMessages<CouponDbContext>();
 
 
         services.AddValidatorsFromAssembly(typeof(Program).Assembly);
