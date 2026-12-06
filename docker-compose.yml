@@ -66,6 +66,7 @@ services:
       dockerfile: Services/Coupons.API/Dockerfile
     depends_on:
       - postgres
+      - rabbitmq
 
   shoppingcart.api:
     image: ${DOCKER_REGISTRY-}shoppingcartapi

@@ -3,31 +3,73 @@ using ChatAgent.App.Data.Enums;
 using ChatAgent.App.Data.EntityTypeConfigurations;
 using ChatAgent.App.Guards;
 using ChatAgent.App.Guards.Input;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel.ChatCompletion;
-using System.Collections.Concurrent;
 
 namespace ChatAgent.App.Services;
 
-public class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage
+/// <summary>
+/// Per-customer conversation history, cached in memory and persisted to the database.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The cache is bounded twice: by conversation count (<see cref="ChatHistoryOptions.CacheSizeLimit"/>)
+/// and by idle time (<see cref="ChatHistoryOptions.CacheSlidingExpirationMinutes"/>). Each cached
+/// conversation is trimmed to the prompt window, on load here and after each turn by
+/// <c>AgentService</c>. Every message is persisted as it is appended, so an evicted or refused
+/// entry costs a reload on the next turn (two queries: a count and one page) and loses nothing.
+/// </para>
+/// <para>
+/// An <see cref="IMemoryCache"/> rather than <c>HybridCache</c>: HybridCache hands out copies of
+/// mutable values, and the agent appends to the cached <see cref="ChatHistory"/> in place. And its
+/// own instance rather than the shared one, because a size limit on the shared cache would make every
+/// other entry written there - HybridCache's L1 included - declare a size or throw.
+/// </para>
+/// </remarks>
+public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDisposable
 {
-    private readonly ConcurrentDictionary<string, ChatHistory> _chatHistoryCache = new();
+    private readonly MemoryCache _chatHistoryCache;
+    private readonly MemoryCacheEntryOptions _entryOptions;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly string _systemMessage;
+    private readonly int _messagesToLoad;
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
+    /// <param name="timeProvider">
+    /// Drives the sliding expiration; the system clock when not given. Optional so tests can move
+    /// time without waiting for it.
+    /// </param>
     public ChatHistoryMemoryStorage(
         IServiceScopeFactory scopeFactory,
-        IOptions<AIAgentConfiguration> config)
+        IOptions<AIAgentConfiguration> config,
+        TimeProvider? timeProvider = null)
     {
         _scopeFactory = scopeFactory;
         _systemMessage = config.Value.SystemMessage;
+
+        var history = config.Value.History;
+        _messagesToLoad = history.MaxCachedMessages;
+
+        _chatHistoryCache = new MemoryCache(new MemoryCacheOptions
+        {
+            SizeLimit = Math.Max(0, history.CacheSizeLimit),
+            Clock = timeProvider is null ? null : new TimeProviderClock(timeProvider),
+        });
+
+        _entryOptions = new MemoryCacheEntryOptions
+        {
+            // Counted in conversations: each is already capped at the prompt window.
+            Size = 1,
+            SlidingExpiration = TimeSpan.FromMinutes(Math.Max(1, history.CacheSlidingExpirationMinutes)),
+        };
     }
 
     public async Task<ChatHistory> GetChatHistoryAsync(string userId)
     {
         // Check if already cached
-        if (_chatHistoryCache.TryGetValue(userId, out var cachedHistory))
+        if (_chatHistoryCache.TryGetValue(userId, out ChatHistory? cachedHistory) && cachedHistory is not null)
             return cachedHistory;
 
         // Use lock to prevent multiple simultaneous loads for the same user
@@ -35,7 +77,7 @@ public class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage
         try
         {
             // Double-check after acquiring lock
-            if (_chatHistoryCache.TryGetValue(userId, out cachedHistory))
+            if (_chatHistoryCache.TryGetValue(userId, out cachedHistory) && cachedHistory is not null)
                 return cachedHistory;
 
             // Load from database
@@ -46,8 +88,8 @@ public class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage
             using var scope = _scopeFactory.CreateScope();
             var repository = scope.ServiceProvider.GetRequiredService<IChatHistoryRepository>();
 
-            // Load recent messages from database (first page)
-            var result = await repository.GetRecentMessagesAsync(userId, 10, 1);
+            // The same window the cache keeps; nothing older is ever sent to the model.
+            var result = await repository.GetRecentMessagesAsync(userId, _messagesToLoad, 1);
 
             foreach (var message in result.Data)
             {
@@ -57,7 +99,12 @@ public class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage
                     chatHistory.AddAssistantMessage(message.Content);
             }
 
-            _chatHistoryCache[userId] = chatHistory;
+            // Paginate never returns fewer than 10 rows, so a window smaller than that is cut here.
+            ChatHistoryWindow.TrimToRecent(chatHistory, _messagesToLoad);
+
+            // A full cache refuses the entry rather than growing; the history is still returned,
+            // and the next turn reloads it from the database.
+            _chatHistoryCache.Set(userId, chatHistory, _entryOptions);
             return chatHistory;
         }
         finally
@@ -96,6 +143,20 @@ public class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IChatHistoryRepository>();
         await repository.ClearHistoryAsync(userId);
-        _chatHistoryCache.TryRemove(userId, out _);
+        _chatHistoryCache.Remove(userId);
+    }
+
+    public void Dispose()
+    {
+        _chatHistoryCache.Dispose();
+        _loadLock.Dispose();
+    }
+
+    /// <summary>
+    /// Adapts <see cref="TimeProvider"/> to the clock abstraction <see cref="MemoryCache"/> reads.
+    /// </summary>
+    private sealed class TimeProviderClock(TimeProvider timeProvider) : ISystemClock
+    {
+        public DateTimeOffset UtcNow => timeProvider.GetUtcNow();
     }
 }

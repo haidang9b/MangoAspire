@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import { isAxiosError } from 'axios';
 import { useAuth, useCart, useApi } from '@/hooks';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, TextBox } from '@/components';
 import { ROUTES } from '@/constants';
-import type { CheckoutRequest, CartDetails } from '@/types';
+import type { CheckoutRequest, CartDetails, ResultModel } from '@/types';
 import './CheckoutPage.css';
 
 interface CheckoutFormData {
@@ -78,8 +79,11 @@ export function CheckoutPage() {
             } else {
                 setSubmitError(result.errorMessage || 'Failed to place order.');
             }
-        } catch {
-            setSubmitError('An error occurred while placing your order.');
+        } catch (err) {
+            // A refused checkout (400) says why, e.g. a coupon that covers the whole order, is used
+            // up or has expired; show that rather than a generic failure.
+            const reason = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
+            setSubmitError(reason || 'An error occurred while placing your order.');
         } finally {
             setIsSubmitting(false);
         }

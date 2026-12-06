@@ -63,7 +63,7 @@ sequenceDiagram
     U->>UI: types a message
     UI->>API: POST /api/chat with bearer token, via the YARP gateway
     Note over UI: typing dots render until the first chunk arrives
-    API->>API: RequireAuthorization ApiScope, then rate limit per sub
+    API->>API: RequireAuthorization ApiScope, then rate limit per customer
 
     API->>G: input guard
     G->>G: format check, then deterministic injection scan
@@ -84,7 +84,7 @@ sequenceDiagram
         API->>DB: persist the canned refusal
         API-->>UI: NDJSON refusal
     else allowed
-        API->>SK: a copy of the history, plus plugins and both filters
+        API->>SK: a bounded window of the history, plus plugins and both filters
         Note over T: local read-model for menu and store facts, live HTTP for cart and coupons
         loop until the model stops calling tools, capped by MaxToolIterations
             SK->>AI: completion request, tools advertised
@@ -129,9 +129,10 @@ Four things the diagram is meant to make obvious:
 - **Authorization happens before the tool runs, not after.** The authorization filter can
   decline to invoke the function at all; the grounding filter, which records results, runs
   after and could never have prevented a write.
-- **The history handed to Semantic Kernel is a copy.** Automatic function calling appends
-  tool-call bookkeeping to whatever history it is given, and the cached instance is a
-  process-lifetime singleton.
+- **The history handed to Semantic Kernel is a bounded copy.** Automatic function calling
+  appends tool-call bookkeeping to whatever history it is given, and the cached instance lives
+  across turns. The copy holds only the latest turns, so input tokens per turn are capped (see
+  [Cost and memory bounds](#cost-and-memory-bounds)).
 - **Delivery happens after verification, not during generation.** That is the whole reason
   for the pause the typing indicator covers.
 
@@ -368,12 +369,31 @@ browser. It costs a second or two of time-to-first-token.
 
 ### Rate limiting and timeouts
 
-`POST /api/chat` carries two policies: a sliding window (`PermitLimit` per `WindowSeconds`) and
-a concurrency limit (`ConcurrentTurns`). Both partition on the `sub` claim, read off
-`HttpContext.User` because the limiter runs before `UseCurrentUserContext`. The concurrency
+`POST /api/chat` is limited two ways per customer: a sliding window (`PermitLimit` turns per
+`WindowSeconds`) and a concurrency limit (`ConcurrentTurns` turns in flight). The concurrency
 limit matters as much as the rate: a turn is buffered end to end, so it holds a connection for
 tens of seconds, and without it one customer with several tabs occupies the service while
 staying inside the per-minute allowance.
+
+The route carries a single policy, `chat` (`RequireRateLimiting(ChatPolicyName)`), which is the
+window. The rate limiter middleware applies one policy per endpoint - the last
+`RequireRateLimiting` wins - so the concurrency limit is the global limiter, applied only to
+endpoints whose policy is `chat`. The middleware takes the global lease first and releases it if
+the window then rejects, so a turn refused for concurrency spends no window permit.
+
+Both limits partition on the customer, read off `HttpContext.User` because the limiter runs
+before `UseCurrentUserContext`:
+
+| Order | Claim | Partition key |
+| --- | --- | --- |
+| 1 | `ClaimTypes.NameIdentifier` (what `CurrentUserContextMiddleware` reads) | `user:<id>` |
+| 2 | raw `sub`, for a scheme with inbound claim mapping turned off | `user:<id>` |
+| 3 | none: the client IP, for an authenticated principal with no subject | `ip:<address>` |
+
+JwtBearer maps the token's `sub` onto `ClaimTypes.NameIdentifier` by default, so a lookup of
+`"sub"` finds nothing. Every request arrives through the YARP gateway, so an IP fallback puts
+every customer in one bucket. Unauthenticated requests never reach the limiter: authorization
+runs first and returns `401`.
 
 Rejections return `429` with `Retry-After` and a body of
 `{"message":"...","retryAfterSeconds":n}` - deliberately **not** `ResultModel<T>`, because
@@ -383,6 +403,47 @@ Timeouts bound each stage: `GuardTimeoutSeconds`, `DraftTimeoutSeconds`, `TurnTi
 plus a resilience pipeline on the Azure OpenAI transport. The client is built through
 `IHttpClientFactory` so `AddServiceDefaults`' standard resilience handler actually applies to
 it - constructed bare, the SDK used its own pipeline and model calls had no timeout at all.
+
+### Cost and memory bounds
+
+**Prompt size.** Each draft call receives the system message, the most recent
+`History:PromptTurns` earlier turns (a customer message and its reply) that fit inside
+`History:PromptCharBudget` characters, and the new message in full. Earlier messages are taken
+newest first and the walk stops at the first one that does not fit, so the window is always a
+contiguous run of the latest conversation (`ChatHistoryWindow.ForPrompt`).
+
+**Output size.** The draft call sends `AIAgent:MaxOutputTokens` as `max_completion_tokens`
+(`AzureOpenAIPromptExecutionSettings.SetNewMaxCompletionTokensEnabled`), because reasoning
+deployments such as gpt-5.x reject `max_tokens`. On a reasoning deployment the cap also counts
+reasoning tokens, so it sits far above a typical answer; each tool round-trip is a separate call
+with its own cap. A draft that stops at the cap (finish reason `length`, read from the connector's
+`FinishReason` metadata) or comes back with no text is never verified or shown: the customer gets
+`Guard:UnverifiedMessage`, that fallback is what is saved, and a warning naming
+`AIAgent:MaxOutputTokens` is logged. `0` or a negative value sends no cap - use it if a deployment
+rejects the parameter. Guard calls send no execution settings at all.
+
+**Memory.** `ChatHistoryMemoryStorage` (singleton) caches each customer's history in its own
+`MemoryCache`:
+
+- at most `History:CacheSizeLimit` conversations (`0` never caches). A full cache refuses the new
+  entry - that customer is served straight from the database - and compacts in the background,
+  dropping about 5% of its entries, least recently used first, so other customers' conversations
+  are evicted to make room;
+- a sliding expiry of `History:CacheSlidingExpirationMinutes` after the last turn;
+- each conversation trimmed to the prompt window (`2 x PromptTurns` messages), after every turn
+  and after a cold load (the page read returns at least 10 rows);
+- messages cached at the 4,000-character column width, the same text the database stores.
+
+Turns of one customer share the cached `ChatHistory`; `AgentService` reads, appends and trims it
+under a lock on the instance and never holds the lock across a model call, so it stays consistent
+even with the concurrency limit off.
+
+Every message is persisted as it is appended, so an evicted or refused conversation loses nothing;
+its next turn reloads it with two queries on `chat_messages` (a count and one page). `HybridCache` is not used here: it hands out
+copies of mutable values, and the agent appends to the cached `ChatHistory` in place. The cache is
+a dedicated instance because a size limit on the shared `IMemoryCache` would require every other
+entry written there to declare a size. The constructor takes an optional `TimeProvider` for tests;
+DI needs no extra registration.
 
 ## Response wire format
 
@@ -406,10 +467,19 @@ clients.
 
 ### Failure behaviour
 
-`Guard:FailOpen` (default `true`) decides what happens when a guard **model call** fails: open
-degrades the guard so a transient Azure blip does not take the whole chat down; closed means
-an unverifiable answer is never shown. Set it to `false` where correctness outranks
-availability.
+`Guard:FailOpen` (default `true`) decides what happens when a guard **model call gives no
+reply** - it failed or timed out: open degrades the guard so a transient Azure
+blip does not take the whole chat down; closed means an unverifiable answer is never shown. Set
+it to `false` where correctness outranks availability.
+
+It covers an unavailable model and nothing wider. A reply that arrives without a usable verdict -
+an empty reply, no JSON, no category or verdict, a value outside the expected set, or `revised`
+with no text -
+blocks the question (relevance guard) or rejects the draft with `UnverifiedMessage` (response
+guard), whatever `FailOpen` says. Both guards read text an attacker can write, so an off-script
+reply is what a successful injection against them looks like; an attacker cannot make Azure
+unreachable. Each such reply logs a warning ("unusable verdict"), which is the rate to watch after
+changing `Guard:ModelId`.
 
 It does **not** govern the deterministic layers - the prompt format check, the injection
 scanner, or the answer fact checker. Those have no external dependency that could make them
@@ -439,8 +509,15 @@ dotnet user-secrets --project src/Services/ChatAgent.App set "AIAgent:Embedding:
 | `Guard:InputEnabled` | `true` | The quick relevance guard |
 | `Guard:OutputEnabled` | `true` | Answer verification |
 | `Guard:ModelId` | *(blank)* | A cheaper deployment for guard calls; falls back to the chat model |
-| `Guard:FailOpen` | `true` | Behaviour when a guard call fails |
+| `Guard:FailOpen` | `true` | Behaviour when a guard call gives no reply; an unusable reply always blocks |
 | `Guard:MaxToolIterations` | `6` | Cap on tool round-trips per turn |
+| `MaxOutputTokens` | `4096` | Output cap per draft call, sent as `max_completion_tokens`; `0` or negative sends none |
+| `History:PromptTurns` | `6` | Earlier turns sent with each new message |
+| `History:PromptCharBudget` | `12000` | Characters of earlier conversation sent, newest first |
+| `History:CacheSizeLimit` | `1000` | Conversations cached in memory at once; `0` never caches |
+| `History:CacheSlidingExpirationMinutes` | `30` | Idle time before a cached conversation is dropped |
+| `RateLimit:PermitLimit` / `WindowSeconds` | `12` / `60` | Turns per customer per sliding window |
+| `RateLimit:ConcurrentTurns` | `1` | Turns per customer in flight at once |
 | `KnowledgeBase:MaxChunkChars` | `1200` | ~4 chars per token, well inside the embedding window |
 | `KnowledgeBase:MinChunkChars` | `200` | Below this, chunks are merged |
 | `KnowledgeBase:ChunkOverlapChars` | `150` | Carried between chunks within a section |
@@ -521,6 +598,14 @@ FROM vector_documents WHERE source_type = 3;
 `tests/Services/ChatAgent.App.Tests` covers the chunker (heading splits, recursive descent,
 merging, overlap, code fences and tables, a multi-MB document), the CDC handlers and
 Debezium decimal decoding, and both guards including their fail-open and fail-closed paths.
+It also pins the chat limits (SEC-CHAT-001): `RateLimitingExtensionsTests` runs requests through
+`UseRateLimiter()` with principals built by JwtBearer's default token handler and the real
+`POST /api/chat` metadata, and `ChatHistoryWindowTests`, `ChatHistoryMemoryStorageTests` and
+`AgentServiceHistoryTests` cover the prompt window, the output cap and the cache bounds.
+
+```powershell
+dotnet test tests/Services/ChatAgent.App.Tests/ChatAgent.App.Tests.csproj --filter "FullyQualifiedName~RateLimitingExtensionsTests"
+```
 
 Retrieval itself is not unit-tested: the in-memory provider cannot execute `tsvector` or
 `vector` SQL, so semantic and full-text search are verified against a real database.

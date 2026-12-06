@@ -17,8 +17,9 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 ## Read when touching…
 
 - Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
-  revocation and refresh-token rotation per provider, per-API token audiences, the Duende licence,
-  vendor advisories that NuGet audit misses and the OpenIddict residual →
+  revocation and refresh-token rotation per provider, per-API token audiences, JwtBearer's `sub` →
+  `NameIdentifier` mapping in the APIs, the Duende licence, vendor advisories that NuGet audit
+  misses and the OpenIddict residual →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
   (`xmin`) →

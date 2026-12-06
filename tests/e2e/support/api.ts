@@ -66,12 +66,40 @@ export async function getCheckoutHealth(admin: APIRequestContext): Promise<Check
     return result.data;
 }
 
-export async function findProductInStock(api: APIRequestContext): Promise<Product> {
+/** A product with at least `minStock` units, for tests that check out more than once. */
+export async function findProductInStock(api: APIRequestContext, minStock = 1): Promise<Product> {
     const result = await json<ResultModel<PagedProducts>>(
         await api.get('/api/products', { params: { pageIndex: 1, pageSize: 20 } }), 'GET /api/products');
-    const product = result.data.data.find(p => p.stock > 0);
+    const product = result.data.data.find(p => p.stock >= minStock);
     if (!product) throw new Error('No product in stock to check out.');
     return product;
+}
+
+/** `GET /api/products/{id}`: every field `PUT /api/products` needs back. */
+interface ProductDetails extends Product {
+    description: string;
+    catalogTypeId: number | null;
+    imageUrl: string;
+}
+
+/**
+ * Sets a product's stock through `PUT /api/products` (the admin form's call), keeping every other
+ * field. Sent without a version, so it is last-write-wins. Returns the stock it replaced.
+ */
+export async function setProductStock(api: APIRequestContext, productId: string, stock: number): Promise<number> {
+    const current = (await json<ResultModel<ProductDetails>>(await api.get(`/api/products/${productId}`), `GET /api/products/${productId}`)).data;
+    await json<ResultModel<boolean>>(await api.put('/api/products', {
+        data: {
+            id: current.id,
+            name: current.name,
+            price: current.price,
+            description: current.description,
+            catalogTypeId: current.catalogTypeId,
+            imageUrl: current.imageUrl,
+            stock,
+        },
+    }), 'PUT /api/products');
+    return current.stock;
 }
 
 /** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
@@ -121,6 +149,19 @@ export interface Coupon {
     code: string;
     discountAmount: number;
     isActive: boolean;
+    minOrderAmount?: number | null;
+    expiresAt?: string | null;
+    maxUses?: number | null;
+    maxUsesPerUser?: number | null;
+    usedCount?: number | null;
+}
+
+/** BUG-COUPON-001's optional limits; omitted means none. */
+export interface CouponLimits {
+    minOrderAmount?: number;
+    expiresAt?: string;
+    maxUses?: number;
+    maxUsesPerUser?: number;
 }
 
 /**
@@ -137,10 +178,25 @@ export async function lookUpCoupon(api: APIRequestContext, code: string): Promis
     return result.data;
 }
 
-export async function createCoupon(admin: APIRequestContext, code: string, discountAmount: number): Promise<string> {
+export async function createCoupon(admin: APIRequestContext, code: string, discountAmount: number, limits: CouponLimits = {}): Promise<string> {
     const result = await json<ResultModel<string>>(
-        await admin.post('/api/coupons', { data: { code, discountAmount } }), 'POST /api/coupons');
+        await admin.post('/api/coupons', { data: { code, discountAmount, ...limits } }), 'POST /api/coupons');
     return result.data;
+}
+
+/** The admin list's view of one coupon, with its counted uses. */
+export async function getAdminCoupon(admin: APIRequestContext, id: string): Promise<Coupon> {
+    const result = await json<ResultModel<Coupon[]>>(await admin.get('/api/coupons'), 'GET /api/coupons');
+    const coupon = result.data.find(c => c.id === id);
+    if (!coupon) throw new Error(`Coupon ${id} is not in the admin list.`);
+    return coupon;
+}
+
+/** How many lines the customer's cart holds; 0 when there is no cart. */
+export async function countCartLines(customer: APIRequestContext, role: Role): Promise<number> {
+    const userId = oidcUser(role).profile.sub;
+    const body = await json<ResultModel<Cart | null>>(await customer.get(`/api/carts/${userId}`), `GET /api/carts/${userId}`);
+    return body.data?.cartDetails.length ?? 0;
 }
 
 export async function setCouponStatus(admin: APIRequestContext, id: string, isActive: boolean): Promise<void> {
@@ -150,10 +206,10 @@ export async function setCouponStatus(admin: APIRequestContext, id: string, isAc
 
 /**
  * Publishes the CartCheckedOutEvent that ShoppingCart.API sends on checkout, straight to the
- * broker. Needed only for cases the cart refuses up front, such as more items than in stock;
- * everything after the cart (the saga, Orders, Products, Payments) still runs for real.
+ * broker. Needed only for cases the cart refuses up front, such as more items than in stock or a
+ * zero total; everything after the cart (the saga, Orders, Products, Payments) still runs for real.
  */
-export async function publishCartCheckedOut(role: Role, product: Product, count: number): Promise<void> {
+export async function publishCartCheckedOut(role: Role, product: Product, count: number, orderTotal?: number): Promise<void> {
     const cartId = randomUUID();
     const event = {
         Id: randomUUID(),
@@ -162,7 +218,7 @@ export async function publishCartCheckedOut(role: Role, product: Product, count:
         UserId: oidcUser(role).profile.sub,
         CouponCode: '',
         DiscountTotal: 0,
-        OrderTotal: Number((product.price * count).toFixed(2)),
+        OrderTotal: orderTotal ?? Number((product.price * count).toFixed(2)),
         FirstName: 'E2E',
         LastName: 'Customer',
         PickupDate: new Date(Date.now() + 86_400_000).toISOString(),

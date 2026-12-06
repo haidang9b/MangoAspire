@@ -26,8 +26,10 @@ public class ReserveProductStock
     {
         public Validator()
         {
+            // Without a CorrelationId there is no saga to tell. Bad items (none, or a quantity of
+            // zero or less) are declined by the handler with StockReservationFailedEvent instead: a
+            // validation failure dead-letters the command and the saga never hears back.
             RuleFor(x => x.CorrelationId).NotEmpty();
-            RuleFor(x => x.Items).NotEmpty();
         }
     }
 
@@ -51,9 +53,28 @@ public class ReserveProductStock
 
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            var itemsList = request.Items.ToList();
-            var productIds = itemsList.Select(i => i.ProductId).ToList();
-            var itemsDict = itemsList.ToDictionary(i => i.ProductId, i => i.Quantity);
+            // A null list from a malformed message is declined like an empty one, not thrown.
+            var itemsList = (request.Items ?? []).ToList();
+
+            if (itemsList.Count == 0)
+            {
+                logger.LogWarning("Stock reservation for {CorrelationId} lists no items", request.CorrelationId);
+                return await FailAsync(request, "No items to reserve", cancellationToken);
+            }
+
+            if (itemsList.Any(i => i.Quantity <= 0))
+            {
+                logger.LogWarning("Stock reservation for {CorrelationId} has a quantity of zero or less", request.CorrelationId);
+                return await FailAsync(request, "Every item quantity must be greater than zero", cancellationToken);
+            }
+
+            // Summed per product: two cart lines for one product (possible when two adds race) are
+            // one reservation of both quantities, not a duplicate key that throws and leaves the saga
+            // waiting for ever.
+            var itemsDict = itemsList
+                .GroupBy(i => i.ProductId)
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+            var productIds = itemsDict.Keys.ToList();
 
             logger.LogInformation("Reserving stock for {Count} products", productIds.Count);
 

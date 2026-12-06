@@ -33,6 +33,18 @@
     color: var(--text-overlay);
 }
 
+/* Active but past its expiry: shoppers can no longer use it. */
+.coupon-status--expired {
+    color: var(--accent-yellow);
+    border-color: var(--accent-yellow);
+}
+
+.coupon-uses__per-customer {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--text-overlay);
+}
+
 .action-btn--activate {
     background: rgba(166, 227, 161, 0.12);
     color: var(--accent-green);
