@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Core.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace ShoppingCart.API.Data;
@@ -10,7 +11,7 @@ public class ProductDbContextFactory
     {
         var optionsBuilder = new DbContextOptionsBuilder<ShoppingCartDbContext>();
 
-        optionsBuilder.UseNpgsql("shoppingcartdb")
+        optionsBuilder.UseNpgsql(ResourceNames.Databases.ShoppingCart)
             .UseSnakeCaseNamingConvention();
 
         return new ShoppingCartDbContext(optionsBuilder.Options);

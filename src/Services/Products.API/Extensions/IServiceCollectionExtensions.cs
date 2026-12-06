@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
@@ -20,8 +21,8 @@ public static class IServiceCollectionExtensions
         services.AddCacheManager();
 
         services.AddPostgresDbContext<ProductDbContext>(
-            configuration.GetConnectionString("productdb")
-                ?? throw new ArgumentNullException("productdb"),
+            configuration.GetConnectionString(ResourceNames.Databases.Products)
+                ?? throw new ArgumentNullException(ResourceNames.Databases.Products),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(

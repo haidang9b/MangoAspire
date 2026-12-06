@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
@@ -16,8 +17,8 @@ public static class IServiceCollectionExtensions
         services.AddOpenApi();
 
         services.AddPostgresDbContext<CouponDbContext>(
-            configuration.GetConnectionString("coupondb")
-                ?? throw new ArgumentNullException("coupondb"),
+            configuration.GetConnectionString(ResourceNames.Databases.Coupons)
+                ?? throw new ArgumentNullException(ResourceNames.Databases.Coupons),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(

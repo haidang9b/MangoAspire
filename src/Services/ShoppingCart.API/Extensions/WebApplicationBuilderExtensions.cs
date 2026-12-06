@@ -1,4 +1,5 @@
-﻿using Mango.ServiceDefaults;
+﻿using Mango.Core.Hosting;
+using Mango.ServiceDefaults;
 
 namespace ShoppingCart.API.Extensions;
 
@@ -10,7 +11,7 @@ public static class WebApplicationBuilderExtensions
         {
             builder.AddServiceDefaults();
 
-            builder.AddNpgsqlDataSource(connectionName: "shoppingcartdb");
+            builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.ShoppingCart);
 
             builder.Services.AddServices(builder.Configuration);
 

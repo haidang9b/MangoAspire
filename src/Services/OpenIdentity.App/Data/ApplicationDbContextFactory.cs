@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Core.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace OpenIdentity.App.Data;
@@ -13,7 +14,7 @@ public class ApplicationDbContextFactory : IDesignTimeDbContextFactory<Applicati
             .Build();
 
         var builder = new DbContextOptionsBuilder<ApplicationDbContext>();
-        var connectionString = configuration.GetConnectionString("openidentitydb")
+        var connectionString = configuration.GetConnectionString(ResourceNames.Databases.OpenIdentity)
             ?? throw new InvalidOperationException("Connection string 'openidentitydb' not found.");
 
         builder.UseNpgsql(connectionString);

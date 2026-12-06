@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
@@ -18,8 +19,8 @@ public static class IServiceCollectionExtensions
         services.AddOpenApi();
 
         services.AddPostgresDbContext<OrdersDbContext>(
-            configuration.GetConnectionString("orderdb")
-                ?? throw new ArgumentNullException("orderdb"),
+            configuration.GetConnectionString(ResourceNames.Databases.Orders)
+                ?? throw new ArgumentNullException(ResourceNames.Databases.Orders),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(

@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Core.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace Coupons.API.Data;
@@ -9,7 +10,7 @@ public class CouponDbContextFactory : IDesignTimeDbContextFactory<CouponDbContex
     {
         var optionsBuilder = new DbContextOptionsBuilder<CouponDbContext>();
 
-        optionsBuilder.UseNpgsql("coupondb")
+        optionsBuilder.UseNpgsql(ResourceNames.Databases.Coupons)
             .UseSnakeCaseNamingConvention();
 
         return new CouponDbContext(optionsBuilder.Options);

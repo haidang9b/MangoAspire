@@ -1,4 +1,5 @@
-﻿using Mango.ServiceDefaults;
+﻿using Mango.Core.Hosting;
+using Mango.ServiceDefaults;
 
 namespace Coupons.API.Extensions;
 
@@ -8,7 +9,7 @@ public static class WebApplicationBuilderExtensions
     {
         builder.AddServiceDefaults();
 
-        builder.AddNpgsqlDataSource(connectionName: "coupondb");
+        builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.Coupons);
         builder.Services.AddServices(builder.Configuration);
 
         builder.EnrichNpgsqlDbContext<CouponDbContext>();
