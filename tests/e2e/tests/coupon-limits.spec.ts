@@ -58,7 +58,7 @@ test.describe('checkout refuses what it cannot charge', () => {
         const admin = await gateway('admin');
         const customer = await gateway('customer');
         const product = await findProductInStock(customer);
-        const stockOf = async () => (await getStockLevels(customer)).products.find(p => p.id === product.id)?.stock;
+        const stockOf = async () => (await getStockLevels(admin)).products.find(p => p.id === product.id)?.stock;
         const stockBefore = await stockOf();
         const before = await getCheckoutHealth(admin);
 
