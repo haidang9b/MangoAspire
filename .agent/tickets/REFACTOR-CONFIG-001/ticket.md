@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-CONFIG-001
 kind: refactor
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:00:00Z
-updatedUtc: 2026-12-06T12:00:00Z
+updatedUtc: 2026-12-06T20:00:00Z
 completedUtc: null
 tags: [config, options, cancellation, eventbus, aspire, migrations]
 ---
@@ -92,38 +92,38 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   - [x] Answer every open question with `analyze-open-questions` (lead pre-authorised the choices)
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three parallel tickets would conflict on it (lead's instruction)
   - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end (with three changes: HTTP routes and outbound Refit calls in scope; `AIAgent` keys required only with evidence; nested validation proven by test)
-- [ ] **Step 2 — Execute**
+- [x] **Step 2 — Execute**
   - [x] Baseline build and test on `origin/master` `df3db7e` (106 warnings, 903 tests passed)
-  - [ ] Shared resource names (`ResourceNames`, AppHost reference, literals replaced)
-  - [ ] Validated options: event bus and stream, service URLs, AIAgent, seed users
-  - [ ] Typed OpenIddict client options and `OpenIdentity.App.Tests`
-  - [ ] Shared `MigrateDatabaseAsync<TDbContext>()` with startup validation first
-  - [ ] Cancellation token: event-bus interface and consumers (shutdown handling)
-  - [ ] Cancellation token: handlers, orchestrator, repositories, EF calls, ChatAgent
-  - [ ] Cancellation token: every Minimal API route, Refit and outbound HTTP calls (lead's change)
-  - [ ] Tests and Moq setups updated; new tests for every AC
-- [ ] **Step 3 — Verification**
-  - [ ] Build/tests green with behavior unchanged
-  - [ ] Zero compiler warnings (fix-warnings) — no new warning against the 106 baseline
-  - [ ] `dotnet format --verify-no-changes` clean; `sync-agent-harness.ps1 -Check` clean
-  - [ ] `dotnet test` without user secrets (`DOTNET_ENVIRONMENT=Testing`, `ASPNETCORE_ENVIRONMENT=Testing`) (AC-25)
-  - [ ] ACs ticked with evidence; `lead e2e` ones left open
-- [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if the refactor changes documented structure
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
-- [ ] **Step 5 — Integration with REFACTOR-VSA-001 (after the lead says it is final)**
-  - [ ] `git merge origin/refactor/REFACTOR-VSA-001-cleanup-and-rules`; resolve conflicts
-  - [ ] Replace the `"eventbus"` literal in the moved `AddRabbitMQEventBus` calls with `ResourceNames.EventBus` (AC-12)
-  - [ ] Re-run every verification step; push
+  - [x] Shared resource names (`ResourceNames`, AppHost reference, literals replaced) — `d3369da`
+  - [x] Validated options: event bus and stream, service URLs, AIAgent, seed users — `1fb4461`
+  - [x] Typed OpenIddict client options and `OpenIdentity.App.Tests` — `1fb4461`, `d734bc1`
+  - [x] Shared `MigrateDatabaseAsync<TDbContext>()` with startup validation first — `1fb4461`
+  - [x] Cancellation token: event-bus interface and consumers (shutdown handling) — `06691d9`
+  - [x] Cancellation token: handlers, orchestrator, repositories, EF calls, ChatAgent — `06691d9`, `e9bee9b`
+  - [x] Cancellation token: every Minimal API route, Refit and outbound HTTP calls (lead's change) — `e9bee9b`, `b3c9ee2`
+  - [x] Tests and Moq setups updated; new tests for every AC — 903 → 1,015 before the merge
+- [x] **Step 3 — Verification**
+  - [x] Build/tests green with behavior unchanged — merged `df641d9`: `dotnet test MangoAspire.sln` 1,031 passed, 0 failed
+  - [x] Zero compiler warnings (fix-warnings) — no new warning: `--no-incremental` build `106 Warning(s)`, same set as the baseline
+  - [x] `dotnet format --verify-no-changes` clean on every changed file (`--include`); `sync-agent-harness.ps1 -Check` → `harness check: OK`. The whole-solution verify still fails on 18 untouched files, as on master
+  - [x] `dotnet test` without user secrets (`DOTNET_ENVIRONMENT=Testing`, `ASPNETCORE_ENVIRONMENT=Testing`) (AC-25) — exit 0, all passed
+  - [x] ACs ticked with evidence; `lead e2e` ones left open — AC-20 open (lead e2e)
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs`, if the refactor changes documented structure — `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`
+  - [x] Conventional commit created — see Links
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` — `architecture.md`, `stack.md`, `domains/identity.md`, `ops/delegation.md`, `index.md`
+- [x] **Step 5 — Integration with REFACTOR-VSA-001 (after the lead says it is final)**
+  - [x] `git merge origin/refactor/REFACTOR-VSA-001-cleanup-and-rules` (`2e4d84f`); resolve conflicts — merge `df641d9`
+  - [x] Replace the `"eventbus"` literal in the moved `AddRabbitMQEventBus` calls with `ResourceNames.EventBus` (AC-12) — the seven `IntegrationEventsExtensions`
+  - [x] Re-run every verification step; push
 
 ## Links
 - Branch: `refactor/REFACTOR-CONFIG-001-config-and-tokens`
-- Commits:
+- Commits: `87392a3` spec, `5e24317` spec approved, `d3369da` resource names, `1fb4461` options + shared migration, `06691d9` handler tokens, `e9bee9b` ChatAgent/Refit tokens, `b3c9ee2` route tokens, `d734bc1` test-project pruning, `4c7a544` base-address tests, `df641d9` merge of REFACTOR-VSA-001, then the docs/memory commit
 - PRs:
 - Files: `src/EventBus/Abstractions/IIntegrationEventHandler.cs`; `src/EventBus.RabbitMQ/` (`RabbitMqDependencyInjectionExtensions.cs`, `EventBusOptions.cs`, `StreamSubscriptionInfo.cs`, `RabbitMQEventBus.cs`, `RabbitMqStreamConsumer.cs`); `src/Shared/Mango.Core/Options/`; `src/Shared/Mango.Infrastructure/Extensions/`, `ProcessedMessages/`; `src/Mango.AppHost/`; every service's `IntegrationHandlers/` (Orders: `Intergrations/Handlers/`) and `Extensions/`; `Mango.Orchestrators/Sagas/`, `Repositories/`; `ChatAgent.App/Configurations/AIAgentConfiguration.cs`, `Services/ChatHistory*.cs`, `Services/AgentService.cs`, `Plugins/ProductsPlugin.cs`; `Products.API/Features/Products/{DeleteProduct,GetProductById,CreateProduct}.cs`; `OpenIdentity.App/Data/DbInitializer.cs`
-- Docs: `specs/config-validation-and-tokens/`
-- Memory:
+- Docs: `specs/config-validation-and-tokens/`; `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`
+- Memory: `.agent/memory/architecture.md`, `.agent/memory/stack.md`, `.agent/memory/domains/identity.md`, `.agent/memory/ops/delegation.md`
 
 ## Decisions
 - **D1 — Constants live in `Mango.Core` (`Mango.Core.Hosting.ResourceNames`).** Every service already
@@ -180,12 +180,30 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   always builds `new ApiKeyCredential(apiKey)`, which throws on `""`, and `?? throw` on an absent key
   at registration. Evidence table in the spec.
 
+- **D16 — `ValidateDataAnnotations` everywhere, with a package only where needed.** Services get
+  `Microsoft.Extensions.Options.DataAnnotations` from the ASP.NET Core shared framework; the plain
+  library EventBus.RabbitMQ references it (central version 11.0.0). `Microsoft.Extensions.Options`
+  needed no package (NU1510 when referenced). TimeSpan ranges use an internal
+  `PositiveTimeSpanAttribute` (invariant-culture limits); URLs use `AbsoluteHttpUrlAttribute`
+  (`Mango.Core.Options`), which also rejects a blank value.
+- **D17 — Docs and memory after the merge.** Written after merging REFACTOR-VSA-001 so they describe
+  `AddIntegrationEvents()` and the renamed Orders folder, and to avoid conflicts in the docs both
+  branches touch.
+
 ## Gotchas
 - A blank `AIAgent:ModelId` throws inside `AddAzureOpenAIChatCompletion` at registration (Semantic
   Kernel 1.78), before any `ValidateOnStart` can run; registration must skip the model when it is
   blank so the validator reports it.
 - `ValidateDataAnnotations` validates nested objects only when the property carries
-  `[ValidateObjectMembers]` (checked on .NET 11).
+  `[ValidateObjectMembers]` (checked on .NET 11; pinned by the SeedUsers and OpenIddict tests).
+- A config key present with a null value (`["Key"] = null` in an in-memory source, `"Key": null` in
+  JSON) binds as null over the property's default; tests that mean "absent" must leave the key out.
+- Moq `Callback<T>` with fewer parameters than the method throws at setup; every saga-repository
+  callback needed `<CheckoutSagaState, CancellationToken>` once the token became required.
+- The session scratchpad is shared by sibling agents: the first baseline log was overwritten; this
+  ticket's later files live under `scratchpad/agentB/`.
+- `dotnet format --verify-no-changes MangoAspire.sln` fails on master (18 untouched files); verify a
+  change with `--include`.
 
 ## Open Questions
 None open: OQ-1 … OQ-4 in `specs/config-validation-and-tokens/open-questions.md` are decided (OQ-2
@@ -214,3 +232,11 @@ amended by the lead at plan approval: routes and outbound calls in scope).
   keys only with evidence; nested validation by test). Verified: `new ApiKeyCredential("")` and
   `new Uri("")` throw (Azure.AI.OpenAI 2.9.0-beta.1); ASP.NET Core answers an aborted request's
   `OperationCanceledException` with 499 without calling `IExceptionHandler`.
+- Implemented Steps 2–4: options validation, resource names, shared migration, tokens through the
+  event bus, handlers, saga, EF, ChatAgent, Refit and every route. 903 → 1,015 tests before the merge.
+- Merged REFACTOR-VSA-001 `2e4d84f` (`df641d9`): took its deletion of `EventBus.ServiceBus`; kept its
+  `RemoveCoupon` `UserId` from `ICurrentUserContext` and added the request token in `CartEndpoints`;
+  Orders' handlers carried their tokens into `IntegrationHandlers/`; the seven new
+  `IntegrationEventsExtensions` now use `ResourceNames.EventBus`. After the merge: 1,031 tests pass,
+  106 warnings (same set), grep ACs re-run clean. Status back to `awaiting_approval` for lead review
+  and e2e (AC-20).

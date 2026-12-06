@@ -8,8 +8,9 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 
 ## Always useful
 
-- `.agent/memory/architecture.md` — source map of `src/`, project-wide invariants, and the
-  deliberate exception (the `Mango.Orchestrators` saga repository).
+- `.agent/memory/architecture.md` — source map of `src/`, project-wide invariants (options
+  validated at start-up, shared resource names and migration, where cancellation tokens flow and the
+  writes that deliberately ignore them), and the deliberate exceptions (repositories that stay).
 - `.agent/memory/stack.md` — exact frameworks and versions, package-manager rules, central package
   management, and why a new AppHost database can silently never be created on the shared dev
   Postgres volume.
