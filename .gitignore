@@ -401,6 +401,8 @@ FodyWeavers.xsd
 .claude/settings.local.json
 .claude/*.local.json
 .mcp.local.json
+# Git worktrees Claude Code creates for parallel agents
+.claude/worktrees/
 
 # Serena MCP local state
 .serena/project.local.yml
