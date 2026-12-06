@@ -1,4 +1,5 @@
 ﻿using EventBus.Events;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace Mango.Infrastructure.Outbox;
@@ -20,6 +21,12 @@ public class OutboxMessage
     internal const int EventTypeMaxLength = 512;
 
     internal const int LastErrorMaxLength = 2000;
+
+    /// <summary>A W3C <c>traceparent</c>, version 00: <c>00-</c>, 32 + 16 hex digits, the flags.</summary>
+    internal const int TraceParentMaxLength = 55;
+
+    /// <summary>The <c>tracestate</c> length W3C asks every vendor to propagate.</summary>
+    internal const int TraceStateMaxLength = 512;
 
     private OutboxMessage()
     {
@@ -59,11 +66,26 @@ public class OutboxMessage
     /// <summary>Changed on every update, so two relays cannot both claim the same row.</summary>
     public Guid ConcurrencyStamp { get; private set; }
 
+    /// <summary>
+    /// The W3C <c>traceparent</c> of the span that enqueued the event (the request or the consumed
+    /// message), so the relay publishes it in the same trace; <see langword="null"/> when there was
+    /// none, and on rows written before BUG-TRACE-001.
+    /// </summary>
+    public string? TraceParent { get; private set; }
+
+    /// <summary>That span's W3C <c>tracestate</c>, if any.</summary>
+    public string? TraceState { get; private set; }
+
+    /// <summary>
+    /// Builds the row for <paramref name="event"/> and captures the current trace context
+    /// (<see cref="Activity.Current"/>) into <see cref="TraceParent"/> and <see cref="TraceState"/>.
+    /// </summary>
     public static OutboxMessage Create(IntegrationEvent @event, Guid? transactionId, DateTime utcNow)
     {
         ArgumentNullException.ThrowIfNull(@event);
 
         var eventType = @event.GetType();
+        var (traceParent, traceState) = CaptureTraceContext(Activity.Current);
 
         return new OutboxMessage
         {
@@ -74,8 +96,27 @@ public class OutboxMessage
             CreatedAt = utcNow,
             NextAttemptAt = utcNow,
             TransactionId = transactionId,
-            ConcurrencyStamp = Guid.NewGuid()
+            ConcurrencyStamp = Guid.NewGuid(),
+            TraceParent = traceParent,
+            TraceState = traceState
         };
+    }
+
+    /// <summary>
+    /// The span's W3C ids, sampled or not, so every hop keeps the trace id and sampling decision.
+    /// A value that does not fit its column is dropped, never truncated (a cut <c>tracestate</c>
+    /// could split a list member), so capturing can never fail the business save.
+    /// </summary>
+    private static (string? TraceParent, string? TraceState) CaptureTraceContext(Activity? activity)
+    {
+        if (activity is not { IdFormat: ActivityIdFormat.W3C, Id: { Length: <= TraceParentMaxLength } traceParent })
+        {
+            return (null, null);
+        }
+
+        var traceState = activity.TraceStateString;
+
+        return (traceParent, traceState is { Length: <= TraceStateMaxLength } ? traceState : null);
     }
 
     /// <summary>Rebuilds the event with its original Id and creation date.</summary>

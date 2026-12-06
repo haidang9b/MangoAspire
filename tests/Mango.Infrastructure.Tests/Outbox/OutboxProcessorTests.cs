@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore.Diagnostics;
+using System.Diagnostics;
 
 namespace Mango.Infrastructure.Tests.Outbox;
 
@@ -318,6 +319,117 @@ public class OutboxProcessorTests
     }
 
     [Fact]
+    public async Task PublishPendingAsync_When_RowCarriesTraceContext_Then_PublishesInAChildOfTheEnqueuingSpan()
+    {
+        // Arrange - BUG-TRACE-001: the event bus's publish span is a child of whatever is current, so
+        // this parent is what carries the checkout's trace to the consumer.
+        using var listener = ListenToRelaySpans([]);
+        var @event = new OrderPlacedTestEvent(Guid.NewGuid(), "Ada");
+        var enqueuedIn = await EnqueueInsideRequestAsync(@event);
+        Activity? publishedIn = null;
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback(() => publishedIn = Activity.Current)
+            .Returns(Task.CompletedTask);
+
+        // Act
+        await RunPassAsync();
+
+        // Assert
+        publishedIn.ShouldNotBeNull();
+        publishedIn.Source.Name.ShouldBe(OutboxTelemetry.ActivitySourceName);
+        publishedIn.OperationName.ShouldBe("OrderPlacedTestEvent outbox relay");
+        publishedIn.Kind.ShouldBe(ActivityKind.Internal);
+        publishedIn.TraceId.ShouldBe(enqueuedIn.TraceId);
+        publishedIn.ParentSpanId.ShouldBe(enqueuedIn.SpanId);
+        publishedIn.HasRemoteParent.ShouldBeTrue();
+        publishedIn.GetTagItem("messaging.message.id").ShouldBe(@event.Id.ToString());
+        publishedIn.GetTagItem("mango.outbox.attempt").ShouldBe(1);
+        string.Join(" | ", publishedIn.TagObjects.Select(t => $"{t.Key}={t.Value}")).ShouldNotContain("Ada"); // never the payload
+        publishedIn.IsStopped.ShouldBeTrue();
+        (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.Published);
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_RowHasNoTraceContext_Then_PublishesOutsideAnyRelaySpanAsBefore()
+    {
+        // Arrange - a row written before the migration, or outside any span.
+        using var listener = ListenToRelaySpans([]);
+        await EnqueueAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+        var published = false;
+        Activity? publishedIn = null;
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback(() => (published, publishedIn) = (true, Activity.Current))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        await RunPassAsync();
+
+        // Assert
+        published.ShouldBeTrue();
+        publishedIn.ShouldBeNull();
+        var row = await SingleRowAsync();
+        row.TraceParent.ShouldBeNull();
+        row.State.ShouldBe(OutboxMessageState.Published);
+    }
+
+    [Theory]
+    [InlineData("not-a-traceparent")]
+    [InlineData("00-00000000000000000000000000000000-0000000000000000-01")]
+    public async Task PublishPendingAsync_When_StoredTraceparentDoesNotParse_Then_PublishesOutsideAnyRelaySpan(string traceParent)
+    {
+        // Arrange
+        using var listener = ListenToRelaySpans([]);
+        await EnqueueInsideRequestAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+        await using (var context = CreateContext())
+        {
+            var stored = await context.OutboxMessages.SingleAsync();
+            context.Entry(stored).Property(m => m.TraceParent).CurrentValue = traceParent;
+            await context.SaveChangesAsync();
+        }
+
+        var published = false;
+        Activity? publishedIn = null;
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .Callback(() => (published, publishedIn) = (true, Activity.Current))
+            .Returns(Task.CompletedTask);
+
+        // Act
+        await RunPassAsync();
+
+        // Assert
+        published.ShouldBeTrue();
+        publishedIn.ShouldBeNull();
+        (await SingleRowAsync()).State.ShouldBe(OutboxMessageState.Published);
+    }
+
+    [Fact]
+    public async Task PublishPendingAsync_When_PublishFailsUnderStoredTraceContext_Then_RelaySpanEndsWithErrorAndRowIsRetried()
+    {
+        // Arrange - the failed attempt shows up in the checkout's own trace.
+        List<Activity> stopped = [];
+        using var listener = ListenToRelaySpans(stopped);
+        _eventBus.Setup(b => b.PublishAsync(It.IsAny<object>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Broker unreachable"));
+        var enqueuedIn = await EnqueueInsideRequestAsync(new OrderPlacedTestEvent(Guid.NewGuid(), "Ada"));
+
+        // Act
+        await RunPassAsync();
+
+        // Assert
+        Activity span;
+        lock (stopped)
+        {
+            span = stopped.Where(a => a.TraceId == enqueuedIn.TraceId).ShouldHaveSingleItem();
+        }
+
+        span.Status.ShouldBe(ActivityStatusCode.Error);
+        span.GetTagItem("exception.type").ShouldBe(typeof(InvalidOperationException).FullName);
+        var row = await SingleRowAsync();
+        row.State.ShouldBe(OutboxMessageState.Pending);
+        row.NextAttemptAt.ShouldBe(_clock.Now.UtcDateTime + TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
     public void RetryDelay_When_AttemptsGrow_Then_DoublesUpToTheCap()
     {
         // Arrange
@@ -345,6 +457,38 @@ public class OutboxProcessorTests
         await using var context = CreateContext();
         new DbContextOutbox(context, _clock).Enqueue(@event);
         await context.SaveChangesAsync();
+    }
+
+    /// <summary>Enqueues inside a sampled W3C span standing in for the checkout request; returns its context.</summary>
+    private async Task<ActivityContext> EnqueueInsideRequestAsync(IntegrationEvent @event)
+    {
+        using var request = new Activity("POST /api/carts/checkout").SetIdFormat(ActivityIdFormat.W3C);
+        request.ActivityTraceFlags = ActivityTraceFlags.Recorded;
+        request.Start();
+        await EnqueueAsync(@event);
+        return request.Context;
+    }
+
+    /// <summary>
+    /// Samples the relay's source, as the services' tracer provider does, and collects its stopped
+    /// spans. Listeners are process-wide, so a test filters what it collects by its own trace id.
+    /// </summary>
+    private static ActivityListener ListenToRelaySpans(List<Activity> stopped)
+    {
+        var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == OutboxTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (stopped)
+                {
+                    stopped.Add(activity);
+                }
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        return listener;
     }
 
     private async Task<int> RunPassAsync()
