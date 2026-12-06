@@ -50,8 +50,7 @@ public class OpenIdentitySeedOptionsTests
         var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
 
         // Assert
-        exception.Message.ShouldContain("SeedUsersOptions.Admin");
-        exception.Message.ShouldContain("Password");
+        exception.Message.ShouldContain("SeedUsers:Admin:Password is required.");
     }
 
     [Fact]

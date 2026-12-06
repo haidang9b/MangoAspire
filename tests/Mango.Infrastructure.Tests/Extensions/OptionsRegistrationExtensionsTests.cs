@@ -109,10 +109,9 @@ public class OptionsRegistrationExtensionsTests
     [InlineData("Admin", "Role")]
     [InlineData("Customer", "Password")]
     [InlineData("Customer", "Role")]
-    public async Task AddSeedUsersOptions_When_ANestedAccountFieldIsMissing_Then_StartThrowsNamingTheField(string account, string field)
+    public async Task AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey(string account, string field)
     {
-        // Arrange - the accounts are nested objects, so this also proves that [ValidateObjectMembers]
-        // makes ValidateDataAnnotations recurse into them.
+        // Arrange - the message names the key an operator searches for, e.g. SeedUsers:Admin:Password.
         using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:{field}"] = "" }),
             (services, configuration) => services.AddSeedUsersOptions(configuration));
 
@@ -120,8 +119,8 @@ public class OptionsRegistrationExtensionsTests
         var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
 
         // Assert
-        exception.Message.ShouldContain($"SeedUsersOptions.{account}");
-        exception.Message.ShouldContain($"SeedUsers:<Admin|Customer>:{field} is required.");
+        exception.Message.ShouldContain($"SeedUsers:{account}:{field} is required.");
+        exception.Failures.ShouldHaveSingleItem();
     }
 
     [Fact]

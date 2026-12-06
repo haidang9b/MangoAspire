@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.Options;
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace Mango.Core.Options;
 
@@ -14,34 +13,61 @@ namespace Mango.Core.Options;
 /// Registered with <c>AddSeedUsersOptions</c> (Mango.Infrastructure), which validates both accounts
 /// when the host starts, so an account is never created with an empty password.
 /// </summary>
-public class SeedUsersOptions
+/// <remarks>
+/// Validated here rather than with attributes on <see cref="SeedUserOptions"/>: the same type
+/// serves both accounts, so only the parent knows whether a missing value is
+/// <c>SeedUsers:Admin:Password</c> or <c>SeedUsers:Customer:Password</c>, the key an operator
+/// searches for.
+/// </remarks>
+public class SeedUsersOptions : IValidatableObject
 {
     public const string SectionName = "SeedUsers";
 
-    [ValidateObjectMembers]
     public SeedUserOptions Admin { get; set; } = new();
 
-    [ValidateObjectMembers]
     public SeedUserOptions Customer { get; set; } = new();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        => Validate(Admin, nameof(Admin)).Concat(Validate(Customer, nameof(Customer)));
+
+    private static IEnumerable<ValidationResult> Validate(SeedUserOptions? account, string name)
+    {
+        var path = $"{SectionName}:{name}";
+        if (account is null)
+        {
+            yield return new ValidationResult($"{path} is required.", [name]);
+            yield break;
+        }
+
+        (string Field, string Value)[] required =
+        [
+            (nameof(SeedUserOptions.Id), account.Id),
+            (nameof(SeedUserOptions.UserName), account.UserName),
+            (nameof(SeedUserOptions.Password), account.Password),
+            (nameof(SeedUserOptions.Role), account.Role),
+        ];
+
+        foreach (var (field, value) in required)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                yield return new ValidationResult($"{path}:{field} is required.", [$"{name}.{field}"]);
+            }
+        }
+    }
 }
 
 public class SeedUserOptions
 {
-    private const string RequiredMessage = "SeedUsers:<Admin|Customer>:{0} is required.";
-
     /// <summary>Fixed primary key, issued as the OIDC subject claim.</summary>
-    [Required(ErrorMessage = RequiredMessage)]
     public string Id { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = RequiredMessage)]
     public string UserName { get; set; } = string.Empty;
 
     public string Email { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = RequiredMessage)]
     public string Password { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = RequiredMessage)]
     public string Role { get; set; } = string.Empty;
 
     public string FirstName { get; set; } = string.Empty;

@@ -39,8 +39,8 @@ public static class OptionsRegistrationExtensions
 
         /// <summary>
         /// Binds and validates <see cref="SeedUsersOptions"/>, the seed accounts both identity
-        /// providers create; each account's fields are validated through
-        /// <c>[ValidateObjectMembers]</c>.
+        /// providers create; <see cref="SeedUsersOptions.Validate"/> names each missing field by its
+        /// full key, such as <c>SeedUsers:Admin:Password</c>.
         /// </summary>
         public IServiceCollection AddSeedUsersOptions(IConfiguration configuration)
         {

@@ -1,4 +1,5 @@
-﻿using OpenIdentity.App.Services;
+﻿using Microsoft.EntityFrameworkCore;
+using OpenIdentity.App.Services;
 
 namespace OpenIdentity.App.Routes;
 
@@ -8,7 +9,8 @@ public static class RoleEndpoints
     {
         var rolesApi = group.MapGroup("/roles");
 
-        rolesApi.MapGet("/", (RoleManager<IdentityRole> manager) => Results.Ok(manager.Roles.ToList()));
+        rolesApi.MapGet("/", async (RoleManager<IdentityRole> manager, CancellationToken cancellationToken) =>
+            Results.Ok(await manager.Roles.ToListAsync(cancellationToken)));
 
         rolesApi.MapPost("/", async (RoleManager<IdentityRole> manager, string name) =>
         {
