@@ -21,10 +21,10 @@ export function DeleteDialog({ product, onCancel, onDeleted }: DeleteDialogProps
         setDeleting(true);
         try {
             const result = await productsService.deleteProduct(product.id);
-            if (result.isError) setError(result.errorMessage ?? 'Failed to delete.');
+            if (result.isError) setError(result.errorMessage ?? t('admin.deleteFailed'));
             else onDeleted();
         } catch {
-            setError('Could not connect to the server.');
+            setError(t('common.connectionError'));
         } finally {
             setDeleting(false);
         }
@@ -32,7 +32,7 @@ export function DeleteDialog({ product, onCancel, onDeleted }: DeleteDialogProps
 
     return (
         <Modal
-            title={t('common.delete') || "Delete Product"}
+            title={t('common.delete')}
             isOpen={true}
             onClose={onCancel}
             size="sm"
@@ -45,9 +45,8 @@ export function DeleteDialog({ product, onCancel, onDeleted }: DeleteDialogProps
                 </>
             }
         >
-            <p className="delete-confirm__msg">
-                {t('admin.deleteConfirm') || "Are you sure you want to delete"} <strong>{product.name}</strong>?
-            </p>
+            <p className="delete-confirm__msg">{t('admin.deleteConfirm')}</p>
+            <p className="delete-confirm__msg"><strong>{product.name}</strong></p>
             {error && <p className="form-error">⚠️ {error}</p>}
         </Modal>
     );

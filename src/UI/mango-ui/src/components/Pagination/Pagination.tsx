@@ -39,7 +39,7 @@ export const Pagination = ({
                     ← {t('common.previous')}
                 </button>
                 <span className="pagination-info">
-                    {t('common.page')} {currentPage} {t('common.of')} {totalPages || 1}
+                    {t('common.pageOf', { page: currentPage, total: totalPages || 1 })}
                 </span>
                 <button
                     className="pagination-btn"
@@ -52,7 +52,7 @@ export const Pagination = ({
 
             {onPageSizeChange && (
                 <div className="pagination__size-selector">
-                    <label htmlFor="page-size">Show:</label>
+                    <label htmlFor="page-size">{t('common.show')}:</label>
                     <select
                         id="page-size"
                         value={pageSize}

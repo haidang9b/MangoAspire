@@ -1,4 +1,5 @@
 import { type ReactNode, type MouseEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import './Modal.css';
 
 interface ModalProps {
@@ -18,6 +19,8 @@ export const Modal = ({
     footer,
     size = 'md'
 }: ModalProps) => {
+    const { t } = useTranslation();
+
     if (!isOpen) return null;
 
     const handleOverlayClick = () => {
@@ -33,7 +36,7 @@ export const Modal = ({
             <div className={`modal modal--${size}`} onClick={handleModalClick}>
                 <div className="modal__header">
                     <h2>{title}</h2>
-                    <button className="modal__close" onClick={onClose} aria-label="Close">✕</button>
+                    <button className="modal__close" onClick={onClose} aria-label={t('common.close')}>✕</button>
                 </div>
 
                 <div className="modal__body">

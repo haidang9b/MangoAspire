@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useFetch } from './useFetch';
 import { useApi } from './useApi';
 import type { PaginatedItems } from '@/types/api';
@@ -25,6 +26,7 @@ export function useProducts({
     search
 }: UseProductsOptions): UseProductsResult {
     const { products: productsService } = useApi();
+    const { t } = useTranslation();
 
     const cacheKey = `products-${pageIndex}-${pageSize}-${catalogTypeId ?? 'all'}-${search ?? ''}`;
 
@@ -32,7 +34,7 @@ export function useProducts({
         cacheKey,
         async () => {
             const result = await productsService.fetchProducts(pageIndex, pageSize, catalogTypeId, search);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? 'Failed to load products.');
+            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('products.loadFailed'));
             return result.data;
         }
     );

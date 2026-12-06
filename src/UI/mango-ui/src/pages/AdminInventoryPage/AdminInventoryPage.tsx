@@ -33,7 +33,7 @@ export function AdminInventoryPage() {
 
     return (
         <div className="admin-page inventory-page">
-            <PageMetadata title={`${t('inventory.title')} | Mango Admin`} description="Stock levels and low-stock products." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('inventory.title') })} description={t('meta.inventoryDescription')} />
 
             <div className="admin-page__header">
                 <div>

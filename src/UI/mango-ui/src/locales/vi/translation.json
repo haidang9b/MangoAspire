@@ -6,18 +6,24 @@
     "cancel": "Hủy",
     "delete": "Xóa",
     "edit": "Sửa",
-    "add": "Thêm",
     "back": "Quay lại",
     "next": "Tiếp theo",
     "previous": "Trước",
     "language": "Ngôn ngữ",
     "all": "Tất cả",
-    "page": "Trang",
-    "of": "của",
     "retry": "Thử lại",
     "pageLoadError": "Không tải được trang này. Hãy tải lại để thử lại.",
     "appError": "Đã xảy ra sự cố. Hãy tải lại trang để thử lại.",
-    "reload": "Tải lại"
+    "reload": "Tải lại",
+    "close": "Đóng",
+    "select": "Chọn",
+    "show": "Hiển thị",
+    "pageOf": "Trang {{page}}/{{total}}",
+    "backToProducts": "Quay lại sản phẩm",
+    "backToOrders": "Quay lại đơn hàng",
+    "notAvailable": "Không có",
+    "connectionError": "Không thể kết nối tới máy chủ.",
+    "unexpectedError": "Đã xảy ra lỗi không mong muốn"
   },
   "nav": {
     "home": "Trang chủ",
@@ -29,7 +35,10 @@
     "login": "Đăng nhập",
     "logout": "Đăng xuất",
     "inventory": "Kho hàng",
-    "settings": "Cài đặt"
+    "settings": "Cài đặt",
+    "switchToLight": "Chuyển sang giao diện sáng",
+    "switchToDark": "Chuyển sang giao diện tối",
+    "userFallback": "Người dùng"
   },
   "products": {
     "title": "Sản phẩm",
@@ -40,7 +49,14 @@
     "category": "Danh mục",
     "searchPlaceholder": "Tìm kiếm sản phẩm...",
     "inStock": "Còn hàng",
-    "outOfStock": "Hết hàng"
+    "outOfStock": "Hết hàng",
+    "name": "Tên",
+    "description": "Mô tả",
+    "count_other": "{{count}} sản phẩm",
+    "loadFailed": "Không tải được danh sách sản phẩm.",
+    "categoriesLoadFailed": "Không tải được danh mục.",
+    "notFound": "Không tìm thấy sản phẩm.",
+    "defaultCategory": "Xoài"
   },
   "cart": {
     "title": "Giỏ hàng của bạn",
@@ -49,7 +65,11 @@
     "total": "Tổng cộng",
     "quantity": "Số lượng",
     "subtotal": "Tạm tính",
-    "discount": "Giảm giá"
+    "discount": "Giảm giá",
+    "emptyHint": "Hãy thêm vài trái xoài thơm ngon nhé!",
+    "orderDiscount": "Giảm giá đơn hàng",
+    "removeCoupon": "Gỡ mã giảm giá",
+    "loadFailed": "Không tải được giỏ hàng."
   },
   "checkout": {
     "title": "Thanh toán",
@@ -70,7 +90,23 @@
     "firstName": "Tên",
     "lastName": "Họ",
     "email": "Email",
-    "phone": "Số điện thoại"
+    "phone": "Số điện thoại",
+    "personalDetails": "Thông tin cá nhân",
+    "emptyHint": "Hãy thêm vài món ngon trước khi thanh toán!",
+    "placeOrderFailed": "Không đặt được hàng.",
+    "placeOrderError": "Đã xảy ra lỗi khi đặt hàng.",
+    "cardNumberPlaceholder": "0000 0000 0000 0000",
+    "cvvPlaceholder": "123",
+    "expiryPlaceholder": "MMYY",
+    "validation": {
+      "required": "Bắt buộc",
+      "email": "Địa chỉ email không hợp lệ",
+      "phone": "Cần 10-15 chữ số",
+      "pickupTime": "Thời gian nhận hàng phải cách bây giờ ít nhất 1 giờ",
+      "cardNumber": "Cần đúng 16 chữ số",
+      "cvv": "Cần 3-4 chữ số",
+      "expiry": "Dùng định dạng MMYY"
+    }
   },
   "orders": {
     "title": "Đơn hàng của bạn",
@@ -91,7 +127,11 @@
     "cancelReason": "Lý do hủy",
     "noOrders": "Chưa có đơn hàng nào",
     "noOrdersDesc": "Có vẻ như bạn chưa đặt đơn hàng nào.",
-    "startShopping": "Bắt đầu mua sắm"
+    "startShopping": "Bắt đầu mua sắm",
+    "subtitle": "Theo dõi và quản lý lịch sử đơn hàng",
+    "viewOrders": "Xem đơn hàng",
+    "loadFailed": "Không tải được danh sách đơn hàng",
+    "loadDetailsFailed": "Không tải được chi tiết đơn hàng"
   },
   "admin": {
     "title": "Bảng điều khiển",
@@ -136,7 +176,14 @@
       "empty": "Chưa có mã giảm giá nào.",
       "loadFailed": "Không tải được danh sách mã giảm giá.",
       "saveFailed": "Không lưu được mã giảm giá."
-    }
+    },
+    "productCount_other": "Tổng cộng {{count}} sản phẩm",
+    "editProduct": "Sửa sản phẩm",
+    "image": "Hình ảnh",
+    "stock": "Tồn kho",
+    "imageUrl": "URL hình ảnh",
+    "actions": "Thao tác",
+    "deleteFailed": "Không xóa được."
   },
   "checkoutHealth": {
     "title": "Tình trạng thanh toán",
@@ -200,5 +247,38 @@
       "Text": "Tối đa 500 ký tự.",
       "Boolean": "Phải là đúng hoặc sai."
     }
+  },
+  "app": {
+    "name": "Mango Store"
+  },
+  "meta": {
+    "storeTitle": "{{page}} | Mango Store",
+    "adminTitle": "{{page}} | Mango Admin",
+    "productsDescription": "Khám phá nhiều loại xoài tươi và trái cây nhiệt đới.",
+    "productDescription": "Mua {{name}} tại Mango Store.",
+    "cartDescription": "Xem lại các sản phẩm trong giỏ và tiến hành thanh toán cho những trái xoài thơm ngon của bạn.",
+    "checkoutDescription": "Hoàn tất đơn hàng và sớm thưởng thức những trái xoài hảo hạng!",
+    "ordersDescription": "Xem và theo dõi các đơn hàng bạn đã đặt tại Mango Store.",
+    "adminProductsDescription": "Trang quản trị sản phẩm.",
+    "adminCouponsDescription": "Trang quản trị mã giảm giá.",
+    "inventoryDescription": "Mức tồn kho và các sản phẩm sắp hết hàng.",
+    "settingsDescription": "Cài đặt chung cho cửa hàng.",
+    "checkoutHealthDescription": "Các lượt thanh toán đi được bao xa trong quy trình thanh toán."
+  },
+  "auth": {
+    "signingIn": "Đang đăng nhập…",
+    "renewing": "Đang gia hạn phiên đăng nhập..."
+  },
+  "chat": {
+    "open": "Trò chuyện với trợ lý",
+    "title": "Trợ lý Mango",
+    "online": "Trực tuyến",
+    "loadingHistory": "Đang tải lịch sử...",
+    "placeholder": "Nhập tin nhắn...",
+    "typing": "Trợ lý đang soạn tin",
+    "sending": "Đang gửi",
+    "error": "Xin lỗi, đã xảy ra lỗi. Vui lòng thử lại.",
+    "yesterday": "Hôm qua, {{time}}",
+    "dateTime": "{{date}}, {{time}}"
   }
 }

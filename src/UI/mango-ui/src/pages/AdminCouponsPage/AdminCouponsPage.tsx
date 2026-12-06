@@ -82,7 +82,7 @@ export function AdminCouponsPage() {
 
     return (
         <div className="admin-page">
-            <PageMetadata title={`${t('admin.coupons.title')} | Mango Admin`} description="Admin panel for managing coupons." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('admin.coupons.title') })} description={t('meta.adminCouponsDescription')} />
 
             <div className="admin-page__header">
                 <div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface CacheEntry<T> {
     data: T;
@@ -39,6 +40,7 @@ export function useFetch<T>(
     options: UseFetchOptions = {}
 ): UseFetchResult<T> {
     const { ttl = 60_000, enabled = true } = options;
+    const { t } = useTranslation();
 
     const getCached = (): T | null => {
         const entry = cache.get(cacheKey) as CacheEntry<T> | undefined;
@@ -90,7 +92,7 @@ export function useFetch<T>(
                 setError(null);
             } catch (err) {
                 if (cancelled) return;
-                setError(err instanceof Error ? err.message : 'An unexpected error occurred');
+                setError(err instanceof Error ? err.message : t('common.unexpectedError'));
             } finally {
                 if (!cancelled) setIsLoading(false);
             }

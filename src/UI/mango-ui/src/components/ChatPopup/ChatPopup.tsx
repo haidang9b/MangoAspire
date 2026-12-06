@@ -13,8 +13,9 @@ import './ChatPopup.css';
  * reads as a failure.
  */
 function TypingIndicator() {
+    const { t } = useTranslation();
     return (
-        <span className="chat-typing" role="status" aria-label="Assistant is typing">
+        <span className="chat-typing" role="status" aria-label={t('chat.typing')}>
             <span className="chat-typing__dot" />
             <span className="chat-typing__dot" />
             <span className="chat-typing__dot" />
@@ -25,7 +26,7 @@ function TypingIndicator() {
 export function ChatPopup() {
     const { chat: chatService } = useApi();
     const { user } = useAuth();
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const isAuthenticated = !!user;
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -105,7 +106,7 @@ export function ChatPopup() {
         if (result.isError) {
             setMessages(prev => prev.map(msg =>
                 msg.id === assistantMessageId
-                    ? { ...msg, content: 'Sorry, I encountered an error. Please try again.' }
+                    ? { ...msg, content: t('chat.error') }
                     : msg
             ));
         }
@@ -119,19 +120,19 @@ export function ChatPopup() {
         const yesterday = new Date(now);
         yesterday.setDate(now.getDate() - 1);
 
-        const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const timeStr = date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
 
         if (date.toDateString() === now.toDateString()) {
             return timeStr;
         } else if (date.toDateString() === yesterday.toDateString()) {
-            return `Yesterday, ${timeStr}`;
+            return t('chat.yesterday', { time: timeStr });
         } else {
             const dateOptions: Intl.DateTimeFormatOptions = {
                 month: 'short',
                 day: 'numeric',
                 year: now.getFullYear() !== date.getFullYear() ? 'numeric' : undefined
             };
-            return `${date.toLocaleDateString([], dateOptions)}, ${timeStr}`;
+            return t('chat.dateTime', { date: date.toLocaleDateString(i18n.language, dateOptions), time: timeStr });
         }
     };
 
@@ -143,7 +144,7 @@ export function ChatPopup() {
                 <button
                     className="chat-toggle-btn"
                     onClick={() => setIsOpen(true)}
-                    title="Chat with Assistant"
+                    title={t('chat.open')}
                 >
                     💬
                 </button>
@@ -155,15 +156,15 @@ export function ChatPopup() {
                         <div className="chat-header__info">
                             <span className="chat-header__icon">🤖</span>
                             <div>
-                                <h3>Mango Assistant</h3>
-                                <span className="chat-header__status">Online</span>
+                                <h3>{t('chat.title')}</h3>
+                                <span className="chat-header__status">{t('chat.online')}</span>
                             </div>
                         </div>
                         <button className="chat-close-btn" onClick={() => setIsOpen(false)}>✕</button>
                     </div>
 
                     <div className="chat-messages">
-                        {historyLoading && <div className="chat-loading">Loading history...</div>}
+                        {historyLoading && <div className="chat-loading">{t('chat.loadingHistory')}</div>}
                         {messages.map((msg, index) => {
                             // The assistant bubble is inserted optimistically and stays empty
                             // until the first chunk arrives. Restricted to the last message so
@@ -193,13 +194,13 @@ export function ChatPopup() {
                     <form className="chat-input-area" onSubmit={handleSend}>
                         <input
                             type="text"
-                            placeholder={t('common.add') || "Type your message..."}
+                            placeholder={t('chat.placeholder')}
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
                             disabled={isLoading}
                         />
                         <button type="submit" disabled={isLoading || !input.trim()}>
-                            {isLoading ? <span className="chat-spinner" aria-label="Sending" /> : '➤'}
+                            {isLoading ? <span className="chat-spinner" aria-label={t('chat.sending')} /> : '➤'}
                         </button>
                     </form>
                 </div>

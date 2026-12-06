@@ -29,7 +29,7 @@ export function AdminSettingsPage() {
 
     return (
         <div className="admin-page settings-page">
-            <PageMetadata title={`${t('settings.title')} | Mango Admin`} description="Store-wide settings." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('settings.title') })} description={t('meta.settingsDescription')} />
 
             <div className="admin-page__header">
                 <div>

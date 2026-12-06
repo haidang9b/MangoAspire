@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { userManager } from './authConfig';
 
 /**
@@ -21,6 +22,7 @@ function returnPath(urlState: string | undefined): string {
 export function AuthCallback() {
     const handled = useRef(false);
     const navigate = useNavigate();
+    const { t } = useTranslation();
 
     useEffect(() => {
         if (handled.current) return;
@@ -39,7 +41,7 @@ export function AuthCallback() {
 
     return (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh' }}>
-            <p style={{ color: '#a6adc8', fontFamily: 'Inter, sans-serif' }}>Signing in…</p>
+            <p style={{ color: '#a6adc8', fontFamily: 'Inter, sans-serif' }}>{t('auth.signingIn')}</p>
         </div>
     );
 }

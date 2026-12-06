@@ -15,7 +15,7 @@ export function OrderDetailsPage() {
         `${CACHE_KEYS.ORDER_DETAILS}-${id}`,
         async () => {
             const result = await ordersService.fetchOrderById(id!);
-            if (result.isError) throw new Error(result.errorMessage || 'Failed to load order details');
+            if (result.isError) throw new Error(result.errorMessage || t('orders.loadDetailsFailed'));
             return result.data;
         },
         { enabled: !!id }
@@ -25,14 +25,14 @@ export function OrderDetailsPage() {
     if (error || !order) return (
         <div className="container py-5 text-center">
             <div className="error-banner mb-4">{error || t('orders.notFound')}</div>
-            <button onClick={() => navigate(ROUTES.ORDERS)} className="btn btn-primary">{t('common.back')} {t('nav.orders')}</button>
+            <button onClick={() => navigate(ROUTES.ORDERS)} className="btn btn-primary">{t('common.backToOrders')}</button>
         </div>
     );
 
     return (
         <div className="order-details-page container py-5">
             <div className="page-nav mb-4">
-                <Link to={ROUTES.ORDERS} className="back-link">← {t('common.back')} {t('nav.orders')}</Link>
+                <Link to={ROUTES.ORDERS} className="back-link">← {t('common.backToOrders')}</Link>
             </div>
 
             <div className="details-header mb-5">
@@ -59,7 +59,7 @@ export function OrderDetailsPage() {
                         </div>
                         <div className="info-item">
                             <span className="label">{t('orders.phone')}</span>
-                            <span className="value">{order.phone || 'N/A'}</span>
+                            <span className="value">{order.phone || t('common.notAvailable')}</span>
                         </div>
                         <div className="info-item">
                             <span className="label">{t('orders.date')}</span>

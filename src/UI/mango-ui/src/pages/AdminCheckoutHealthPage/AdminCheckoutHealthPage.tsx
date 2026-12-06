@@ -42,8 +42,8 @@ export function AdminCheckoutHealthPage() {
     return (
         <div className="checkout-health">
             <PageMetadata
-                title={`${t('checkoutHealth.title')} | Mango Admin`}
-                description="How far checkouts get through the checkout saga."
+                title={t('meta.adminTitle', { page: t('checkoutHealth.title') })}
+                description={t('meta.checkoutHealthDescription')}
             />
 
             <header className="checkout-health__header">

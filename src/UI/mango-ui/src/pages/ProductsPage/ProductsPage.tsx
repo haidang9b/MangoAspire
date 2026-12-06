@@ -27,7 +27,7 @@ export function ProductsPage() {
         CACHE_KEYS.CATALOG_TYPES,
         async () => {
             const result = await productsService.fetchCatalogTypes();
-            if (result.isError || !result.data) throw new Error('Failed to load categories.');
+            if (result.isError || !result.data) throw new Error(t('products.categoriesLoadFailed'));
             return result.data;
         }
     );
@@ -37,8 +37,8 @@ export function ProductsPage() {
     return (
         <div className="products-page">
             <PageMetadata
-                title={`${t('products.title')} | Mango Store`}
-                description="Explore our wide variety of fresh mangoes and tropical fruits."
+                title={t('meta.storeTitle', { page: t('products.title') })}
+                description={t('meta.productsDescription')}
             />
             {/* Controls */}
             <div className="products-page__controls">
@@ -54,7 +54,7 @@ export function ProductsPage() {
                         className={`filter-chip ${selectedType == null ? 'filter-chip--active' : ''}`}
                         onClick={() => handleTypeChange(undefined)}
                     >
-                        {t('common.all') || "All"}
+                        {t('common.all')}
                     </button>
                     {(catalogTypes ?? []).map((ct) => (
                         <button
@@ -67,7 +67,7 @@ export function ProductsPage() {
                     ))}
                 </div>
                 <p className="products-page__count">
-                    {isLoading ? t('common.loading') : `${totalCount} product${totalCount !== 1 ? 's' : ''}`}
+                    {isLoading ? t('common.loading') : t('products.count', { count: totalCount })}
                 </p>
             </div>
 
@@ -85,7 +85,7 @@ export function ProductsPage() {
                     <div className="products-page__error">
                         <span>⚠️</span>
                         <p>{error}</p>
-                        <button onClick={reload}>{t('common.retry') || "Retry"}</button>
+                        <button onClick={reload}>{t('common.retry')}</button>
                     </div>
                 )}
 

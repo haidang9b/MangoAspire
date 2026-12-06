@@ -61,7 +61,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
             }
 
             if (result.isError) {
-                setError(result.errorMessage ?? 'An error occurred.');
+                setError(result.errorMessage ?? t('common.error'));
             } else {
                 onSaved();
             }
@@ -71,7 +71,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
             const apiMessage = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
             setError(typeof apiMessage === 'string' && apiMessage.trim() !== ''
                 ? apiMessage
-                : (t('common.error') || 'Could not connect to the server.'));
+                : t('common.error'));
         } finally {
             setSaving(false);
         }
@@ -79,7 +79,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
 
     return (
         <Modal
-            title={editing ? (t('admin.editProduct') || 'Edit Product') : (t('admin.createProduct') || 'New Product')}
+            title={editing ? t('admin.editProduct') : t('admin.createProduct')}
             isOpen={true}
             onClose={onClose}
             footer={
@@ -95,7 +95,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
                 <div className="form-row">
                     <TextBox
                         id="pm-name"
-                        label={`${t('products.title')} *`}
+                        label={`${t('products.name')} *`}
                         value={form.name}
                         onChange={set('name')}
                         required
@@ -127,7 +127,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
 
                     <TextBox
                         id="pm-stock"
-                        label={`${t('admin.stock') || 'Stock'} *`}
+                        label={`${t('admin.stock')} *`}
                         type="number"
                         min="0"
                         value={form.stock}
@@ -138,14 +138,14 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
 
                 <TextBox
                     id="pm-imageUrl"
-                    label={`${t('admin.imageUrl') || 'Image URL'} *`}
+                    label={`${t('admin.imageUrl')} *`}
                     value={form.imageUrl}
                     onChange={set('imageUrl')}
                     required
                 />
 
                 <div className="form-group">
-                    <label htmlFor="pm-description">{t('products.description') || 'Description'} *</label>
+                    <label htmlFor="pm-description">{t('products.description')} *</label>
                     <textarea
                         id="pm-description"
                         className="form-control"

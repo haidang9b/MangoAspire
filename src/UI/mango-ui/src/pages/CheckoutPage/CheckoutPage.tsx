@@ -52,8 +52,8 @@ export function CheckoutPage() {
             <div className="checkout-page checkout-page--empty">
                 <div className="empty-msg">
                     <h2>{t('cart.empty')}</h2>
-                    <p>Add some delicious items before checking out!</p>
-                    <button className="btn-primary" onClick={() => navigate(ROUTES.HOME)}>{t('common.back')} {t('products.title')}</button>
+                    <p>{t('checkout.emptyHint')}</p>
+                    <button className="btn-primary" onClick={() => navigate(ROUTES.HOME)}>{t('common.backToProducts')}</button>
                 </div>
             </div>
         );
@@ -77,13 +77,13 @@ export function CheckoutPage() {
             if (!result.isError) {
                 navigate(ROUTES.CONFIRMATION);
             } else {
-                setSubmitError(result.errorMessage || 'Failed to place order.');
+                setSubmitError(result.errorMessage || t('checkout.placeOrderFailed'));
             }
         } catch (err) {
             // A refused checkout (400) says why, e.g. a coupon that covers the whole order, is used
             // up or has expired; show that rather than a generic failure.
             const reason = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
-            setSubmitError(reason || 'An error occurred while placing your order.');
+            setSubmitError(reason || t('checkout.placeOrderError'));
         } finally {
             setIsSubmitting(false);
         }
@@ -92,8 +92,8 @@ export function CheckoutPage() {
     return (
         <div className="checkout-page">
             <PageMetadata
-                title={`${t('checkout.title')} | Mango Store`}
-                description="Complete your order and enjoy our premium mangoes soon!"
+                title={t('meta.storeTitle', { page: t('checkout.title') })}
+                description={t('meta.checkoutDescription')}
             />
             <h1 className="checkout-page__title">{t('checkout.title')}</h1>
 
@@ -102,39 +102,39 @@ export function CheckoutPage() {
             <form className="checkout-container" onSubmit={handleSubmit(onSubmit)}>
                 <section className="checkout-form">
                     <div className="checkout-section">
-                        <h3>{t('checkout.personalDetails', 'Personal Details')}</h3>
+                        <h3>{t('checkout.personalDetails')}</h3>
                         <div className="form-grid">
                             <TextBox
-                                label={t('checkout.firstName', 'First Name')}
+                                label={t('checkout.firstName')}
                                 error={errors.firstName?.message}
-                                {...register('firstName', { required: 'Required' })}
+                                {...register('firstName', { required: t('checkout.validation.required') })}
                             />
                             <TextBox
-                                label={t('checkout.lastName', 'Last Name')}
+                                label={t('checkout.lastName')}
                                 error={errors.lastName?.message}
-                                {...register('lastName', { required: 'Required' })}
+                                {...register('lastName', { required: t('checkout.validation.required') })}
                             />
                             <TextBox
-                                label={t('checkout.email', 'Email Address')}
+                                label={t('checkout.email')}
                                 type="email"
                                 error={errors.email?.message}
                                 {...register('email', {
-                                    required: 'Required',
+                                    required: t('checkout.validation.required'),
                                     pattern: {
                                         value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                                        message: 'Invalid email address'
+                                        message: t('checkout.validation.email')
                                     }
                                 })}
                             />
                             <TextBox
-                                label={t('checkout.phone', 'Phone Number')}
+                                label={t('checkout.phone')}
                                 type="tel"
                                 error={errors.phone?.message}
                                 {...register('phone', {
-                                    required: 'Required',
+                                    required: t('checkout.validation.required'),
                                     pattern: {
                                         value: /^\d{10,15}$/,
-                                        message: '10-15 digits required'
+                                        message: t('checkout.validation.phone')
                                     }
                                 })}
                             />
@@ -142,61 +142,61 @@ export function CheckoutPage() {
                     </div>
 
                     <div className="checkout-section">
-                        <h3>{t('checkout.deliveryInfo', 'Delivery Information')}</h3>
+                        <h3>{t('checkout.deliveryInfo')}</h3>
                         <TextBox
-                            label={t('checkout.pickupTime', 'Pickup Time (Min 1hr from now)')}
+                            label={t('checkout.pickupTime')}
                             type="datetime-local"
                             error={errors.pickupDate?.message}
                             {...register('pickupDate', {
-                                required: 'Required',
+                                required: t('checkout.validation.required'),
                                 validate: (value) => {
                                     const pickup = new Date(value);
                                     const minTime = new Date(Date.now() + 3500000); // ~1 hour buffer
-                                    return pickup > minTime || 'Pickup must be at least 1 hour from now';
+                                    return pickup > minTime || t('checkout.validation.pickupTime');
                                 }
                             })}
                         />
                     </div>
 
                     <div className="checkout-section">
-                        <h3>{t('checkout.paymentDetails', 'Payment Details')}</h3>
+                        <h3>{t('checkout.paymentDetails')}</h3>
                         <div className="form-grid">
                             <TextBox
-                                label={t('checkout.cardNumber', 'Card Number')}
-                                placeholder="0000 0000 0000 0000"
+                                label={t('checkout.cardNumber')}
+                                placeholder={t('checkout.cardNumberPlaceholder')}
                                 containerClassName="form-field--wide"
                                 error={errors.cardNumber?.message}
                                 {...register('cardNumber', {
-                                    required: 'Required',
+                                    required: t('checkout.validation.required'),
                                     pattern: {
                                         value: /^\d{16}$/,
-                                        message: '16 digits required'
+                                        message: t('checkout.validation.cardNumber')
                                     }
                                 })}
                             />
                             <TextBox
-                                label={t('checkout.cvv', 'CVV')}
-                                placeholder="123"
+                                label={t('checkout.cvv')}
+                                placeholder={t('checkout.cvvPlaceholder')}
                                 maxLength={4}
                                 error={errors.cvv?.message}
                                 {...register('cvv', {
-                                    required: 'Required',
+                                    required: t('checkout.validation.required'),
                                     pattern: {
                                         value: /^\d{3,4}$/,
-                                        message: '3-4 digits required'
+                                        message: t('checkout.validation.cvv')
                                     }
                                 })}
                             />
                             <TextBox
-                                label={t('checkout.expiry', 'Expiry (MMYY)')}
-                                placeholder="MMYY"
+                                label={t('checkout.expiry')}
+                                placeholder={t('checkout.expiryPlaceholder')}
                                 maxLength={4}
                                 error={errors.expiryMonthYear?.message}
                                 {...register('expiryMonthYear', {
-                                    required: 'Required',
+                                    required: t('checkout.validation.required'),
                                     pattern: {
                                         value: /^(0[1-9]|1[0-2])\d{2}$/,
-                                        message: 'Use MMYY format'
+                                        message: t('checkout.validation.expiry')
                                     }
                                 })}
                             />

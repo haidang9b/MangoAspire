@@ -34,7 +34,7 @@ export function AdminProductsPage() {
         cacheKey,
         async () => {
             const result = await productsService.fetchProducts(pageIndex, pageSize, selectedType, search);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? 'Failed to load products.');
+            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('products.loadFailed'));
             return result.data;
         }
     );
@@ -43,7 +43,7 @@ export function AdminProductsPage() {
         CACHE_KEYS.CATALOG_TYPES,
         async () => {
             const result = await productsService.fetchCatalogTypes();
-            if (result.isError || !result.data) throw new Error('Failed to load categories.');
+            if (result.isError || !result.data) throw new Error(t('products.categoriesLoadFailed'));
             return result.data;
         }
     );
@@ -70,12 +70,12 @@ export function AdminProductsPage() {
 
     return (
         <div className="admin-page">
-            <PageMetadata title={`${t('admin.title')} | Mango Admin`} description="Admin panel for managing products." />
+            <PageMetadata title={t('meta.adminTitle', { page: t('admin.title') })} description={t('meta.adminProductsDescription')} />
 
             <div className="admin-page__header">
                 <div>
                     <h1 className="admin-page__title">{t('admin.title')}</h1>
-                    <p className="admin-page__subtitle">{totalCount} product{totalCount !== 1 ? 's' : ''} total</p>
+                    <p className="admin-page__subtitle">{t('admin.productCount', { count: totalCount })}</p>
                 </div>
                 <button className="btn-primary" onClick={openCreate}>+ {t('admin.createProduct')}</button>
             </div>
@@ -93,7 +93,7 @@ export function AdminProductsPage() {
                     value={selectedType ?? ''}
                     onChange={e => handleTypeChange(e.target.value ? Number(e.target.value) : undefined)}
                 >
-                    <option value="">{t('common.all') || "All Categories"}</option>
+                    <option value="">{t('common.all')}</option>
                     {catalogTypes?.map(t => (
                         <option key={t.id} value={t.id}>{t.type}</option>
                     ))}
@@ -112,7 +112,7 @@ export function AdminProductsPage() {
                 <div className="admin-error">
                     <span>⚠️</span>
                     <p>{error}</p>
-                    <button className="btn-secondary" onClick={reload}>{t('common.retry') || "Retry"}</button>
+                    <button className="btn-secondary" onClick={reload}>{t('common.retry')}</button>
                 </div>
             )}
 
@@ -122,12 +122,12 @@ export function AdminProductsPage() {
                         <table className="admin-table">
                             <thead>
                                 <tr>
-                                    <th>Image</th>
+                                    <th>{t('admin.image')}</th>
                                     <th>{t('products.title')}</th>
                                     <th>{t('products.category')}</th>
                                     <th className="text-right">{t('products.price')}</th>
-                                    <th className="text-right">Stock</th>
-                                    <th className="text-center">Actions</th>
+                                    <th className="text-right">{t('admin.stock')}</th>
+                                    <th className="text-center">{t('admin.actions')}</th>
                                 </tr>
                             </thead>
                             <tbody>
