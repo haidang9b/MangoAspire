@@ -35,6 +35,7 @@ var postgres = builder.AddPostgres("postgres", port: 5435, password: postgresPas
 
 var productdb = postgres.AddDatabase("productdb");
 var orderdb = postgres.AddDatabase("orderdb");
+var paymentdb = postgres.AddDatabase("paymentdb");
 var coupondb = postgres.AddDatabase("coupondb");
 var identitydb = postgres.AddDatabase("identitydb");
 var openidentitydb = postgres.AddDatabase("openidentitydb");
@@ -134,6 +135,7 @@ var orders = builder.AddProject<Projects.Orders_API>("orders-api")
 
 
 var payments = builder.AddProject<Projects.Payments_API>("payments-api")
+    .WaitFor(paymentdb).WithReference(paymentdb)
     .WaitFor(rabbitMq)
     .WithReference(rabbitMq);
 //.WaitFor(serviceBus)

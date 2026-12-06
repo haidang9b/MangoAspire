@@ -150,6 +150,7 @@ version of this step said a replay re-publishes the cancel; that is no longer tr
   re-published `CreatePaymentCommand` (it has no database), and the simulated charge only logs the
   idempotency key, so nothing stops a second charge. The backlog's original step 4 (unique
   constraint on `CorrelationId`/`OrderId`, return the earlier result) belongs there.
+- Tracked as **REL-PAY-001** (`.agent/tickets/REL-PAY-001/ticket.md`, spec `specs/payment-idempotency/`), opened 2026-12-05.
 - **Outbox (REL-OUTBOX-001):** makes save-then-publish atomic, so a command cannot be lost between
   the save and the publish. Publisher confirms and the Polly async `ExecuteAsync` fix come with it.
 - **Processed-message write inside the transaction:** `IdentifiedBehavior` (Orders.API,

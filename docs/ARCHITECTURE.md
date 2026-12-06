@@ -135,7 +135,7 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 | **ShoppingCart.API** | User cart & items | `shoppingcartdb` |
 | **Coupons.API** | Discount codes & promotions | `coupondb` |
 | **Orders.API** | Order lifecycle management | `orderdb` |
-| **Payments.API** | Payment processing simulation | `N/A` (Stateless) |
+| **Payments.API** | Payment processing simulation; one payment per checkout | `paymentdb` |
 | **ChatAgent.App** | AI assistant for user queries; CDC read-model + pgvector retrieval | `chatagentdb` |
 | **Mango.Orchestrators** | Complex transaction management (Sagas) | `sagaorchestratorsdb` |
 
