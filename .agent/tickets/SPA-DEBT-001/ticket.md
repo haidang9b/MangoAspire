@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T10:22:11Z
+updatedUtc: 2026-12-06T10:55:00Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -109,7 +109,7 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - [x] e2e spec for the new behaviour, including AC-14 in Vietnamese (typecheck only) (`28eaff8`); no existing spec depended on the changed text (searched `tests/e2e/tests` and `tests/e2e/support`)
 - [x] **Step 3 — Verification**
   - [x] Lint and build green; e2e typecheck green (`pnpm --dir src/UI/mango-ui lint` exit 0, `build` exit 0, `pnpm --dir tests/e2e typecheck` exit 0)
-  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-7, AC-9, AC-12, AC-13, AC-15, AC-17, AC-20 and the three non-functional items; open for the lead: AC-1, AC-3, AC-6, AC-10, AC-11, AC-14, AC-16, AC-18 lead e2e; AC-19 lead e2e plus manual; AC-2, AC-4, AC-5, AC-8, AC-21 manual, AC-5 also `auth-logout.spec.ts`)
+  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-1, AC-6, AC-7, AC-9, AC-10, AC-11, AC-12, AC-13, AC-15, AC-16, AC-17, AC-18, AC-20 and the three non-functional items, the e2e ones from the lead run at `450be01`; open, lead e2e on the cases added after it: AC-2, AC-3 (protected page), AC-4, AC-8, AC-14 (confirmation, delete dialog), AC-19, AC-21; manual: AC-5 (revocation order with a renewal running), AC-9 (the `A/B?C` request))
   - [x] Zero compiler warnings (fix-warnings): no new lint or build warning; the build's only warning (`__dirname` in `vite.config.ts:11`) predates this branch
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure (`8186652`)
@@ -132,7 +132,8 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - `8186652` docs
   - `0390abf` memory
   - `1eacd58`, `de02900` ticket state and AC evidence
-  - Review fixes: `460fa50` renewal loop guard and refused-grant-only session end; `846fb90` token origins, stale header, chat body cancel; `200cd74` `oidc-client-ts ~3.5.0`; `153f7ff` render-time error text; `b95445f` `.env.example` and vi wording; `c503b0e` e2e loop case; `ed704ef` docs and memory; `14f7392` AC-18 to AC-21
+  - Review fixes: `460fa50` renewal loop guard and refused-grant-only session end; `846fb90` token origins, stale header, chat body cancel; `200cd74` `oidc-client-ts ~3.5.0`; `153f7ff` render-time error text; `b95445f` `.env.example` and vi wording; `c503b0e` e2e loop case; `ed704ef` docs and memory; `14f7392` AC-18 to AC-21; `450be01` ticket
+  - After the lead's e2e run: `76a7d29` no retry of a failed renewal for 30 s; `75216c1` e2e cases for AC-2, AC-3, AC-4, AC-8, AC-14, AC-19, AC-21; `7762eaa` renewing cases on their own sign-in; `c1471b7` docs and memory; `766564d` ACs and test plan
 - PRs:
 - Files:
   - New: `src/UI/mango-ui/src/api/apiClient.ts`, `auth/accessToken.ts`, `constants/urls.ts`, `vite-env.d.ts`, `components/ErrorBoundary/`, `components/AppErrorBoundary/`, `src/UI/mango-ui/.env.example`, `tests/e2e/tests/spa-code-quality.spec.ts`
@@ -194,6 +195,19 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   chat's error bubble (a transcript entry), were left as they are.
 - **`oidc-client-ts ~3.5.0`** (review). Reason: the override relies on `SilentRenewService` calling
   the public `signinSilent()`; recorded as a version hold in memory.
+- **A failed renewal that keeps the session is not retried by the 401 path for 30 s** (after the
+  lead's e2e run; one window with the loop guard: the 401 path does not renew a token the last
+  renewal ended with). Reason: the lead's AC-19 case expects exactly one refresh, and without it
+  every wave of refused requests (the cart re-fetch after the failure) started another refresh
+  against an identity provider that is down. The token left in place is recorded inside the shared
+  renewal, before it settles, like the other outcomes.
+- **e2e cases that really redeem a refresh token sign in on their own** (AC-1, AC-2, AC-8, AC-18).
+  Reason: OpenIddict rotates refresh tokens and revokes one redeemed twice; several tests redeeming
+  the token the setup run saved for every spec could sign later specs out. Refusal and failure cases
+  fake the token endpoint and keep the saved session.
+- **Confirmation page reached in-app with `history.pushState` + `popstate`** in the Vietnamese walk.
+  Reason: it is reachable only after a checkout, and a reload resets the language; placing a real
+  order would change stock and orders.
 - **Keep `fetch` for the chat.** Reason: the reply is a streamed body, which axios' XHR adapter
   cannot read incrementally; the fetch adapter's stream mode would rewrite the reader for no gain.
   The chat still uses the shared getter and renewal.
@@ -271,3 +285,11 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
   `UiMessage`); chat body cancel; `.env.example`; vi wording. New e2e case for the loop, and the
   refused-renewal case now expects exactly one refresh. AC-18 to AC-21 appended. Lint, build, e2e
   typecheck and `-Check` pass.
+- Lead e2e run at `450be01`, no `.env`: 68/69 passed under Duende and OpenIddict; the one failure
+  is the pre-existing `coupon-limits` 403 (fixed by the lead on `fix/e2e-coupon-limits-admin-stock`,
+  not here). Recorded on AC-1, 3, 6, 10, 11, 14, 16, 18 and ticked the fully covered ones.
+- Turned the manual ACs into e2e cases (AC-2 timer join, AC-3 protected page, AC-4 aborted token
+  request, AC-8 chat 401, AC-19 503 / server_error / temporarily_unavailable, AC-21 language of a
+  load error, AC-14 confirmation and delete dialog). Making AC-19's "exactly one refresh"
+  deterministic needed a code change: a failed renewal is not retried by the 401 path for 30 s.
+  Moved the cases that redeem a refresh token onto their own sign-ins. Typechecked; not yet run.
