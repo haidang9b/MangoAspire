@@ -7,7 +7,7 @@ public class CreateOrderCommandHandler(
     ILogger<CreateOrderCommandHandler> logger
 ) : IIntegrationEventHandler<CreateOrderCommand>
 {
-    public async Task HandleAsync(CreateOrderCommand @event)
+    public async Task HandleAsync(CreateOrderCommand @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CreateOrderCommand: {CorrelationId}", @event.CorrelationId);
 
@@ -16,6 +16,6 @@ public class CreateOrderCommandHandler(
             Id = @event.Id,
             CorrelationId = @event.CorrelationId,
             Event = @event.Event
-        });
+        }, cancellationToken);
     }
 }

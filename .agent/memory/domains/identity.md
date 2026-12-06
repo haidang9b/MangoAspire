@@ -23,6 +23,12 @@ and `OpenIdentity.App` (OpenIddict). The AppHost starts exactly one.
 IDs**, which keeps the OIDC `sub` claim stable across a provider switch. Changing those IDs
 invalidates existing tokens and any data keyed by `sub`.
 
+Both register it with `AddSeedUsersOptions` (validated at start-up: `Id`, `UserName`, `Password`,
+`Role` per account). OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
+(`OpenIddict:Clients`, validated; defaults = the old inline fallbacks), so both client secrets are now
+required at every start, not only when the client row is first created; client ids must not be blank
+and redirect/post-logout URIs must be absolute http(s) (REFACTOR-CONFIG-001).
+
 ## Scope policy — the whitespace trap
 
 Duende emits one claim per scope; OpenIddict emits a single space-delimited claim. A

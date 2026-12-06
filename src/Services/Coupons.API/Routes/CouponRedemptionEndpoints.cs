@@ -15,10 +15,10 @@ public static class CouponRedemptionEndpoints
             // token. It sits outside /api/coupons on purpose: the gateway routes only
             // /api/coupons/{**catch-all}, so a browser cannot reach this through the gateway. The
             // shopper is taken from the token, never from the body.
-            app.MapPost(RedemptionsPath, async (RedeemCoupon.Command command, ClaimsPrincipal user, ISender sender) =>
+            app.MapPost(RedemptionsPath, async (RedeemCoupon.Command command, ClaimsPrincipal user, ISender sender, CancellationToken cancellationToken) =>
             {
                 var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
-                var result = await sender.SendAsync(command with { UserId = userId ?? string.Empty });
+                var result = await sender.SendAsync(command with { UserId = userId ?? string.Empty }, cancellationToken);
                 return Results.Ok(result);
             })
             .WithTags("Coupons")

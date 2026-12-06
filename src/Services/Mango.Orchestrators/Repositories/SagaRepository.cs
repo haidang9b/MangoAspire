@@ -8,18 +8,18 @@ namespace Mango.Orchestrators.Repositories;
 
 public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
 {
-    public async Task<CheckoutSagaState> GetAsync(Guid correlationId)
+    public async Task<CheckoutSagaState> GetAsync(Guid correlationId, CancellationToken cancellationToken)
     {
         return await dbContext.CheckoutSagaStates
-            .FirstOrDefaultAsync(s => s.Id == correlationId)
+            .FirstOrDefaultAsync(s => s.Id == correlationId, cancellationToken)
             ?? throw new InvalidOperationException($"Saga not found: {correlationId}");
     }
 
-    public async Task SaveAsync(CheckoutSagaState saga)
+    public async Task SaveAsync(CheckoutSagaState saga, CancellationToken cancellationToken)
     {
         // Sagas are created only by TryStartAsync; this saves a transition of a loaded saga.
         var existing = await dbContext.CheckoutSagaStates
-            .FirstOrDefaultAsync(s => s.Id == saga.Id)
+            .FirstOrDefaultAsync(s => s.Id == saga.Id, cancellationToken)
             ?? throw new InvalidOperationException($"Saga not found: {saga.Id}");
 
         existing.StatusId = saga.StatusId;
@@ -29,7 +29,7 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
 
         try
         {
-            await dbContext.SaveChangesAsync();
+            await dbContext.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -49,19 +49,19 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
     }
 
-    public async Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId)
+    public async Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId, CancellationToken cancellationToken)
     {
         return await dbContext.CheckoutSagaStates
             .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.SourceEventId == sourceEventId);
+            .FirstOrDefaultAsync(s => s.SourceEventId == sourceEventId, cancellationToken);
     }
 
-    public async Task<bool> TryStartAsync(CheckoutSagaState saga)
+    public async Task<bool> TryStartAsync(CheckoutSagaState saga, CancellationToken cancellationToken)
     {
         var duplicate = await dbContext.CheckoutSagaStates
             .AsNoTracking()
             .AnyAsync(s => s.SourceEventId == saga.SourceEventId
-                || (s.CartId == saga.CartId && !CheckoutSagaState.FailedStatuses.Contains(s.StatusId)));
+                || (s.CartId == saga.CartId && !CheckoutSagaState.FailedStatuses.Contains(s.StatusId)), cancellationToken);
 
         if (duplicate)
         {
@@ -71,11 +71,11 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
 
         saga.UpdatedDate = DateTime.UtcNow;
-        await dbContext.CheckoutSagaStates.AddAsync(saga);
+        await dbContext.CheckoutSagaStates.AddAsync(saga, cancellationToken);
 
         try
         {
-            await dbContext.SaveChangesAsync();
+            await dbContext.SaveChangesAsync(cancellationToken);
             return true;
         }
         catch (DbUpdateException ex) when (IsUniqueViolationOn(ex, SagaUniqueIndexNames(dbContext.Model)))
@@ -98,18 +98,18 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId)
+    public async Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId, CancellationToken cancellationToken)
     {
         return await dbContext.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.Id == commandId)
             .Select(m => (OutboxMessageState?)m.State)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId)
+    public async Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId, CancellationToken cancellationToken)
     {
-        var row = await dbContext.Set<OutboxMessage>().FirstOrDefaultAsync(m => m.Id == commandId);
+        var row = await dbContext.Set<OutboxMessage>().FirstOrDefaultAsync(m => m.Id == commandId, cancellationToken);
 
         switch (row?.State)
         {

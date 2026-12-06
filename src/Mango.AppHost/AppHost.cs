@@ -1,4 +1,5 @@
 ﻿using Mango.AppHost;
+using Mango.Core.Hosting;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -12,7 +13,7 @@ var observability = builder.AddGrafanaObservability();
 var postgresPassword = builder.AddParameter("postgres-password", secret: true);
 var rabbitMqPassword = builder.AddParameter("rabbitmq-password", secret: true);
 
-var postgres = builder.AddPostgres("postgres", port: 5435, password: postgresPassword)
+var postgres = builder.AddPostgres(ResourceNames.Postgres, port: 5435, password: postgresPassword)
     // pgvector/pgvector ships stock PostgreSQL plus the "vector" extension, which
     // chatagentdb needs for its embedding index. The tag must track the same major
     // version Aspire would otherwise start (18): PostgreSQL cannot read a data
@@ -33,17 +34,17 @@ var postgres = builder.AddPostgres("postgres", port: 5435, password: postgresPas
     // data volume, so pass it as a server argument.
     .WithArgs("-c", "wal_level=logical");
 
-var productdb = postgres.AddDatabase("productdb");
-var orderdb = postgres.AddDatabase("orderdb");
-var paymentdb = postgres.AddDatabase("paymentdb");
-var coupondb = postgres.AddDatabase("coupondb");
-var identitydb = postgres.AddDatabase("identitydb");
-var openidentitydb = postgres.AddDatabase("openidentitydb");
-var shoppingcartdb = postgres.AddDatabase("shoppingcartdb");
-var sagaorchestratorsdb = postgres.AddDatabase("sagaorchestratorsdb");
-var chatagentdb = postgres.AddDatabase("chatagentdb");
+var productdb = postgres.AddDatabase(ResourceNames.Databases.Products);
+var orderdb = postgres.AddDatabase(ResourceNames.Databases.Orders);
+var paymentdb = postgres.AddDatabase(ResourceNames.Databases.Payments);
+var coupondb = postgres.AddDatabase(ResourceNames.Databases.Coupons);
+var identitydb = postgres.AddDatabase(ResourceNames.Databases.Identity);
+var openidentitydb = postgres.AddDatabase(ResourceNames.Databases.OpenIdentity);
+var shoppingcartdb = postgres.AddDatabase(ResourceNames.Databases.ShoppingCart);
+var sagaorchestratorsdb = postgres.AddDatabase(ResourceNames.Databases.SagaOrchestrators);
+var chatagentdb = postgres.AddDatabase(ResourceNames.Databases.ChatAgent);
 
-var rabbitMq = builder.AddRabbitMQ("eventbus", password: rabbitMqPassword)
+var rabbitMq = builder.AddRabbitMQ(ResourceNames.EventBus, password: rabbitMqPassword)
     .WithLifetime(ContainerLifetime.Persistent)
     // Stream retention is only meaningful if the log survives container recreation.
     .WithDataVolume("mango-rabbitmq-data")
@@ -70,10 +71,10 @@ if (!useOpenIddict && !identityType.Equals("Duende", StringComparison.OrdinalIgn
 // Only the selected identity provider is registered/started; every
 // consumer resolves the authority through identityRef below.
 var identityRef = useOpenIddict
-    ? builder.AddProject<Projects.OpenIdentity_App>("openidentity-app")
+    ? builder.AddProject<Projects.OpenIdentity_App>(ResourceNames.Services.OpenIdentityApp)
         .WaitFor(openidentitydb)
         .WithReference(openidentitydb)
-    : builder.AddProject<Projects.Identity_API>("identity-app")
+    : builder.AddProject<Projects.Identity_API>(ResourceNames.Services.IdentityApp)
         .WaitFor(identitydb)
         .WithReference(identitydb);
 
@@ -83,21 +84,21 @@ var identityEndpoint = identityRef.GetEndpoint(launchProfileName);
 
 // Products and Coupons validate access tokens like every other API: Products for its admin
 // writes and /api/settings, Coupons for every lookup and its admin endpoints.
-var products = builder.AddProject<Projects.Products_API>("products-api")
+var products = builder.AddProject<Projects.Products_API>(ResourceNames.Services.ProductsApi)
     .WaitFor(productdb).WithReference(productdb)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
 // The event bus brings OrderCancelledEvent, which gives a failed checkout's coupon use back.
-var coupon = builder.AddProject<Projects.Coupons_API>("coupons-api")
+var coupon = builder.AddProject<Projects.Coupons_API>(ResourceNames.Services.CouponsApi)
     .WaitFor(coupondb)
     .WithReference(coupondb)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
-var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>("shoppingcart-api")
+var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>(ResourceNames.Services.ShoppingCartApi)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WaitFor(shoppingcartdb)
     .WithReference(shoppingcartdb)
@@ -105,7 +106,7 @@ var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>("shoppingcart-a
     .WithReference(coupon)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
-var orders = builder.AddProject<Projects.Orders_API>("orders-api")
+var orders = builder.AddProject<Projects.Orders_API>(ResourceNames.Services.OrdersApi)
     .WaitFor(orderdb)
     .WaitFor(rabbitMq)
     .WithReference(orderdb)
@@ -113,7 +114,7 @@ var orders = builder.AddProject<Projects.Orders_API>("orders-api")
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
-var payments = builder.AddProject<Projects.Payments_API>("payments-api")
+var payments = builder.AddProject<Projects.Payments_API>(ResourceNames.Services.PaymentsApi)
     .WaitFor(paymentdb).WithReference(paymentdb)
     .WaitFor(rabbitMq)
     .WithReference(rabbitMq);
@@ -121,7 +122,7 @@ var payments = builder.AddProject<Projects.Payments_API>("payments-api")
 // Products and categories are replicated into chatagentdb over Debezium CDC rather
 // than fetched from products-api per chat turn, so the only reference needed here is
 // the event bus. Carts and coupons stay direct because those are transactional writes.
-var agentApp = builder.AddProject<Projects.ChatAgent_App>("chatagent-app")
+var agentApp = builder.AddProject<Projects.ChatAgent_App>(ResourceNames.Services.ChatAgentApp)
     .WithReference(chatagentdb).WaitFor(chatagentdb)
     .WithReference(rabbitMq).WaitFor(rabbitMq)
     .WithReference(identityRef).WaitFor(identityRef)
@@ -186,7 +187,7 @@ var debezium = builder.AddContainer("debezium", "debezium/server", "2.7.3.Final"
     .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_PORT", postgres.Resource.Port)
     .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_USER", "postgres")
     .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_PASSWORD", postgresPassword)
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_DBNAME", "productdb")
+    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_DBNAME", ResourceNames.Databases.Products)
     // RabbitMQ connection
     .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_HOST", rabbitMq.Resource.Name)
     .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_PORT", "5672")
@@ -194,7 +195,7 @@ var debezium = builder.AddContainer("debezium", "debezium/server", "2.7.3.Final"
     .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_PASSWORD", rabbitMqPassword);
 
 
-var webApp = builder.AddProject<Projects.Mango_Web>("mango-web")
+var webApp = builder.AddProject<Projects.Mango_Web>(ResourceNames.Services.MangoWeb)
     .WithReference(identityRef)
     .WithReference(products)
     .WithReference(shoppingcart)
@@ -218,14 +219,14 @@ else
         .WithEnvironment("IdentityServer__Clients__1__PostLogoutRedirectUris__0", $"{webApp.GetEndpoint("https")}/signout-callback-oidc");
 }
 
-var sagaOrchestrators = builder.AddProject<Projects.Mango_Orchestrators>("mango-saga-orchestrators")
+var sagaOrchestrators = builder.AddProject<Projects.Mango_Orchestrators>(ResourceNames.Services.SagaOrchestrators)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WaitFor(sagaorchestratorsdb).WithReference(sagaorchestratorsdb)
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
 
 
-var gateway = builder.AddProject<Projects.Mango_Gateway>("mango-gateway")
+var gateway = builder.AddProject<Projects.Mango_Gateway>(ResourceNames.Services.Gateway)
     .WithReference(products)
     .WithReference(orders)
     .WithReference(shoppingcart)

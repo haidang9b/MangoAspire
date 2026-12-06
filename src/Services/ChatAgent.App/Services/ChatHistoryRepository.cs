@@ -15,11 +15,11 @@ public class ChatHistoryRepository : IChatHistoryRepository
         _dbContext = dbContext;
     }
 
-    public async Task<PaginatedItems<ChatMessageDto>> GetRecentMessagesAsync(string userId, int pageSize = 10, int pageIndex = 1)
+    public async Task<PaginatedItems<ChatMessageDto>> GetRecentMessagesAsync(string userId, int pageSize, int pageIndex, CancellationToken cancellationToken)
     {
         var totalItems = await _dbContext.ChatMessages
             .Where(m => m.UserId == userId)
-            .CountAsync();
+            .CountAsync(cancellationToken);
 
         var skip = (Math.Max(0, pageIndex - 1)) * pageSize;
 
@@ -36,7 +36,7 @@ public class ChatHistoryRepository : IChatHistoryRepository
                 CreatedAt = m.CreatedAt
             })
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // Reverse to chronological order for display
         messages.Reverse();
@@ -44,19 +44,19 @@ public class ChatHistoryRepository : IChatHistoryRepository
         return new PaginatedItems<ChatMessageDto>(pageIndex, pageSize, totalItems, messages);
     }
 
-    public async Task AddMessageAsync(ChatMessage message)
+    public async Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken)
     {
         _dbContext.ChatMessages.Add(message);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task ClearHistoryAsync(string userId)
+    public async Task ClearHistoryAsync(string userId, CancellationToken cancellationToken)
     {
         var messages = await _dbContext.ChatMessages
             .Where(m => m.UserId == userId)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         _dbContext.ChatMessages.RemoveRange(messages);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

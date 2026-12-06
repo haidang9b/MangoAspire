@@ -1,7 +1,6 @@
 ﻿using Coupons.API.Routes;
 using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 
 namespace Coupons.API.Extensions;
 
@@ -33,13 +32,10 @@ public static class WebApplicationExtensions
         return app;
     }
 
+    /// <summary>Validates the settings, then migrates the database (shared routine).</summary>
     public static async Task<WebApplication> MigrateDatabaseAsync(this WebApplication app)
     {
-        using var scope = app.Services.CreateScope();
-
-        using var dbContext = scope.ServiceProvider.GetRequiredService<CouponDbContext>();
-        await dbContext.Database.MigrateAsync();
-
+        await app.MigrateDatabaseAsync<CouponDbContext>();
         return app;
     }
 }

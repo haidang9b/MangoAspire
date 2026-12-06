@@ -500,6 +500,14 @@ dotnet user-secrets --project src/Services/ChatAgent.App set "AIAgent:ModelId" "
 dotnet user-secrets --project src/Services/ChatAgent.App set "AIAgent:Embedding:DeploymentName" "text-embedding-3-small"
 ```
 
+`AIAgent:ApiKey`, `AIAgent:ApiUrl` (an absolute `http`/`https` URL) and `AIAgent:ModelId` are
+required and validated when the host starts: a missing one stops ChatAgent with an
+`OptionsValidationException` that names the key, before it migrates its database. Without them no
+model call can succeed (a blank `ModelId` already stopped registration inside Semantic Kernel).
+Validation never contacts the endpoint, so an unreachable one still starts and chat answers with its
+fallback. There is no keyless mode: a local model server that ignores keys still needs a non-empty
+placeholder `ApiKey` (REFACTOR-CONFIG-001).
+
 | Setting | Default | Notes |
 | --- | --- | --- |
 | `Embedding:Enabled` | `true` | `false` serves everything from full-text search |

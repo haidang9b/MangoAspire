@@ -1,4 +1,5 @@
 ﻿using EventBus.RabbitMQ;
+using Mango.Core.Hosting;
 using Mango.Orchestrators.IntegrationHandlers;
 
 namespace Mango.Orchestrators.Extensions;
@@ -12,7 +13,7 @@ public static class IntegrationEventsExtensions
         /// </summary>
         public IHostApplicationBuilder AddIntegrationEvents()
         {
-            builder.AddRabbitMQEventBus("eventbus")
+            builder.AddRabbitMQEventBus(ResourceNames.EventBus)
                 .AddSubscription<CartCheckedOutEvent, CartCheckedOutEventHandler>("carts.events")
                 .AddSubscription<OrderCreatedEvent, OrderCreatedEventHandler>("orders.events")
                 .AddSubscription<OrderCompletedEvent, OrderCompletedEventHandler>("orders.events")

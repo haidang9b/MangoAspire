@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Core.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace Identity.API.Data;
@@ -9,7 +10,9 @@ public class ApplicationDbContextFactory : IDesignTimeDbContextFactory<Applicati
     {
         var optionsBuilder = new DbContextOptionsBuilder<ApplicationDbContext>();
 
-        optionsBuilder.UseNpgsql("identitydb")
+        // Only `dotnet ef` uses this factory, and it never connects while adding a migration:
+        // the database name stands in for a connection string.
+        optionsBuilder.UseNpgsql(ResourceNames.Databases.Identity)
             .UseSnakeCaseNamingConvention();
 
         return new ApplicationDbContext(optionsBuilder.Options);

@@ -264,9 +264,10 @@ public class RestoreCartTests
             CheckedOutAt = Now.UtcDateTime
         };
         var handler = new CheckoutFailedEventHandler(sender.Object, NullLogger<CheckoutFailedEventHandler>.Instance);
+        using var consumerStopping = new CancellationTokenSource();
 
         // Act
-        await handler.HandleAsync(@event);
+        await handler.HandleAsync(@event, consumerStopping.Token);
 
         // Assert
         sender.Verify(s => s.SendAsync(It.Is<RestoreCart.Command>(c =>
@@ -276,7 +277,7 @@ public class RestoreCartTests
             && c.CouponCode == "SAVE10"
             && c.CheckedOutAt == @event.CheckedOutAt
             && c.Lines.Single().ProductId == @event.Items.Single().ProductId
-            && c.Lines.Single().Count == 2), It.IsAny<CancellationToken>()), Times.Once);
+            && c.Lines.Single().Count == 2), consumerStopping.Token), Times.Once);
     }
 
     [Fact]

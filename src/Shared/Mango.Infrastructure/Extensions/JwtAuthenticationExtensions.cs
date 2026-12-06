@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Mango.Infrastructure.Extensions;
@@ -21,7 +22,9 @@ public static class JwtAuthenticationExtensions
         /// <see cref="AuthPolicies"/> plus <see cref="AuthorizationOptionsExtensions.AdminPolicy"/>.
         /// The single place every API configures token validation.
         /// </summary>
-        /// <param name="configuration">Supplies <c>ServiceUrls:IdentityApp</c>.</param>
+        /// <param name="configuration">
+        /// Supplies <c>ServiceUrls:IdentityApp</c>, validated at startup (<c>AddServiceUrlsOptions</c>).
+        /// </param>
         /// <param name="audience">
         /// This API's own audience, one of <see cref="ApiAudiences"/>. A token whose <c>aud</c> does
         /// not name it is rejected with 401, whoever signed it.
@@ -30,13 +33,11 @@ public static class JwtAuthenticationExtensions
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(audience);
 
-            var serviceUrls = configuration.GetSection(ServiceUrlsOptions.SectionName).Get<ServiceUrlsOptions>()
-                ?? new ServiceUrlsOptions();
+            services.AddServiceUrlsOptions(configuration);
 
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
-                    options.Authority = serviceUrls.IdentityApp;
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
                         // Both providers name every API in a user token (Duende: one API resource
@@ -48,6 +49,12 @@ public static class JwtAuthenticationExtensions
                         ValidAudience = audience
                     };
                 });
+
+            // The authority comes from the validated options, so a malformed ServiceUrls:IdentityApp
+            // stops the service at startup instead of failing the first token validation.
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<IOptions<ServiceUrlsOptions>>((options, serviceUrls) =>
+                    options.Authority = serviceUrls.Value.IdentityApp);
 
             services.AddAuthorizationBuilder()
                 .AddPolicy(AuthPolicies.ApiScope, policy => policy.RequireMangoScope())

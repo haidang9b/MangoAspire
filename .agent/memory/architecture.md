@@ -33,7 +33,8 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
 ## Tests
 
 - `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Mango.Orchestrators.Tests`,
-  `Orders.API.Tests`, `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
+  `OpenIdentity.App.Tests` (options only so far), `Orders.API.Tests`, `Payments.API.Tests`,
+  `Products.API.Tests`, `ShoppingCart.API.Tests`.
 - `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry, publisher
   confirms and retries).
 - `tests/Mango.Infrastructure.Tests/`: shared infrastructure (the outbox), EF InMemory.
@@ -48,6 +49,33 @@ All use xUnit + Moq + Shouldly.
   - Rules, skills and agents live in `.claude/`.
   - `.github/instructions/` and `.github/agents/` are a generated Copilot mirror.
   - See `.agent/tools/harness.md`.
+
+## Configuration, names, cancellation (REFACTOR-CONFIG-001)
+
+- Options are `AddOptions<T>()` + data annotations + `ValidateOnStart()`; nested objects need
+  `[ValidateObjectMembers]` or `ValidateDataAnnotations` skips them. A type shared by two parents
+  (`SeedUserOptions`) cannot name its full key; the parent validates it (`IValidatableObject`). Registrations that receive an
+  `IConfiguration` use `.Bind(section)`, not `BindConfiguration` (their unit tests register none).
+  Shared: `AddServiceUrlsOptions` (idempotent, marker singleton) and `AddSeedUsersOptions` in
+  `Mango.Infrastructure`; `AbsoluteHttpUrlAttribute` in `Mango.Core.Options` (required + absolute
+  http/https). Consumers read `IOptions<T>`, never a second raw `.Get<T>()` at registration.
+- Every `Program.cs` migrates before `Run`, so the host's own start-up validation would come after
+  migrating and seeding: the shared `MigrateDatabaseAsync<TDbContext>()` (`Mango.Infrastructure`)
+  runs the `IAsyncStartupValidator` first. Each service's `MigrateDatabaseAsync()` is a
+  one-line call to it.
+- `ResourceNames` (namespace `Mango.Core.Hosting`) holds the Aspire resource names; the AppHost references
+  `Mango.Core` with `IsAspireProjectResource="false"`. Values must never change (a renamed database is
+  created empty on the shared volume); `ResourceNamesTests` pins them.
+- `IIntegrationEventHandler.HandleAsync(event, CancellationToken)` gets the consumer's stopping token.
+  A stop-caused `OperationCanceledException` is neither acked nor dead-lettered (queue) and neither
+  dead-lettered nor checkpointed (stream); a handler's own timeout is still a failure.
+- Routes bind the request token. Exceptions that pass `CancellationToken.None` because they change
+  something outside their transaction: the checkout route (coupon use counted in Coupons.API first),
+  OpenIdentity's role-delete cache invalidation, and ChatAgent's assistant-answer save (already in
+  the cached history). Migrations and seeding pass none too: before `Run`, `ApplicationStopping`
+  cannot fire. `TxBehavior` uses the execution strategy's token overload, so the retry delay is
+  cancellable. ASP.NET Core's exception-handler middleware answers an aborted
+  request's `OperationCanceledException` with 499 without calling `GlobalExceptionHandler`.
 
 ## Deliberate exceptions to the stated rules
 

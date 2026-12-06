@@ -27,7 +27,7 @@ public class SagaRepositoryTests
         var saga = NewSaga(cartId: Guid.NewGuid(), sourceEventId: Guid.NewGuid());
 
         // Act
-        var started = await _repository.TryStartAsync(saga);
+        var started = await _repository.TryStartAsync(saga, CancellationToken.None);
 
         // Assert
         started.ShouldBeTrue();
@@ -42,7 +42,7 @@ public class SagaRepositoryTests
         await SeedAsync(NewSaga(Guid.NewGuid(), sourceEventId, OrderStatus.Completed));
 
         // Act
-        var started = await _repository.TryStartAsync(NewSaga(Guid.NewGuid(), sourceEventId));
+        var started = await _repository.TryStartAsync(NewSaga(Guid.NewGuid(), sourceEventId), CancellationToken.None);
 
         // Assert
         started.ShouldBeFalse();
@@ -62,7 +62,7 @@ public class SagaRepositoryTests
         await SeedAsync(NewSaga(cartId, Guid.NewGuid(), status));
 
         // Act
-        var started = await _repository.TryStartAsync(NewSaga(cartId, Guid.NewGuid()));
+        var started = await _repository.TryStartAsync(NewSaga(cartId, Guid.NewGuid()), CancellationToken.None);
 
         // Assert
         started.ShouldBeFalse();
@@ -81,7 +81,7 @@ public class SagaRepositoryTests
         await SeedAsync(NewSaga(cartId, Guid.NewGuid(), status));
 
         // Act
-        var started = await _repository.TryStartAsync(NewSaga(cartId, Guid.NewGuid()));
+        var started = await _repository.TryStartAsync(NewSaga(cartId, Guid.NewGuid()), CancellationToken.None);
 
         // Assert
         started.ShouldBeTrue();
@@ -97,7 +97,7 @@ public class SagaRepositoryTests
         await SeedAsync(NewSaga(Guid.NewGuid(), Guid.NewGuid()));
 
         // Act
-        var found = await _repository.FindBySourceEventIdAsync(saga.SourceEventId!.Value);
+        var found = await _repository.FindBySourceEventIdAsync(saga.SourceEventId!.Value, CancellationToken.None);
 
         // Assert
         found.ShouldNotBeNull().Id.ShouldBe(saga.Id);
@@ -110,7 +110,7 @@ public class SagaRepositoryTests
         await SeedAsync(NewSaga(Guid.NewGuid(), Guid.NewGuid()));
 
         // Act
-        var found = await _repository.FindBySourceEventIdAsync(Guid.NewGuid());
+        var found = await _repository.FindBySourceEventIdAsync(Guid.NewGuid(), CancellationToken.None);
 
         // Assert
         found.ShouldBeNull();
@@ -126,7 +126,7 @@ public class SagaRepositoryTests
         await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
 
         // Act
-        var started = await _repository.TryStartAsync(saga);
+        var started = await _repository.TryStartAsync(saga, CancellationToken.None);
 
         // Assert: a later save on the same context writes nothing for the refused start.
         started.ShouldBeFalse();
@@ -144,7 +144,7 @@ public class SagaRepositoryTests
         await new DbContextOutbox(_dbContext).EnqueueAsync(command);
 
         // Act
-        var started = await _repository.TryStartAsync(saga);
+        var started = await _repository.TryStartAsync(saga, CancellationToken.None);
 
         // Assert
         started.ShouldBeTrue();
@@ -157,20 +157,20 @@ public class SagaRepositoryTests
         // Arrange
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
         await SeedAsync(saga);
-        var loaded = await _repository.GetAsync(saga.Id);
+        var loaded = await _repository.GetAsync(saga.Id, CancellationToken.None);
         loaded.StatusId = OrderStatus.Completed;
         await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
         _failNextSave.Exception = new DbUpdateConcurrencyException("xmin changed");
 
         // Act
-        var act = () => _repository.SaveAsync(loaded);
+        var act = () => _repository.SaveAsync(loaded, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
         _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
         await _dbContext.SaveChangesAsync();
         (await _dbContext.Set<OutboxMessage>().CountAsync()).ShouldBe(0);
-        (await _repository.GetAsync(saga.Id)).StatusId.ShouldBe(OrderStatus.Started);
+        (await _repository.GetAsync(saga.Id, CancellationToken.None)).StatusId.ShouldBe(OrderStatus.Started);
     }
 
     [Fact]
@@ -180,19 +180,19 @@ public class SagaRepositoryTests
         // has the same deterministic Id, so Postgres refuses it on the primary key.
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
         await SeedAsync(saga);
-        var loaded = await _repository.GetAsync(saga.Id);
+        var loaded = await _repository.GetAsync(saga.Id, CancellationToken.None);
         loaded.StatusId = OrderStatus.Completed;
         await new DbContextOutbox(_dbContext).EnqueueAsync(StepCommand(saga.Id));
         _failNextSave.Exception = UniqueViolation(OutboxPrimaryKey());
 
         // Act
-        var act = () => _repository.SaveAsync(loaded);
+        var act = () => _repository.SaveAsync(loaded, CancellationToken.None);
 
         // Assert: reported like a stale xmin, so the orchestrator reloads and finds the replay.
         var exception = await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
         exception.InnerException.ShouldBeOfType<DbUpdateException>();
         _dbContext.ChangeTracker.Entries().ShouldBeEmpty();
-        (await _repository.GetAsync(saga.Id)).StatusId.ShouldBe(OrderStatus.Started);
+        (await _repository.GetAsync(saga.Id, CancellationToken.None)).StatusId.ShouldBe(OrderStatus.Started);
     }
 
     [Fact]
@@ -201,13 +201,13 @@ public class SagaRepositoryTests
         // Arrange
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
         await SeedAsync(saga);
-        var loaded = await _repository.GetAsync(saga.Id);
+        var loaded = await _repository.GetAsync(saga.Id, CancellationToken.None);
         loaded.StatusId = OrderStatus.Completed;
         var failure = new DbUpdateException("connection reset");
         _failNextSave.Exception = failure;
 
         // Act
-        var act = () => _repository.SaveAsync(loaded);
+        var act = () => _repository.SaveAsync(loaded, CancellationToken.None);
 
         // Assert
         (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
@@ -224,13 +224,13 @@ public class SagaRepositoryTests
         // unique violation is an integrity error and must not be retried as a lost race.
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
         await SeedAsync(saga);
-        var loaded = await _repository.GetAsync(saga.Id);
+        var loaded = await _repository.GetAsync(saga.Id, CancellationToken.None);
         loaded.StatusId = OrderStatus.Completed;
         var failure = UniqueViolation(constraintName);
         _failNextSave.Exception = failure;
 
         // Act
-        var act = () => _repository.SaveAsync(loaded);
+        var act = () => _repository.SaveAsync(loaded, CancellationToken.None);
 
         // Assert
         (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
@@ -243,7 +243,7 @@ public class SagaRepositoryTests
         var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
 
         // Act
-        var act = () => _repository.SaveAsync(saga);
+        var act = () => _repository.SaveAsync(saga, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<InvalidOperationException>();
@@ -262,7 +262,7 @@ public class SagaRepositoryTests
         _failNextSave.Exception = UniqueViolation(SagaUniqueIndex(indexedProperty));
 
         // Act
-        var started = await _repository.TryStartAsync(saga);
+        var started = await _repository.TryStartAsync(saga, CancellationToken.None);
 
         // Assert
         started.ShouldBeFalse();
@@ -284,7 +284,7 @@ public class SagaRepositoryTests
         _failNextSave.Exception = failure;
 
         // Act
-        var act = () => _repository.TryStartAsync(saga);
+        var act = () => _repository.TryStartAsync(saga, CancellationToken.None);
 
         // Assert
         (await act.ShouldThrowAsync<DbUpdateException>()).ShouldBeSameAs(failure);
@@ -384,12 +384,12 @@ public class SagaRepositoryTests
         var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, state);
         await using var dbContext = SharedContext(root, databaseName);
         var repository = new SagaRepository(dbContext);
-        var saga = await repository.GetAsync(sagaId);
+        var saga = await repository.GetAsync(sagaId, CancellationToken.None);
 
         // Act
-        var result = await repository.DiscardUnsentCommandAsync(commandId);
+        var result = await repository.DiscardUnsentCommandAsync(commandId, CancellationToken.None);
         saga.StatusId = OrderStatus.TimedOut;
-        await repository.SaveAsync(saga);
+        await repository.SaveAsync(saga, CancellationToken.None);
 
         // Assert
         result.Outcome.ShouldBe(UnsentCommand.Discarded);
@@ -408,11 +408,11 @@ public class SagaRepositoryTests
         var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, state, attempts, "Broker unreachable");
         await using var dbContext = SharedContext(root, databaseName);
         var repository = new SagaRepository(dbContext);
-        var saga = await repository.GetAsync(sagaId);
+        var saga = await repository.GetAsync(sagaId, CancellationToken.None);
 
         // Act
-        var result = await repository.DiscardUnsentCommandAsync(commandId);
-        await repository.SaveAsync(saga);
+        var result = await repository.DiscardUnsentCommandAsync(commandId, CancellationToken.None);
+        await repository.SaveAsync(saga, CancellationToken.None);
 
         // Assert
         result.ShouldBe(new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, attempts, "Broker unreachable"));
@@ -429,7 +429,7 @@ public class SagaRepositoryTests
         await using var dbContext = SharedContext(root, databaseName);
 
         // Act
-        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(commandId);
+        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(commandId, CancellationToken.None);
         await dbContext.SaveChangesAsync();
 
         // Assert
@@ -449,7 +449,7 @@ public class SagaRepositoryTests
         await using var dbContext = SharedContext(root, databaseName);
 
         // Act
-        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(stored ? commandId : Guid.NewGuid());
+        var result = await new SagaRepository(dbContext).DiscardUnsentCommandAsync(stored ? commandId : Guid.NewGuid(), CancellationToken.None);
 
         // Assert
         result.Outcome.ShouldBe(UnsentCommand.AlreadySent);
@@ -464,8 +464,8 @@ public class SagaRepositoryTests
         var (sagaId, commandId) = await SeedSagaWithCommandAsync(root, databaseName, OutboxMessageState.Pending);
         await using var dbContext = SharedContext(root, databaseName);
         var repository = new SagaRepository(dbContext);
-        var saga = await repository.GetAsync(sagaId);
-        await repository.DiscardUnsentCommandAsync(commandId);
+        var saga = await repository.GetAsync(sagaId, CancellationToken.None);
+        await repository.DiscardUnsentCommandAsync(commandId, CancellationToken.None);
         saga.StatusId = OrderStatus.TimedOut;
 
         await using (var relay = SharedContext(root, databaseName))
@@ -477,7 +477,7 @@ public class SagaRepositoryTests
         }
 
         // Act
-        var act = () => repository.SaveAsync(saga);
+        var act = () => repository.SaveAsync(saga, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
@@ -498,8 +498,8 @@ public class SagaRepositoryTests
         var repository = new SagaRepository(dbContext);
 
         // Act
-        var stored = await repository.FindCommandStateAsync(commandId);
-        var missing = await repository.FindCommandStateAsync(Guid.NewGuid());
+        var stored = await repository.FindCommandStateAsync(commandId, CancellationToken.None);
+        var missing = await repository.FindCommandStateAsync(Guid.NewGuid(), CancellationToken.None);
 
         // Assert
         stored.ShouldBe(OutboxMessageState.Pending);

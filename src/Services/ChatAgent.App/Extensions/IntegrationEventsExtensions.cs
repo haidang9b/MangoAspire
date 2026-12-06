@@ -1,6 +1,7 @@
 ﻿using ChatAgent.App.Cdc;
 using ChatAgent.App.IntegrationHandlers;
 using EventBus.RabbitMQ;
+using Mango.Core.Hosting;
 
 namespace ChatAgent.App.Extensions;
 
@@ -21,7 +22,7 @@ public static class IntegrationEventsExtensions
     /// </remarks>
     public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplicationBuilder builder)
     {
-        builder.AddRabbitMQEventBus("eventbus")
+        builder.AddRabbitMQEventBus(ResourceNames.EventBus)
             .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream")
             .AddStreamSubscription<CatalogTypeCdcEvent, CatalogTypeCdcEventHandler>("mango.cdc.stream");
 

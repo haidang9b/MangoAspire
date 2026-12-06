@@ -32,6 +32,12 @@
   `AspireUseCliBundle` stays `false`; that keeps the dashboard inside NuGet audit, which is how its
   critical advisory surfaced. `ASPIRE010` (CLI bundle off) is suppressed in the AppHost for this
   reason; switching to the CLI bundle would take the dashboard out of NuGet audit.
+- **.NET 11 package pruning:** `Microsoft.Extensions.Options` (incl. `[ValidateObjectMembers]`) is
+  available to plain `net11.0` libraries without a package; referencing it raises NU1510.
+  `Microsoft.Extensions.Options.DataAnnotations` is not (EventBus.RabbitMQ references it). A plain
+  test project that references a web project does not inherit the web SDK's pruning: NuGet audit then
+  flags transitive `System.Security.Cryptography.Xml`/`.Pkcs` 10.0.x (NU1903) unless the test project
+  declares `<FrameworkReference Include="Microsoft.AspNetCore.App" />` (OpenIdentity.App.Tests).
 - **Shared libraries take ASP.NET Core via `<FrameworkReference Include="Microsoft.AspNetCore.App" />`**
   (`Mango.Infrastructure`). The legacy `Microsoft.AspNetCore.Http*` 2.3.x NuGet packages are a
   trap: even the newest 2.3.14 pulls `Microsoft.AspNetCore.WebUtilities` 2.3.13, below the

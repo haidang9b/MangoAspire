@@ -1,4 +1,5 @@
-﻿using Mango.Orchestrators.Data;
+﻿using Mango.Core.Hosting;
+using Mango.Orchestrators.Data;
 using Mango.ServiceDefaults;
 
 namespace Mango.Orchestrators.Extensions;
@@ -11,7 +12,7 @@ public static class WebApplicationBuilderExtensions
         {
             builder.AddServiceDefaults();
 
-            builder.AddNpgsqlDataSource(connectionName: "sagaorchestratorsdb");
+            builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.SagaOrchestrators);
 
             builder.Services.AddServices(builder.Configuration);
 

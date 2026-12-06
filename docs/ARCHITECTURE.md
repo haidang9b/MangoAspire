@@ -84,7 +84,8 @@ flowchart TD
 - **Mutually exclusive providers**: `Mango.AppHost` starts exactly one, selected by the `IdentityType` setting (`Duende` — the default — or `OpenIddict`). An unrecognised value fails fast at startup. Every consumer resolves the authority from the selected provider's endpoint via `ServiceUrls__IdentityApp`, so no service hardcodes an identity URL.
 - **OpenID Connect (OIDC)**: Used for secure communication between the frontends and microservices.
 - **Token-Based Auth**: Bearer tokens handling access control. Authorization policies split the `scope` claim on whitespace so they hold under either provider's claim format. Each API also checks that the token's audience (`aud`) names it.
-- **Shared seed accounts**: `Mango.Core.Options.SeedUsersOptions` is bound by both providers with fixed IDs, keeping the OIDC `sub` claim stable across a provider switch.
+- **Shared seed accounts**: `Mango.Core.Options.SeedUsersOptions` is bound by both providers with fixed IDs, keeping the OIDC `sub` claim stable across a provider switch. Both register it with `AddSeedUsersOptions`, which validates every account's `Id`, `UserName`, `Password` and `Role` at startup and names the exact key (`SeedUsers:Admin:Password is required.`).
+- **Seeded OpenIddict clients**: `OpenIdentity.App` binds `OpenIddict:Clients` to `OpenIddictClientsOptions`, validated at startup: the `MangoWeb` and `MangoServices` secrets are required at every start (not only when the client is first created), and besides the two secrets, the client ids (`mango`, `mango-spa`, `mango-services` by default) must not be blank and every redirect and post-logout URI must be an absolute `http`/`https` URL.
 
 See [Architecture Overview](architecture/overview.md#identity-provider-switch) for the full switch behaviour.
 
@@ -109,16 +110,21 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 ### 5. Database Strategy
 - **Database-per-Service**: Each microservice owns its data and schema.
 - **PostgreSQL**: The primary relational database engine.
-- **Entity Framework Core**: ORM for data access, using Code-First migrations.
+- **Entity Framework Core**: ORM for data access, using Code-First migrations. Every service migrates through one `MigrateDatabaseAsync<TDbContext>()` (`Mango.Infrastructure`), called from `Program.cs` before `Run`.
 
-### 6. AI Integration
+### 6. Configuration and cancellation
+- **Settings are validated at startup**: options types are registered with `AddOptions<T>()`, data annotations and `ValidateOnStart()` (`EventBus`, `EventBus:Stream`, `ServiceUrls`, `AIAgent`, `SeedUsers`, `OpenIddict:Clients`, `Outbox`, `SagaTimeout`). The shared `MigrateDatabaseAsync` runs that validation before it migrates, so a missing or malformed setting stops a service, with a message naming the key, before it touches its database.
+- **Shared resource names**: `Mango.Core.Hosting.ResourceNames` names the event-bus connection, the databases and the project resources once, for the AppHost and the services.
+- **Cancellation tokens**: event handlers receive the consumer's stopping token and every Minimal API route the request's token; both flow through the mediator to EF Core and to outbound Refit calls. The checkout runs to the end regardless, because it counts the coupon use in Coupons.API before its own commit; migrations and seeding run before `Run`, where no stopping token can fire yet, so they pass none.
+
+### 7. AI Integration
 - **ChatAgent.App**: A dedicated service for AI-powered interactions, utilizing **Semantic Kernel** to provide intelligent responses to user queries and conversation history persistence.
 - **Local read-model, not cross-service calls**: products and categories are replicated into `chatagentdb` over Debezium CDC, so a chat turn never blocks on Products.API. Carts and coupons remain live HTTP calls because they are transactional writes.
 - **Retrieval**: products, categories and markdown store documents share one pgvector index. Search is semantic when embeddings are configured and Postgres full-text search when they are not — `chatagentdb` therefore runs on the `pgvector/pgvector` image.
 - **Guardrails**: a cheap relevance check runs before the agent (blocking off-topic questions and prompt injection before any tool executes), and every drafted answer is verified against the captured tool results before the customer sees it.
 - See [ChatAgent Retrieval and Guardrails](CHAT_AGENT_RAG.md).
 
-### 7. Observability
+### 8. Observability
 - **OpenTelemetry**: Built-in logging, metrics, and distributed tracing, configured once in `Mango.ServiceDefaults`.
 - **Two backends in parallel**: every service exports to the **Aspire Dashboard** (all three signals) and to an **OpenTelemetry Collector** (logs and metrics), which fans out to **Loki** and **Prometheus** behind **Grafana** on port 3000.
 - **Why both**: the Aspire dashboard is in-memory and resets with the AppHost; the Grafana stack persists history and is queryable with LogQL/PromQL.

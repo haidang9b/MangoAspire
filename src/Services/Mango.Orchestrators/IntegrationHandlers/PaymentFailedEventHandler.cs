@@ -5,10 +5,10 @@ public class PaymentFailedEventHandler(
     ILogger<PaymentFailedEventHandler> logger
 ) : IIntegrationEventHandler<PaymentFailedEvent>
 {
-    public async Task HandleAsync(PaymentFailedEvent @event)
+    public async Task HandleAsync(PaymentFailedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling PaymentFailedEvent: {CorrelationId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
-        await orchestrator.OnPaymentFailedAsync(@event);
+        await orchestrator.OnPaymentFailedAsync(@event, cancellationToken);
     }
 }

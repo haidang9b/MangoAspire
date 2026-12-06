@@ -38,7 +38,7 @@ app.MapGroup("/api")
 ## Security Overview
 Every business API validates bearer tokens through one shared extension, `AddMangoJwtAuthentication(configuration, audience)` in `Mango.Infrastructure/Extensions/JwtAuthenticationExtensions.cs`, paired with `UseAuthentication()` / `UseAuthorization()` in the service's `UseApiPipeline()`. Do not configure `AddJwtBearer` or authorization policies per service.
 
-The JWT `Authority` is never hardcoded. The extension reads it from `ServiceUrls:IdentityApp`, which `Mango.AppHost` sets to the endpoint of whichever provider the `IdentityType` switch selected — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). A service that validates tokens needs `.WithReference(identityRef)` and `ServiceUrls__IdentityApp` in `AppHost.cs`.
+The JWT `Authority` is never hardcoded. The extension reads it from `ServiceUrls:IdentityApp` (validated at startup as an absolute `http`/`https` URL, so a malformed value stops the service), which `Mango.AppHost` sets to the endpoint of whichever provider the `IdentityType` switch selected — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). A service that validates tokens needs `.WithReference(identityRef)` and `ServiceUrls__IdentityApp` in `AppHost.cs`.
 
 ### Shared policies
 Policy names are constants in `Mango.Core.Auth.AuthPolicies`; role names are in `Mango.Core.Auth.AuthRoles`.

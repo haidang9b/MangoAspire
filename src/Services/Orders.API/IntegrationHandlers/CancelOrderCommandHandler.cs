@@ -7,7 +7,7 @@ public class CancelOrderCommandHandler(
     ILogger<CancelOrderCommandHandler> logger
 ) : IIntegrationEventHandler<CancelOrderCommand>
 {
-    public async Task HandleAsync(CancelOrderCommand @event)
+    public async Task HandleAsync(CancelOrderCommand @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CancelOrderCommand: {OrderId}", @event.OrderId);
 
@@ -17,6 +17,6 @@ public class CancelOrderCommandHandler(
             CorrelationId = @event.CorrelationId,
             OrderId = @event.OrderId,
             CancelReason = @event.Reason
-        });
+        }, cancellationToken);
     }
 }

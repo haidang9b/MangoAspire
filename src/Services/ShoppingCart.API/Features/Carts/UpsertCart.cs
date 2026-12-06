@@ -91,7 +91,7 @@ public class UpsertCart
                     ProductId = request.Cart.ProductId,
                     Count = request.Cart.Count
                 };
-                await dbContext.CartDetails.AddAsync(newDetails);
+                await dbContext.CartDetails.AddAsync(newDetails, cancellationToken);
 
                 // PostgreSQL aborts the transaction on the unique violation handled below. Rolling
                 // back to this savepoint makes it usable again for the recovery. EF opens an
@@ -158,7 +158,7 @@ public class UpsertCart
                     Count = request.Cart.Count
 
                 };
-                await dbContext.CartDetails.AddAsync(newDetails);
+                await dbContext.CartDetails.AddAsync(newDetails, cancellationToken);
             }
             else
             {

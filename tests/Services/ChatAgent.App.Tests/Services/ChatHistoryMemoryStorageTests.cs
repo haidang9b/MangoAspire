@@ -32,8 +32,8 @@ public class ChatHistoryMemoryStorageTests
     public ChatHistoryMemoryStorageTests()
     {
         _repository
-            .Setup(x => x.GetRecentMessagesAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>()))
-            .ReturnsAsync((string userId, int pageSize, int pageIndex) => new PaginatedItems<ChatMessageDto>(
+            .Setup(x => x.GetRecentMessagesAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string userId, int pageSize, int pageIndex, CancellationToken _) => new PaginatedItems<ChatMessageDto>(
                 pageIndex,
                 pageSize,
                 2,
@@ -61,7 +61,7 @@ public class ChatHistoryMemoryStorageTests
 
     private void VerifyLoads(string userId, int times)
         => _repository.Verify(
-            x => x.GetRecentMessagesAsync(userId, It.IsAny<int>(), It.IsAny<int>()),
+            x => x.GetRecentMessagesAsync(userId, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
             Times.Exactly(times));
 
     [Fact]
@@ -71,8 +71,8 @@ public class ChatHistoryMemoryStorageTests
         using var storage = CreateStorage();
 
         // Act
-        var first = await storage.GetChatHistoryAsync("user-1");
-        var second = await storage.GetChatHistoryAsync("user-1");
+        var first = await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
+        var second = await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
         second.ShouldBeSameAs(first);
@@ -86,10 +86,10 @@ public class ChatHistoryMemoryStorageTests
         using var storage = CreateStorage(new ChatHistoryOptions { PromptTurns = 6 });
 
         // Act
-        var history = await storage.GetChatHistoryAsync("user-1");
+        var history = await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
-        _repository.Verify(x => x.GetRecentMessagesAsync("user-1", 12, 1), Times.Once);
+        _repository.Verify(x => x.GetRecentMessagesAsync("user-1", 12, 1, It.IsAny<CancellationToken>()), Times.Once);
         history.Select(m => m.Role).ShouldBe([AuthorRole.System, AuthorRole.User, AuthorRole.Assistant]);
         history[0].Content.ShouldBe("You are Mango AI.");
     }
@@ -100,7 +100,7 @@ public class ChatHistoryMemoryStorageTests
         // Arrange
         // Paginate never returns fewer than 10 rows, whatever page size is asked for.
         _repository
-            .Setup(x => x.GetRecentMessagesAsync("user-1", It.IsAny<int>(), It.IsAny<int>()))
+            .Setup(x => x.GetRecentMessagesAsync("user-1", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaginatedItems<ChatMessageDto>(
                 1,
                 10,
@@ -114,7 +114,7 @@ public class ChatHistoryMemoryStorageTests
         using var storage = CreateStorage(new ChatHistoryOptions { PromptTurns = 2 });
 
         // Act
-        var history = await storage.GetChatHistoryAsync("user-1");
+        var history = await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
         history.Select(m => m.Content).ShouldBe(["You are Mango AI.", "m7", "m8", "m9", "m10"]);
@@ -125,11 +125,11 @@ public class ChatHistoryMemoryStorageTests
     {
         // Arrange
         using var storage = CreateStorage(new ChatHistoryOptions { CacheSizeLimit = 1 });
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Act
-        var firstLoad = await storage.GetChatHistoryAsync("user-2");
-        await storage.GetChatHistoryAsync("user-2");
+        var firstLoad = await storage.GetChatHistoryAsync("user-2", CancellationToken.None);
+        await storage.GetChatHistoryAsync("user-2", CancellationToken.None);
 
         // Assert
         // The full cache refused the entry, so the second call had to read the database again;
@@ -145,11 +145,11 @@ public class ChatHistoryMemoryStorageTests
         // Default options: a 30-minute sliding expiry.
         var clock = new ManualTimeProvider();
         using var storage = CreateStorage(timeProvider: clock);
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Act
         clock.Advance(TimeSpan.FromMinutes(31));
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
         VerifyLoads("user-1", 2);
@@ -161,13 +161,13 @@ public class ChatHistoryMemoryStorageTests
         // Arrange
         var clock = new ManualTimeProvider();
         using var storage = CreateStorage(timeProvider: clock);
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Act
         clock.Advance(TimeSpan.FromMinutes(20));
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
         clock.Advance(TimeSpan.FromMinutes(20));
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
         // Forty minutes after the first load, but never more than twenty since the last turn.
@@ -196,14 +196,14 @@ public class ChatHistoryMemoryStorageTests
     {
         // Arrange
         using var storage = CreateStorage();
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Act
-        await storage.ClearHistoryAsync("user-1");
-        await storage.GetChatHistoryAsync("user-1");
+        await storage.ClearHistoryAsync("user-1", CancellationToken.None);
+        await storage.GetChatHistoryAsync("user-1", CancellationToken.None);
 
         // Assert
-        _repository.Verify(x => x.ClearHistoryAsync("user-1"), Times.Once);
+        _repository.Verify(x => x.ClearHistoryAsync("user-1", It.IsAny<CancellationToken>()), Times.Once);
         VerifyLoads("user-1", 2);
     }
 }

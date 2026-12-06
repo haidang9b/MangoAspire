@@ -1,4 +1,6 @@
-﻿namespace EventBus.RabbitMQ;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace EventBus.RabbitMQ;
 
 /// <summary>
 /// Event types bound to replayable stream logs, populated by
@@ -16,13 +18,17 @@ public class StreamSubscriptionInfo
     public List<(string StreamName, Type EventType)> EventTypes { get; } = [];
 }
 
-/// <summary>Tuning for the stream consume loop, bound from the <c>EventBus:Stream</c> section.</summary>
+/// <summary>
+/// Tuning for the stream consume loop, bound from the <c>EventBus:Stream</c> section and validated
+/// at startup.
+/// </summary>
 public class StreamConsumerOptions
 {
     /// <summary>
     /// Unacked-message window. Streams require a non-zero prefetch — the broker refuses
     /// <c>basic.consume</c> without one — unlike classic queues, which this codebase leaves unset.
     /// </summary>
+    [Range(1, ushort.MaxValue, ErrorMessage = "EventBus:Stream:PrefetchCount must be at least 1: the broker refuses a stream consumer without a prefetch.")]
     public ushort PrefetchCount { get; set; } = 100;
 
     /// <summary>
@@ -30,12 +36,14 @@ public class StreamConsumerOptions
     /// reprocessing after a crash; higher means fewer writes. Re-processing is harmless because
     /// handlers fence on the source LSN.
     /// </summary>
+    [Range(1, int.MaxValue, ErrorMessage = "EventBus:Stream:CheckpointEveryMessages must be at least 1.")]
     public int CheckpointEveryMessages { get; set; } = 50;
 
     /// <summary>
     /// Time-based checkpoint, so a stream that goes quiet still persists its position rather
     /// than leaving the last few messages to be replayed on the next restart.
     /// </summary>
+    [PositiveTimeSpan(ErrorMessage = "EventBus:Stream:CheckpointInterval must be positive.")]
     public TimeSpan CheckpointInterval { get; set; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
@@ -43,5 +51,6 @@ public class StreamConsumerOptions
     /// A stream has no redelivery — an ack only advances the reader — so a transient failure
     /// has to be retried in process or the record is gone from the read-model for good.
     /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "EventBus:Stream:HandlerRetryCount must be 0 or more.")]
     public int HandlerRetryCount { get; set; } = 5;
 }

@@ -13,7 +13,7 @@ public class OrderCancelledEventHandler(
     ILogger<OrderCancelledEventHandler> logger
 ) : IIntegrationEventHandler<OrderCancelledEvent>
 {
-    public async Task HandleAsync(OrderCancelledEvent @event)
+    public async Task HandleAsync(OrderCancelledEvent @event, CancellationToken cancellationToken)
     {
         // Orders created before BUG-COUPON-001 carry no cart id, and their checkouts counted no use;
         // an order without a coupon has nothing to give back. Neither is an error.
@@ -31,6 +31,6 @@ public class OrderCancelledEventHandler(
             Id = @event.Id,
             CartId = cartId,
             CouponCode = @event.CouponCode
-        });
+        }, cancellationToken);
     }
 }

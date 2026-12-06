@@ -22,24 +22,24 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
         _logger = logger;
     }
 
-    public async Task HandleAsync(ProductCdcEvent cdcEvent)
+    public async Task HandleAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Handling CDC event for ProductId: {ProductId}", cdcEvent.ProductId);
 
         if (cdcEvent.IsDeleted)
         {
-            await HandleDeleteAsync(cdcEvent);
+            await HandleDeleteAsync(cdcEvent, cancellationToken);
         }
         else
         {
-            await HandleUpsertAsync(cdcEvent);
+            await HandleUpsertAsync(cdcEvent, cancellationToken);
         }
     }
 
-    private async Task HandleUpsertAsync(ProductCdcEvent cdcEvent)
+    private async Task HandleUpsertAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var existingProduct = await _dbContext.Products
-            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId);
+            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId, cancellationToken);
 
         if (existingProduct == null)
         {
@@ -84,7 +84,7 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
             _logger.LogInformation("CDC: Updated product {ProductId} - {ProductName}", cdcEvent.ProductId, cdcEvent.Name);
         }
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
@@ -93,10 +93,10 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
     /// Carts that already reference the product keep rendering it; <c>UpsertCart</c> is what
     /// refuses to add a delisted one.
     /// </summary>
-    private async Task HandleDeleteAsync(ProductCdcEvent cdcEvent)
+    private async Task HandleDeleteAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var product = await _dbContext.Products
-            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId);
+            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId, cancellationToken);
 
         if (product == null)
         {
@@ -115,7 +115,7 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
         product.SourceLsn = cdcEvent.SourceLsn;
         product.SourceTimestamp = cdcEvent.SourceTimestamp;
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
         _logger.LogInformation("CDC: Deleted product {ProductId}", cdcEvent.ProductId);
     }
 }

@@ -6,7 +6,7 @@ namespace ChatAgent.App.Services.Interfaces;
 
 public interface IChatHistoryRepository
 {
-    Task<PaginatedItems<ChatMessageDto>> GetRecentMessagesAsync(string userId, int pageSize = 10, int pageIndex = 1);
-    Task AddMessageAsync(ChatMessage message);
-    Task ClearHistoryAsync(string userId);
+    Task<PaginatedItems<ChatMessageDto>> GetRecentMessagesAsync(string userId, int pageSize, int pageIndex, CancellationToken cancellationToken);
+    Task AddMessageAsync(ChatMessage message, CancellationToken cancellationToken);
+    Task ClearHistoryAsync(string userId, CancellationToken cancellationToken);
 }

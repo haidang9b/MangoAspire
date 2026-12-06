@@ -150,7 +150,7 @@ public record ProductCdcEvent : CdcIntegrationEvent
 **Handler registration (`AddIntegrationEvents()` in `Extensions/IntegrationEventsExtensions.cs`)** — `AddStreamSubscription`, not `AddSubscription`:
 
 ```csharp
-builder.AddRabbitMQEventBus("eventbus")
+builder.AddRabbitMQEventBus(ResourceNames.EventBus)
     .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream");
 ```
 

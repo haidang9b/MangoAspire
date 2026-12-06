@@ -44,7 +44,8 @@ public class AgentServiceHistoryTests
     /// </summary>
     private sealed class HistoryMutatingChatService(
         string reply = "We are open 10:00 to 22:00.",
-        IReadOnlyDictionary<string, object?>? replyMetadata = null) : IChatCompletionService
+        IReadOnlyDictionary<string, object?>? replyMetadata = null,
+        Action? onCall = null) : IChatCompletionService
     {
         public IReadOnlyDictionary<string, object?> Attributes => new Dictionary<string, object?>();
 
@@ -61,6 +62,7 @@ public class AgentServiceHistoryTests
             Kernel? kernel = null,
             CancellationToken cancellationToken = default)
         {
+            onCall?.Invoke();
             Received = chatHistory;
             ReceivedMessages = [.. chatHistory];
             ReceivedSettings = executionSettings;
@@ -146,24 +148,35 @@ public class AgentServiceHistoryTests
 
         public List<(ChatMessageRole Role, string Content, ReviewVerdictKind? Verdict)> Saved { get; } = [];
 
-        public Task<ChatHistory> GetChatHistoryAsync(string userId) => Task.FromResult(History);
+        /// <summary>The token each save received, in the order of <see cref="Saved"/>.</summary>
+        public List<CancellationToken> SavedTokens { get; } = [];
+
+        public CancellationToken LoadToken { get; private set; }
+
+        public Task<ChatHistory> GetChatHistoryAsync(string userId, CancellationToken cancellationToken)
+        {
+            LoadToken = cancellationToken;
+            return Task.FromResult(History);
+        }
 
         public Task SaveMessageAsync(
             string userId,
             ChatMessageRole role,
             string content,
-            ReviewVerdictKind? reviewVerdict = null)
+            ReviewVerdictKind? reviewVerdict,
+            CancellationToken cancellationToken)
         {
             // Locked so the concurrent-turns test can share one storage.
             lock (Saved)
             {
                 Saved.Add((role, content, reviewVerdict));
+                SavedTokens.Add(cancellationToken);
             }
 
             return Task.CompletedTask;
         }
 
-        public Task ClearHistoryAsync(string userId) => Task.CompletedTask;
+        public Task ClearHistoryAsync(string userId, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private static async Task<string> DrainAsync(IAsyncEnumerable<string> chunks)
@@ -222,6 +235,27 @@ public class AgentServiceHistoryTests
         storage.Saved[0].Role.ShouldBe(ChatMessageRole.User);
         storage.Saved[1].Role.ShouldBe(ChatMessageRole.Assistant);
         storage.Saved[1].Content.ShouldBe("We are open 10:00 to 22:00.");
+    }
+
+    [Fact]
+    public async Task ChatStreamingAsync_When_TheCustomerLeavesAfterTheDraft_Then_TheAnswerIsStillSaved()
+    {
+        // Arrange - REFACTOR-CONFIG-001: the customer closes the widget while the answer is drafted.
+        using var request = new CancellationTokenSource();
+        var chatService = new HistoryMutatingChatService(onCall: request.Cancel);
+        var storage = new FakeHistoryStorage();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => DrainAsync(CreateAgentService(chatService, storage)
+            .ChatStreamingAsync("user-1", new PromptRequestDto { Content = "what time do you open?" }, request.Token)));
+
+        // Assert - the history load and the question take the request token; the answer, already in
+        // the cached history, is saved with none, so the database cannot fall a turn behind the cache.
+        storage.LoadToken.ShouldBe(request.Token);
+        storage.Saved.Select(s => s.Role).ShouldBe([ChatMessageRole.User, ChatMessageRole.Assistant]);
+        storage.SavedTokens[0].ShouldBe(request.Token);
+        storage.SavedTokens[1].ShouldBe(CancellationToken.None);
+        storage.History[^1].Content.ShouldBe(storage.Saved[1].Content);
     }
 
     private const string SystemPrompt = "You are Mango AI";

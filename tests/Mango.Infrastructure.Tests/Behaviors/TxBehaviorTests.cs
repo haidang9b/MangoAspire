@@ -50,5 +50,27 @@ public class TxBehaviorTests
         row.Deserialize().ShouldBeOfType<OrderPlacedTestEvent>().CustomerName.ShouldBe("attempt 2");
     }
 
+    [Fact]
+    public async Task HandleAsync_When_CancelledDuringATransientFailure_Then_TheStrategyStopsRetrying()
+    {
+        // Arrange - REFACTOR-CONFIG-001: the request's token reaches the execution strategy, so a
+        // shutdown is not held up by the retry delay (up to 10 s with EnableRetryOnFailure).
+        await using var context = new BehaviorTestDbContext(BehaviorTestDbContext.RetryingOptions(_databaseName));
+        var behavior = new TxBehavior<ReserveCommand, ResultModel<bool>>(context, NullLogger<TxBehavior<ReserveCommand, ResultModel<bool>>>.Instance);
+        using var stopping = new CancellationTokenSource();
+        var attempts = 0;
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => behavior.HandleAsync(new ReserveCommand(), async () =>
+        {
+            attempts++;
+            await stopping.CancelAsync();
+            throw new TransientTestException();
+        }, stopping.Token));
+
+        // Assert
+        attempts.ShouldBe(1);
+    }
+
     public sealed class ReserveCommand : ICommand<bool>;
 }

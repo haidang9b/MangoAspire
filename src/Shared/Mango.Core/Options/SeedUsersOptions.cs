@@ -1,4 +1,6 @@
-﻿namespace Mango.Core.Options;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace Mango.Core.Options;
 
 /// <summary>
 /// Development seed accounts created on first run by the identity providers.
@@ -7,14 +9,52 @@
 /// shape, and the values must match between them: the AppHost IdentityType
 /// switch changes which provider issues tokens, and a differing Id would change
 /// the OIDC subject claim that carts and orders are keyed by.
+///
+/// Registered with <c>AddSeedUsersOptions</c> (Mango.Infrastructure), which validates both accounts
+/// when the host starts, so an account is never created with an empty password.
 /// </summary>
-public class SeedUsersOptions
+/// <remarks>
+/// Validated here rather than with attributes on <see cref="SeedUserOptions"/>: the same type
+/// serves both accounts, so only the parent knows whether a missing value is
+/// <c>SeedUsers:Admin:Password</c> or <c>SeedUsers:Customer:Password</c>, the key an operator
+/// searches for.
+/// </remarks>
+public class SeedUsersOptions : IValidatableObject
 {
     public const string SectionName = "SeedUsers";
 
     public SeedUserOptions Admin { get; set; } = new();
 
     public SeedUserOptions Customer { get; set; } = new();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        => Validate(Admin, nameof(Admin)).Concat(Validate(Customer, nameof(Customer)));
+
+    private static IEnumerable<ValidationResult> Validate(SeedUserOptions? account, string name)
+    {
+        var path = $"{SectionName}:{name}";
+        if (account is null)
+        {
+            yield return new ValidationResult($"{path} is required.", [name]);
+            yield break;
+        }
+
+        (string Field, string Value)[] required =
+        [
+            (nameof(SeedUserOptions.Id), account.Id),
+            (nameof(SeedUserOptions.UserName), account.UserName),
+            (nameof(SeedUserOptions.Password), account.Password),
+            (nameof(SeedUserOptions.Role), account.Role),
+        ];
+
+        foreach (var (field, value) in required)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                yield return new ValidationResult($"{path}:{field} is required.", [$"{name}.{field}"]);
+            }
+        }
+    }
 }
 
 public class SeedUserOptions
@@ -38,31 +78,4 @@ public class SeedUserOptions
 
     /// <summary>Display name, for providers that store a single name field.</summary>
     public string FullName => $"{FirstName} {LastName}".Trim();
-
-    /// <summary>
-    /// Fails fast when a seed account is missing required configuration, rather
-    /// than silently creating an account with an empty password.
-    /// </summary>
-    public void Validate(string sectionPath)
-    {
-        if (string.IsNullOrWhiteSpace(Id))
-        {
-            throw new InvalidOperationException($"Configuration '{sectionPath}:Id' is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(UserName))
-        {
-            throw new InvalidOperationException($"Configuration '{sectionPath}:UserName' is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(Password))
-        {
-            throw new InvalidOperationException($"Configuration '{sectionPath}:Password' is required.");
-        }
-
-        if (string.IsNullOrWhiteSpace(Role))
-        {
-            throw new InvalidOperationException($"Configuration '{sectionPath}:Role' is required.");
-        }
-    }
 }

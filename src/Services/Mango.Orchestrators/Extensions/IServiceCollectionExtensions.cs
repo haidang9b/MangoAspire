@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Core.Hosting;
 using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
@@ -21,8 +22,8 @@ public static class IServiceCollectionExtensions
             services.AddOpenApi();
 
             services.AddPostgresDbContext<SagaDbContext>(
-                configuration.GetConnectionString("sagaorchestratorsdb")
-                    ?? throw new ArgumentNullException("sagaorchestratorsdb"),
+                configuration.GetConnectionString(ResourceNames.Databases.SagaOrchestrators)
+                    ?? throw new ArgumentNullException(ResourceNames.Databases.SagaOrchestrators),
                 doMoreDbContextOptionsConfigure: (sp, options) =>
                 {
                     options.AddInterceptors(

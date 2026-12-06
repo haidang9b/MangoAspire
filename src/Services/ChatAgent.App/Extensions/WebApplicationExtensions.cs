@@ -1,7 +1,6 @@
 ﻿using ChatAgent.App.Data;
 using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 
 namespace ChatAgent.App.Extensions;
 
@@ -37,13 +36,10 @@ public static class WebApplicationExtensions
         return app;
     }
 
+    /// <summary>Validates the settings, then migrates the database (shared routine).</summary>
     public static async Task<WebApplication> MigrateDatabaseAsync(this WebApplication app)
     {
-        using var scope = app.Services.CreateScope();
-
-        using var dbContext = scope.ServiceProvider.GetRequiredService<ChatAgentDbContext>();
-        await dbContext.Database.MigrateAsync();
-
+        await app.MigrateDatabaseAsync<ChatAgentDbContext>();
         return app;
     }
 

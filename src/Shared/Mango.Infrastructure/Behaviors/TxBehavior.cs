@@ -41,21 +41,24 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
         }
 
         var strategy = _dbFacadeResolver.Database.CreateExecutionStrategy();
-        return await strategy.ExecuteAsync(async () =>
+
+        // The token overload, so a shutdown also cancels the retry delay between attempts (up to
+        // 10 s with EnableRetryOnFailure) instead of sleeping through it.
+        return await strategy.ExecuteAsync(async ct =>
         {
             // A retried attempt must start clean: entities tracked by a failed attempt (already
             // decremented stock, an Added outbox row) would otherwise be saved a second time.
             _dbFacadeResolver.ChangeTracker.Clear();
 
             // Achieving atomicity
-            await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+            await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
             var response = await next();
             _logger.LogInformation("{Prefix} Executed the {MediatRRequest} request", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
-            await transaction.CommitAsync(cancellationToken);
+            await transaction.CommitAsync(ct);
 
             return response;
-        });
+        }, cancellationToken);
     }
 }

@@ -20,51 +20,54 @@ public static class CartEndpoints
                 .WithTags("Carts")
                 .RequireAuthorization("ApiScope");
 
-            group.MapGet("/{userId}", async (string userId, ISender sender) =>
+            group.MapGet("/{userId}", async (string userId, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetCardQuery(UserId: userId));
+                var result = await sender.SendAsync(new GetCardQuery(UserId: userId), cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapPost("/", async (AddToCartRequestDto addToCardDto, ISender sender) =>
+            group.MapPost("/", async (AddToCartRequestDto addToCardDto, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new UpsertCart.Command
                 {
                     Cart = addToCardDto
-                });
+                }, cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapPut("/", async (UpsertCart.Command command, ISender sender) =>
+            group.MapPut("/", async (UpsertCart.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapDelete("/item/{cartDetailsId:guid}", async (Guid cartDetailsId, ISender sender) =>
+            group.MapDelete("/item/{cartDetailsId:guid}", async (Guid cartDetailsId, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new RemoveFromCart.Command { CartDetailsId = cartDetailsId });
+                var result = await sender.SendAsync(new RemoveFromCart.Command { CartDetailsId = cartDetailsId }, cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapPost("/coupon", async (ApplyCoupon.Command command, ISender sender) =>
+            group.MapPost("/coupon", async (ApplyCoupon.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapDelete("/coupon", async (ISender sender, [FromServices] ICurrentUserContext userContext) =>
+            group.MapDelete("/coupon", async (ISender sender, [FromServices] ICurrentUserContext userContext, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new RemoveCoupon.Command { UserId = userContext.UserId ?? string.Empty });
+                var result = await sender.SendAsync(new RemoveCoupon.Command { UserId = userContext.UserId ?? string.Empty }, cancellationToken);
                 return Results.Ok(result);
             });
 
+            // Not cancelled by a client disconnect: the checkout counts the coupon use in Coupons.API
+            // before its own commit, so stopping in between would leave a use counted for a cart that
+            // never checked out. Once started it runs to the end, as it always has.
             group.MapPost("/checkout", async (CheckoutRequestDto command, ISender sender) =>
             {
                 var result = await sender.SendAsync(new CheckoutDto
                 {
                     CheckoutRequestDto = command
-                });
+                }, CancellationToken.None);
                 return Results.Ok(result);
             });
 

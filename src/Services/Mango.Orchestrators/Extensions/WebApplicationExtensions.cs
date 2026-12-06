@@ -2,7 +2,6 @@
 using Mango.Orchestrators.Data;
 using Mango.Orchestrators.Routes;
 using Mango.ServiceDefaults;
-using Microsoft.EntityFrameworkCore;
 
 namespace Mango.Orchestrators.Extensions;
 
@@ -35,12 +34,10 @@ public static class WebApplicationExtensions
             return app;
         }
 
+        /// <summary>Validates the settings, then migrates the database (shared routine).</summary>
         public async Task<WebApplication> MigrateDatabaseAsync()
         {
-            using var scope = app.Services.CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<SagaDbContext>();
-            await dbContext.Database.MigrateAsync();
-
+            await app.MigrateDatabaseAsync<SagaDbContext>();
             return app;
         }
     }

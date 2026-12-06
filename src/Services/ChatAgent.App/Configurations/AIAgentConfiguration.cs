@@ -1,13 +1,29 @@
-﻿namespace ChatAgent.App.Configurations;
+﻿using Mango.Core.Options;
+using System.ComponentModel.DataAnnotations;
 
+namespace ChatAgent.App.Configurations;
+
+/// <summary>
+/// Bound from the <c>AIAgent</c> section. <see cref="ApiKey"/>, <see cref="ApiUrl"/> and
+/// <see cref="ModelId"/> are validated when the host starts: without any of them no model call can
+/// succeed (see <c>specs/config-validation-and-tokens/spec.md</c>). Nothing contacts the endpoint, so
+/// an unreachable one still starts and chat answers with its fallback.
+/// </summary>
 public class AIAgentConfiguration
 {
     public const string SectionName = "AIAgent";
 
+    /// <summary>
+    /// Sent as an <c>ApiKeyCredential</c>, which refuses an empty key. A keyless local model server
+    /// still needs a non-empty placeholder.
+    /// </summary>
+    [Required(ErrorMessage = "AIAgent:ApiKey is required: the key of the Azure OpenAI endpoint.")]
     public string? ApiKey { get; set; }
 
+    [AbsoluteHttpUrl(ErrorMessage = "AIAgent:ApiUrl must be an absolute http or https URL: the Azure OpenAI endpoint.")]
     public string? ApiUrl { get; set; }
 
+    [Required(ErrorMessage = "AIAgent:ModelId is required: the chat model deployment name.")]
     public string? ModelId { get; set; }
 
     /// <summary>

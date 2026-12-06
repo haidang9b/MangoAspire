@@ -7,7 +7,7 @@ public class CompleteOrderCommandHandler(
     ILogger<CompleteOrderCommandHandler> logger
 ) : IIntegrationEventHandler<CompleteOrderCommand>
 {
-    public async Task HandleAsync(CompleteOrderCommand @event)
+    public async Task HandleAsync(CompleteOrderCommand @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CompleteOrderCommand: {OrderId}", @event.OrderId);
 
@@ -16,6 +16,6 @@ public class CompleteOrderCommandHandler(
             Id = @event.OrderId,
             CorrelationId = @event.CorrelationId,
             OrderId = @event.OrderId
-        });
+        }, cancellationToken);
     }
 }

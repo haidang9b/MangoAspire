@@ -9,7 +9,7 @@ public class CheckoutFailedEventHandler(
     ILogger<CheckoutFailedEventHandler> logger
 ) : IIntegrationEventHandler<CheckoutFailedEvent>
 {
-    public async Task HandleAsync(CheckoutFailedEvent @event)
+    public async Task HandleAsync(CheckoutFailedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CheckoutFailedEvent for checkout {CorrelationId}: {Reason}",
             @event.CorrelationId, @event.Reason);
@@ -22,6 +22,6 @@ public class CheckoutFailedEventHandler(
             CouponCode = @event.CouponCode,
             CheckedOutAt = @event.CheckedOutAt,
             Lines = @event.Items.Select(item => new RestoreCart.Command.Line(item.ProductId, item.Count)).ToList()
-        });
+        }, cancellationToken);
     }
 }

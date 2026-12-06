@@ -35,23 +35,23 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
         _logger = logger;
     }
 
-    public async Task HandleAsync(ProductCdcEvent cdcEvent)
+    public async Task HandleAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         if (cdcEvent.IsDeleted)
         {
-            await HandleDeleteAsync(cdcEvent);
+            await HandleDeleteAsync(cdcEvent, cancellationToken);
         }
         else
         {
-            await HandleUpsertAsync(cdcEvent);
+            await HandleUpsertAsync(cdcEvent, cancellationToken);
         }
     }
 
-    private async Task HandleUpsertAsync(ProductCdcEvent cdcEvent)
+    private async Task HandleUpsertAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var product = await _dbContext.Products
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId);
+            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId, cancellationToken);
 
         // Product text is authored in another service, so it is untrusted here. The row still
         // replicates either way: letting upstream text decide whether a product appears would
@@ -124,20 +124,21 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
                 product.CategoryName,
                 product.Price,
                 product.ImageUrl,
-            });
+            },
+            cancellationToken);
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
     /// Tombstones the mirror row rather than deleting it. Dropping the row would drop its LSN
     /// watermark with it, and a replayed older insert would then resurrect the product.
     /// </summary>
-    private async Task HandleDeleteAsync(ProductCdcEvent cdcEvent)
+    private async Task HandleDeleteAsync(ProductCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var product = await _dbContext.Products
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId);
+            .FirstOrDefaultAsync(p => p.Id == cdcEvent.ProductId, cancellationToken);
 
         if (product is null)
         {
@@ -159,8 +160,8 @@ public class ProductCdcEventHandler : IIntegrationEventHandler<ProductCdcEvent>
         product.SourceLsn = cdcEvent.SourceLsn;
         product.SourceTimestamp = cdcEvent.SourceTimestamp;
 
-        await _vectorIndexer.RemoveAsync(VectorSourceType.Product, cdcEvent.ProductId.ToString());
-        await _dbContext.SaveChangesAsync();
+        await _vectorIndexer.RemoveAsync(VectorSourceType.Product, cdcEvent.ProductId.ToString(), cancellationToken: cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("CDC: deleted product {ProductId}", cdcEvent.ProductId);
     }

@@ -27,8 +27,8 @@ public class CheckoutSagaOrchestratorCompensationTests
     public CheckoutSagaOrchestratorCompensationTests()
     {
         _sagaRepositoryMock
-            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()))
-            .Callback<CheckoutSagaState>(saga =>
+            .Setup(r => r.SaveAsync(It.IsAny<CheckoutSagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<CheckoutSagaState, CancellationToken>((saga, _) =>
             {
                 _savedStatuses.Add(saga.StatusId);
                 _calls.Add("save");
@@ -52,7 +52,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.StockReserved);
 
         // Act
-        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id));
+        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id), CancellationToken.None);
 
         // Assert: not Completed until Orders confirms the order.
         _calls.ShouldBe(["enqueue CompleteOrderCommand", "save"]);
@@ -67,7 +67,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.CompletingOrder);
 
         // Act
-        await _orchestrator.OnOrderCompletedAsync(new OrderCompletedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnOrderCompletedAsync(new OrderCompletedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         _calls.ShouldBe(["save"]);
@@ -82,8 +82,8 @@ public class CheckoutSagaOrchestratorCompensationTests
         var orderCompleted = new OrderCompletedEvent(saga.Id, saga.OrderId!.Value);
 
         // Act
-        await _orchestrator.OnOrderCompletedAsync(orderCompleted);
-        await _orchestrator.OnOrderCompletedAsync(orderCompleted);
+        await _orchestrator.OnOrderCompletedAsync(orderCompleted, CancellationToken.None);
+        await _orchestrator.OnOrderCompletedAsync(orderCompleted, CancellationToken.None);
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.Completed]);
@@ -100,7 +100,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(status);
 
         // Act
-        await _orchestrator.OnOrderCompletedAsync(new OrderCompletedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnOrderCompletedAsync(new OrderCompletedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         AssertNoSideEffects(saga, status);
@@ -116,7 +116,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Act
         await using (var first = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(first).OnPaymentSucceededAsync(new PaymentSucceededEvent(sagaId));
+            await CreateOrchestrator(first).OnPaymentSucceededAsync(new PaymentSucceededEvent(sagaId), CancellationToken.None);
         }
 
         OrderStatus afterPayment;
@@ -127,7 +127,7 @@ public class CheckoutSagaOrchestratorCompensationTests
 
         await using (var second = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(second).OnOrderCompletedAsync(new OrderCompletedEvent(sagaId, orderId));
+            await CreateOrchestrator(second).OnOrderCompletedAsync(new OrderCompletedEvent(sagaId, orderId), CancellationToken.None);
         }
 
         // Assert
@@ -149,7 +149,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.OrderCreated);
 
         // Act
-        await _orchestrator.OnStockFailedAsync(new StockReservationFailedEvent(saga.Id, saga.OrderId!.Value, "Out of stock"));
+        await _orchestrator.OnStockFailedAsync(new StockReservationFailedEvent(saga.Id, saga.OrderId!.Value, "Out of stock"), CancellationToken.None);
 
         // Assert
         var failed = Enqueued<CheckoutFailedEvent>().ShouldHaveSingleItem();
@@ -164,7 +164,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.StockReserved);
 
         // Act
-        await _orchestrator.OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id, "Card declined"));
+        await _orchestrator.OnPaymentFailedAsync(new PaymentFailedEvent(saga.Id, "Card declined"), CancellationToken.None);
 
         // Assert
         AssertCheckoutFailed(Enqueued<CheckoutFailedEvent>().ShouldHaveSingleItem(), saga, "Card declined");
@@ -178,7 +178,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.OrderCreated, paymentToken: null);
 
         // Act
-        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         AssertCheckoutFailed(Enqueued<CheckoutFailedEvent>().ShouldHaveSingleItem(), saga,
@@ -197,12 +197,12 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Act
         await using (var first = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(first).OnPaymentFailedAsync(paymentFailed);
+            await CreateOrchestrator(first).OnPaymentFailedAsync(paymentFailed, CancellationToken.None);
         }
 
         await using (var second = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(second).OnPaymentFailedAsync(paymentFailed);
+            await CreateOrchestrator(second).OnPaymentFailedAsync(paymentFailed, CancellationToken.None);
         }
 
         // Assert
@@ -223,7 +223,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.Started, withOrder: false);
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeTrue();
@@ -239,7 +239,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.OrderCreated);
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeTrue();
@@ -257,7 +257,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.StockReserved);
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeTrue();
@@ -276,7 +276,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.CompletingOrder);
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert: saved unchanged (the real repository refreshes UpdatedDate) and reported at Error.
         compensated.ShouldBeFalse();
@@ -298,7 +298,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         bool firstSweep;
         await using (var first = CreateInMemoryDbContext(databaseName))
         {
-            firstSweep = await CreateOrchestrator(first).TimeOutAsync(sagaId, stuckSince);
+            firstSweep = await CreateOrchestrator(first).TimeOutAsync(sagaId, stuckSince, CancellationToken.None);
         }
 
         // Another instance's sweep with the same cut-off finds the refreshed date and skips it.
@@ -307,7 +307,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         await using (var second = CreateInMemoryDbContext(databaseName))
         {
             sameSweepAgain = await new CheckoutSagaOrchestrator(new DbContextOutbox(second), new SagaRepository(second), loggerMock.Object)
-                .TimeOutAsync(sagaId, stuckSince);
+                .TimeOutAsync(sagaId, stuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -329,7 +329,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.StockReserved, updatedDate: StuckSince.AddSeconds(5));
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeFalse();
@@ -348,7 +348,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(status);
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeFalse();
@@ -361,18 +361,18 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Arrange: two orchestrator instances sweep at once; the other one's save wins.
         var stale = CreateSaga(OrderStatus.StockReserved);
         var current = CopyOf(stale, OrderStatus.TimedOut);
-        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stale)
             .ReturnsAsync(current);
-        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale, It.IsAny<CancellationToken>())).ThrowsAsync(new DbUpdateConcurrencyException());
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(stale.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(stale.Id, StuckSince, CancellationToken.None);
 
         // Assert: only the losing attempt enqueued; the real repository discards that with its failed
         // save (SagaRepositoryTests), and nothing follows.
         compensated.ShouldBeFalse();
-        _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id), Times.Exactly(2));
+        _sagaRepositoryMock.Verify(r => r.GetAsync(stale.Id, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _savedStatuses.ShouldBeEmpty();
         _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent"]);
     }
@@ -383,13 +383,13 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Arrange: PaymentSucceededEvent commits between the sweep's read and its save.
         var stale = CreateSaga(OrderStatus.StockReserved);
         var current = CopyOf(stale, OrderStatus.CompletingOrder, updatedDate: StuckSince.AddMinutes(20));
-        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(stale)
             .ReturnsAsync(current);
-        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale)).ThrowsAsync(new DbUpdateConcurrencyException());
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(stale, It.IsAny<CancellationToken>())).ThrowsAsync(new DbUpdateConcurrencyException());
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(stale.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(stale.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeFalse();
@@ -408,13 +408,13 @@ public class CheckoutSagaOrchestratorCompensationTests
         bool first;
         await using (var firstScope = CreateInMemoryDbContext(databaseName))
         {
-            first = await CreateOrchestrator(firstScope).TimeOutAsync(sagaId, StuckSince);
+            first = await CreateOrchestrator(firstScope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         bool second;
         await using (var secondScope = CreateInMemoryDbContext(databaseName))
         {
-            second = await CreateOrchestrator(secondScope).TimeOutAsync(sagaId, StuckSince);
+            second = await CreateOrchestrator(secondScope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -446,7 +446,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         bool compensated;
         await using (var scope = CreateInMemoryDbContext(databaseName))
         {
-            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -469,7 +469,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Act
         await using (var scope = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+            await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -490,7 +490,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         bool compensated;
         await using (var scope = CreateInMemoryDbContext(databaseName))
         {
-            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -506,21 +506,21 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Arrange: the discard loses to the relay's claim (the row's concurrency stamp changed), so the
         // save fails and rolls back; the re-check finds the command being published.
         var saga = CreateSaga(OrderStatus.StockReserved);
-        _sagaRepositoryMock.SetupSequence(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)))
+        _sagaRepositoryMock.SetupSequence(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UnsentCommandResult(UnsentCommand.Discarded))
             .ReturnsAsync(new UnsentCommandResult(UnsentCommand.BeingPublished));
-        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(saga.Id))
+        _sagaRepositoryMock.SetupSequence(r => r.GetAsync(saga.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(saga)
             .ReturnsAsync(CopyOf(saga, OrderStatus.StockReserved));
-        _sagaRepositoryMock.Setup(r => r.SaveAsync(saga)).ThrowsAsync(new DbUpdateConcurrencyException());
+        _sagaRepositoryMock.Setup(r => r.SaveAsync(saga, It.IsAny<CancellationToken>())).ThrowsAsync(new DbUpdateConcurrencyException());
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeFalse();
         _savedStatuses.ShouldBeEmpty();
-        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Once);
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -530,7 +530,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.StockReserved);
 
         // Act
-        await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         VerifyLogged(LogLevel.Error, "payment outcome unknown", Times.Once());
@@ -542,11 +542,11 @@ public class CheckoutSagaOrchestratorCompensationTests
     {
         // Arrange - Pending and never attempted, then discarded: no charge can have happened.
         var saga = CreateSaga(OrderStatus.StockReserved);
-        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(It.IsAny<Guid>()))
+        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UnsentCommandResult(UnsentCommand.Discarded));
 
         // Act
-        await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         VerifyLogged(LogLevel.Error, saga.Id.ToString(), Times.Never());
@@ -559,11 +559,11 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Arrange (review I2): e.g. the broker took the message but the confirm was lost, so the row
         // went back to Pending; deleting it stops further publishes, not the one that got through.
         var saga = CreateSaga(OrderStatus.StockReserved);
-        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)))
+        _sagaRepositoryMock.Setup(r => r.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, 3, "The broker did not confirm CreatePaymentCommand"));
 
         // Act
-        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince);
+        var compensated = await _orchestrator.TimeOutAsync(saga.Id, StuckSince, CancellationToken.None);
 
         // Assert
         compensated.ShouldBeTrue();
@@ -585,7 +585,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         bool compensated;
         await using (var scope = CreateInMemoryDbContext(databaseName))
         {
-            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince);
+            compensated = await CreateOrchestrator(scope).TimeOutAsync(sagaId, StuckSince, CancellationToken.None);
         }
 
         // Assert
@@ -607,7 +607,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var lateOrderId = Guid.NewGuid();
 
         // Act
-        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, lateOrderId));
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, lateOrderId), CancellationToken.None);
 
         // Assert
         _calls.ShouldBe(["enqueue CancelOrderCommand", "save"]);
@@ -627,7 +627,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.TimedOut);
 
         // Act
-        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnOrderCreatedAsync(new OrderCreatedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         AssertNoSideEffects(saga, OrderStatus.TimedOut);
@@ -644,12 +644,12 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Act
         await using (var first = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(first).OnOrderCreatedAsync(orderCreated);
+            await CreateOrchestrator(first).OnOrderCreatedAsync(orderCreated, CancellationToken.None);
         }
 
         await using (var second = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(second).OnOrderCreatedAsync(orderCreated);
+            await CreateOrchestrator(second).OnOrderCreatedAsync(orderCreated, CancellationToken.None);
         }
 
         // Assert
@@ -668,7 +668,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.TimedOut);
 
         // Act
-        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "save"]);
@@ -682,11 +682,11 @@ public class CheckoutSagaOrchestratorCompensationTests
     {
         // Arrange (review N1): the timeout in StockReserved, or an earlier delivery, enqueued it.
         var saga = CreateSaga(OrderStatus.TimedOut);
-        _sagaRepositoryMock.Setup(r => r.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock)))
+        _sagaRepositoryMock.Setup(r => r.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OutboxMessageState.Published);
 
         // Act
-        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value));
+        await _orchestrator.OnStockReservedAsync(new StockReservedEvent(saga.Id, saga.OrderId!.Value), CancellationToken.None);
 
         // Assert
         AssertNoSideEffects(saga, OrderStatus.TimedOut);
@@ -701,7 +701,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var stockReserved = new StockReservedEvent(sagaId, orderId);
         await using (var first = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(first).OnStockReservedAsync(stockReserved);
+            await CreateOrchestrator(first).OnStockReservedAsync(stockReserved, CancellationToken.None);
         }
 
         DateTime updatedAfterFirst;
@@ -713,7 +713,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         // Act
         await using (var second = CreateInMemoryDbContext(databaseName))
         {
-            await CreateOrchestrator(second).OnStockReservedAsync(stockReserved);
+            await CreateOrchestrator(second).OnStockReservedAsync(stockReserved, CancellationToken.None);
         }
 
         // Assert
@@ -729,7 +729,7 @@ public class CheckoutSagaOrchestratorCompensationTests
         var saga = CreateSaga(OrderStatus.TimedOut);
 
         // Act
-        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id));
+        await _orchestrator.OnPaymentSucceededAsync(new PaymentSucceededEvent(saga.Id), CancellationToken.None);
 
         // Assert
         AssertNoSideEffects(saga, OrderStatus.TimedOut);
@@ -747,7 +747,7 @@ public class CheckoutSagaOrchestratorCompensationTests
     private void AssertNoSideEffects(CheckoutSagaState saga, OrderStatus status)
     {
         saga.StatusId.ShouldBe(status);
-        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>()), Times.Never);
+        _sagaRepositoryMock.Verify(r => r.SaveAsync(It.IsAny<CheckoutSagaState>(), It.IsAny<CancellationToken>()), Times.Never);
         _outboxMock.Invocations.ShouldBeEmpty();
     }
 
@@ -845,7 +845,7 @@ public class CheckoutSagaOrchestratorCompensationTests
             ContextData = JsonSerializer.Serialize(checkedOut),
         };
 
-        _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id)).ReturnsAsync(saga);
+        _sagaRepositoryMock.Setup(r => r.GetAsync(saga.Id, It.IsAny<CancellationToken>())).ReturnsAsync(saga);
         return saga;
     }
 

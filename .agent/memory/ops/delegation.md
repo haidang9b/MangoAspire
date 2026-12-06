@@ -11,6 +11,12 @@ What a delegated agent knows, and what was lost when that was forgotten. The rul
 - So a subagent follows only the steps its brief or `AGENTS.md` names. A step that lives only in a
   skill is skipped silently.
 
+## Parallel agents share one scratchpad (2026-12-06)
+
+- Subagents of one session get the same scratchpad directory. REFACTOR-CONFIG-001's
+  `baseline-build.log` was overwritten by a sibling's file of the same name. Each agent should write
+  under its own subfolder (or prefix) and say so in its brief.
+
 ## Lesson: the skipped spec step (2026-12-04)
 
 - Six backlog tickets of kind `bug` and `security` were implemented by parallel subagents with no

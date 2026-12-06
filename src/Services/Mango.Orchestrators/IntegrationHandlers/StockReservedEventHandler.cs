@@ -5,9 +5,9 @@ public class StockReservedEventHandler(
     ILogger<StockReservedEventHandler> logger
 ) : IIntegrationEventHandler<StockReservedEvent>
 {
-    public async Task HandleAsync(StockReservedEvent @event)
+    public async Task HandleAsync(StockReservedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling StockReservedEvent: {CorrelationId}", @event.CorrelationId);
-        await orchestrator.OnStockReservedAsync(@event);
+        await orchestrator.OnStockReservedAsync(@event, cancellationToken);
     }
 }

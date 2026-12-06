@@ -1,4 +1,5 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using Mango.Core.Hosting;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.Outbox;
@@ -17,8 +18,8 @@ public static class IServiceCollectionExtensions
         services.AddOpenApi();
 
         services.AddPostgresDbContext<PaymentDbContext>(
-            configuration.GetConnectionString("paymentdb")
-                ?? throw new ArgumentNullException("paymentdb"),
+            configuration.GetConnectionString(ResourceNames.Databases.Payments)
+                ?? throw new ArgumentNullException(ResourceNames.Databases.Payments),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
                 options.AddInterceptors(

@@ -33,7 +33,7 @@ public class ApplyCoupon
                 .FirstOrDefaultAsync(h => h.UserId == currentUser.UserId, cancellationToken)
                 ?? throw new DataVerificationException("Cart not found");
 
-            var coupon = await GetCouponAsync(request.CouponCode);
+            var coupon = await GetCouponAsync(request.CouponCode, cancellationToken);
 
             // Coupons.API answers 200 with a null payload for a code it does not know, so a call
             // that did not throw is not evidence the coupon exists. Any string used to be stored
@@ -51,11 +51,11 @@ public class ApplyCoupon
             return ResultModel<bool>.Create(true);
         }
 
-        private async Task<ResultModel<CouponDto>?> GetCouponAsync(string couponCode)
+        private async Task<ResultModel<CouponDto>?> GetCouponAsync(string couponCode, CancellationToken cancellationToken)
         {
             try
             {
-                return await couponsApi.GetCouponAsync(couponCode);
+                return await couponsApi.GetCouponAsync(couponCode, cancellationToken);
             }
             catch (ApiException ex)
             {

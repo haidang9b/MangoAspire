@@ -73,6 +73,8 @@ public sealed class RetryOnceExecutionStrategyFactory(ExecutionStrategyDependenc
             }
             catch (TransientTestException)
             {
+                // Npgsql's strategy waits between attempts with this token; a cancelled one ends the retries.
+                cancellationToken.ThrowIfCancellationRequested();
                 return await operation(context, state, cancellationToken);
             }
         }

@@ -1,4 +1,5 @@
 ﻿using ChatAgent.App.Data;
+using Mango.Core.Hosting;
 using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
 
@@ -11,7 +12,7 @@ public static class WebApplicationBuilderExtensions
         builder.AddServiceDefaults();
         builder.Services.AddGlobalExceptionHandler();
 
-        builder.AddNpgsqlDataSource(connectionName: "chatagentdb");
+        builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.ChatAgent);
         builder.Services.AddServices(builder.Configuration);
 
         builder.EnrichNpgsqlDbContext<ChatAgentDbContext>();

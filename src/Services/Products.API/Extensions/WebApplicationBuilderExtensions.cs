@@ -1,4 +1,5 @@
-﻿using Mango.Infrastructure.Extensions;
+﻿using Mango.Core.Hosting;
+using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
 
 namespace Products.API.Extensions;
@@ -10,7 +11,7 @@ public static class WebApplicationBuilderExtensions
         builder.AddServiceDefaults();
         builder.Services.AddGlobalExceptionHandler();
 
-        builder.AddNpgsqlDataSource(connectionName: "productdb");
+        builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.Products);
 
         builder.Services.AddServices(builder.Configuration);
 

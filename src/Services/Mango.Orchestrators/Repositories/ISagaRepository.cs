@@ -4,7 +4,7 @@ namespace Mango.Orchestrators.Repositories;
 
 public interface ISagaRepository
 {
-    Task<CheckoutSagaState> GetAsync(Guid correlationId);
+    Task<CheckoutSagaState> GetAsync(Guid correlationId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Saves a transition of a started saga together with anything enqueued in the outbox since the
@@ -14,10 +14,10 @@ public interface ISagaRepository
     /// the change tracker is then empty, so the next <see cref="GetAsync"/> reads the current row and
     /// nothing from this attempt is saved later. Any other unique violation propagates unchanged.
     /// </summary>
-    Task SaveAsync(CheckoutSagaState saga);
+    Task SaveAsync(CheckoutSagaState saga, CancellationToken cancellationToken);
 
     /// <summary>The saga started by the given <c>CartCheckedOutEvent</c> id, if any.</summary>
-    Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId);
+    Task<CheckoutSagaState?> FindBySourceEventIdAsync(Guid sourceEventId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Inserts a new saga, unless one already exists for the same source event, or a saga that has
@@ -25,7 +25,7 @@ public interface ISagaRepository
     /// duplicate, with the change tracker cleared, so the commands the caller enqueued for this start
     /// are never saved.
     /// </summary>
-    Task<bool> TryStartAsync(CheckoutSagaState saga);
+    Task<bool> TryStartAsync(CheckoutSagaState saga, CancellationToken cancellationToken);
 
     /// <summary>
     /// Ids of sagas in one of <see cref="CheckoutSagaState.TimeoutStatuses"/> whose last update is
@@ -35,7 +35,7 @@ public interface ISagaRepository
     Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default);
 
     /// <summary>The outbox state of a command the saga enqueued, or <c>null</c> when it is not (or no longer) stored.</summary>
-    Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId);
+    Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId, CancellationToken cancellationToken);
 
     /// <summary>
     /// For a saga timing out: if the command it waits on is not confirmed published (Pending or
@@ -45,7 +45,7 @@ public interface ISagaRepository
     /// publish attempts may already have reached its consumer (a lost confirm, an abandoned claim):
     /// the result says so, with the attempts and the last error.
     /// </summary>
-    Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId);
+    Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId, CancellationToken cancellationToken);
 }
 
 /// <summary>What <see cref="ISagaRepository.DiscardUnsentCommandAsync"/> found for a timed-out step's command.</summary>

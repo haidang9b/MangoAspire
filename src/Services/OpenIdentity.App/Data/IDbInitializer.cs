@@ -1,6 +1,6 @@
-namespace OpenIdentity.App.Data;
+﻿namespace OpenIdentity.App.Data;
 
 public interface IDbInitializer
 {
-    Task InitializeAsync();
+    Task InitializeAsync(CancellationToken cancellationToken);
 }

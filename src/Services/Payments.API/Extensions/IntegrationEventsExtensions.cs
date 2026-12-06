@@ -1,4 +1,5 @@
 ﻿using EventBus.RabbitMQ;
+using Mango.Core.Hosting;
 using Payments.API.IntegrationHandlers;
 
 namespace Payments.API.Extensions;
@@ -10,7 +11,7 @@ public static class IntegrationEventsExtensions
     /// </summary>
     public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplicationBuilder builder)
     {
-        builder.AddRabbitMQEventBus("eventbus")
+        builder.AddRabbitMQEventBus(ResourceNames.EventBus)
             .AddSubscription<CreatePaymentCommand, CreatePaymentCommandHandler>("orders-domain.events");
 
         return builder;

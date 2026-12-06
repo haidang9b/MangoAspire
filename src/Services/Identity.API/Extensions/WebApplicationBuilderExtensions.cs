@@ -1,5 +1,6 @@
 ﻿using Identity.API.Data;
 using Identity.API.Models;
+using Mango.Core.Hosting;
 using Mango.ServiceDefaults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -13,13 +14,13 @@ public static class WebApplicationBuilderExtensions
     {
         builder.AddServiceDefaults();
 
-        builder.AddNpgsqlDataSource(connectionName: "identitydb");
+        builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.Identity);
 
         builder.Services.AddControllersWithViews();
 
         builder.Services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(
-                    builder.Configuration.GetConnectionString("identitydb"))
+                    builder.Configuration.GetConnectionString(ResourceNames.Databases.Identity))
                 .UseSnakeCaseNamingConvention());
 
         builder.EnrichNpgsqlDbContext<ApplicationDbContext>();

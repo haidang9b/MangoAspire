@@ -70,11 +70,12 @@ public static class ChatRoute
     private static async Task<IResult> GetChatHistory(
         IChatHistoryRepository repository,
         ICurrentUserContext currentUserContext,
+        CancellationToken cancellationToken,
         int pageSize = 10,
         int pageIndex = 1)
     {
         var userId = currentUserContext.UserId ?? throw new UnauthorizedAccessException();
-        var result = await repository.GetRecentMessagesAsync(userId, pageSize, pageIndex);
+        var result = await repository.GetRecentMessagesAsync(userId, pageSize, pageIndex, cancellationToken);
 
         return Results.Ok(result);
     }

@@ -1,4 +1,5 @@
-﻿using Mango.ServiceDefaults;
+﻿using Mango.Core.Hosting;
+using Mango.ServiceDefaults;
 
 namespace Orders.API.Extensions;
 
@@ -8,7 +9,7 @@ public static class WebApplicationBuilderExtensions
     {
         builder.AddServiceDefaults();
 
-        builder.AddNpgsqlDataSource(connectionName: "orderdb");
+        builder.AddNpgsqlDataSource(connectionName: ResourceNames.Databases.Orders);
 
         builder.Services.AddServices(builder.Configuration);
 
