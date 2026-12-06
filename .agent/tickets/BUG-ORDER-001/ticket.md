@@ -187,6 +187,9 @@ Spec: `specs/order-line-products/`.
 - Two DTOs answer one API: Mango.Web has its own copy of `OrderItemDto` (`Models/OrderDto.cs`).
   System.Text.Json writes JSON `null` into a non-nullable `string` property, so a server-side
   nullability change must be mirrored there.
+- In Playwright Test, `browser.newContext()` inside a test inherits the test's `use` options,
+  `storageState` included. Under `test.use({ storageState })` a context meant to be empty needs
+  `storageState: { cookies: [], origins: [] }`, or it carries the identity provider's session.
 ## Open Questions
 See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 to D8).
 
@@ -220,3 +223,7 @@ See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 t
   (6) Deploy order now says the SPA and Mango.Web ship with Orders.API (docs, spec, test plan, PR
   summary, memory). Re-verified: build 106 warnings (identical list); `dotnet test` 1041 passed,
   0 failed; format clean; SPA lint and build; e2e typecheck; `-Check` OK.
+- Lead e2e at `eaac92d`, Duende: 80/81. The Mango.Web half of the placeholder test timed out: its
+  "empty" `browser.newContext()` inherited the customer `storageState`, so the provider signed in
+  silently and no login form showed (a test bug; see Gotchas). Fixed with an explicitly empty
+  `storageState`; no other spec calls `browser.newContext()`. Typecheck passes.

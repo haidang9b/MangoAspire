@@ -124,9 +124,12 @@ test.describe('an order line stored without product details', () => {
         // A missing key renders as the key itself, e.g. "orders.productUnavailable".
         await expect(page.locator('.order-details-page')).not.toContainText(/\b(orders|common)\.[a-zA-Z]/);
 
-        // AC-10: Mango.Web reads the same API server-side. Signed in as the customer in its own
-        // empty browser context, through the identity provider's login form.
-        const webContext = await browser.newContext({ ignoreHTTPSErrors: true });
+        // AC-10: Mango.Web reads the same API server-side. Signed in as the customer through the
+        // identity provider's login form, the same flow under Duende and OpenIddict. Inside a test,
+        // browser.newContext() inherits the describe's `use` options, storageState included, so
+        // without an explicitly empty one it would carry the customer's provider session cookie:
+        // the provider would sign in silently and the login form would never appear.
+        const webContext = await browser.newContext({ storageState: { cookies: [], origins: [] }, ignoreHTTPSErrors: true });
         try {
             const web = await webContext.newPage();
             await web.goto(`${env.webUrl}/Home/Login`);
