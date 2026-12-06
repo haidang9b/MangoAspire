@@ -8,7 +8,7 @@ applyTo: "src/**/*.cs"
 
 ## Architecture
 - **Vertical Slice Architecture:** one feature per file in `Features/<Area>/` (query or command class with a nested `internal` `Handler`), routes in `Routes/`. No Domain/Application/Service layers.
-- **No repository layer:** handlers use the `DbContext` directly. The one deliberate exception is `Mango.Orchestrators` (saga repository).
+- **No repository layer:** handlers use the `DbContext` directly. The deliberate exceptions (the `Mango.Orchestrators` saga repository, ChatAgent's chat history, the shared processed-message store) are listed in `.agent/memory/architecture.md`; add no others.
 - **No cross-slice calls:** a feature never uses another feature's handler or logic; share infrastructure only.
 - **Mediator:** requests go through the in-house mediator (`src/Shared/Mediator`). Routes call `ISender` (`SendAsync`); handlers implement `IRequestHandler<,>` with `HandleAsync`.
 - **Pipeline order:** register each behaviour as `IPipelineBehavior<,>` in this order: `LoggingBehavior`, `ValidationBehavior`, `TxBehavior`, then `IdentifiedBehavior` (services with idempotent commands) — inside the transaction, so its processed-message row commits with the command.
@@ -23,12 +23,12 @@ applyTo: "src/**/*.cs"
 - C# 14 extension blocks for route mapping.
 
 ## Program.cs
-- Keep it under 15 lines: `AddApiDefaults()`, `UseApiPipeline()`, `MigrateDatabaseAsync()`. Everything else lives in `Extensions/`.
+- Keep it under 15 lines: `AddApiDefaults()`, `AddIntegrationEvents()` (event-bus subscriptions, in `Extensions/IntegrationEventsExtensions.cs`), `UseApiPipeline()`, `MigrateDatabaseAsync()`. Everything else lives in `Extensions/`.
 
 ## Validation and errors
 - Every command has a FluentValidation `AbstractValidator<T>` in its slice. Complex business checks may also run in the handler.
 - Business and data-integrity failures throw `DataVerificationException`. Null checks after lookups use `?? throw new DataVerificationException("…")`.
-- Never return an ad-hoc error `ResultModel` from a handler. `GlobalExceptionHandler` (registered via `AddGlobalExceptionHandler()`) turns exceptions into ProblemDetails.
+- Never return an ad-hoc error `ResultModel` from a handler. `GlobalExceptionHandler` (registered via `AddGlobalExceptionHandler()`) turns exceptions into ProblemDetails. The exception is a saga-step command sent only over the event bus, where a throw would dead-letter it; see `.agent/memory/architecture.md`.
 
 ## Responses and routes
 - Handlers return `ResultModel<T>` (from `Mango.Core`). Endpoints map it with `Results.Ok(...)`, or `Results.Created(uri, result)` for creation.

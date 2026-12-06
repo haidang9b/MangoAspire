@@ -9,6 +9,7 @@ using Products.API.Extensions;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddApiDefaults();
+builder.AddIntegrationEvents(); // only in a service that consumes integration events
 
 var app = builder.Build();
 

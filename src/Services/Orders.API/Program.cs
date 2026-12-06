@@ -1,19 +1,9 @@
-﻿using EventBus.RabbitMQ;
-using Orders.API.Extensions;
-using Orders.API.Intergrations.Handlers;
+﻿using Orders.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddApiDefaults();
-
-//builder.AddServiceBusEventBus("mango")
-//    .AddSubscription<CartCheckedOutEvent, CartCheckedOutHandler>("checked-out-events", "checked-out-events-ordersapi")
-//    .AddQueue<CreatePaymentRequestCommand>("create-payment-command");
-
-builder.AddRabbitMQEventBus("eventbus")
-    .AddSubscription<CancelOrderCommand, CancelOrderCommandHandler>("orders-domain.events")
-    .AddSubscription<CompleteOrderCommand, CompleteOrderCommandHandler>("orders-domain.events")
-    .AddSubscription<CreateOrderCommand, CreateOrderCommandHandler>("orders-domain.events");
+builder.AddIntegrationEvents();
 
 var app = builder.Build();
 

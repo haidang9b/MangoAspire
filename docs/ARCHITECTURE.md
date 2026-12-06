@@ -36,7 +36,7 @@ flowchart TD
     end
 
     subgraph Infrastructure["Infrastructure"]
-        RabbitMQ["RabbitMQ / Azure Service Bus"]
+        RabbitMQ["RabbitMQ"]
         Postgres[("PostgreSQL")]
         Debezium["Debezium (CDC)"]
     end
@@ -89,8 +89,7 @@ flowchart TD
 See [Architecture Overview](architecture/overview.md#identity-provider-switch) for the full switch behaviour.
 
 ### 2. Event-Driven Communication
-- **RabbitMQ**: Default message broker for local development.
-- **Azure Service Bus**: Production-ready alternative (configurable via `AppHost`).
+- **RabbitMQ**: The message broker, behind the `IEventBus` abstraction. Each consuming service subscribes in `builder.AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`).
 - **Integration Events**: Used for cross-service communication (e.g., `OrderCreated`, `PaymentSucceeded`).
 
 ### 3. Data Synchronization (CDC)

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Mango.Orchestrators.Tests.Extensions;
 
 /// <summary>
-/// REL-SAGA-002: the orchestrator's <c>AddRabbitMQEventBus</c> call (Program.cs) registers the
+/// REL-SAGA-002: the orchestrator's <c>AddRabbitMQEventBus</c> call (in <c>AddIntegrationEvents</c>) registers the
 /// consumer health check that ServiceDefaults serves on <c>/health</c>. Lives here because this
 /// project has the host builder; the check itself is tested in EventBus.RabbitMQ.Tests.
 /// </summary>

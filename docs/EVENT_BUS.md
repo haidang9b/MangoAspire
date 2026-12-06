@@ -1,6 +1,6 @@
 # Event Bus Documentation
 
-This project implements an Event Bus pattern to enable asynchronous communication between microservices. It supports **RabbitMQ** (for local development) and **Azure Service Bus** (for production), abstracted behind the `IEventBus` interface.
+This project implements an Event Bus pattern to enable asynchronous communication between microservices. It runs on **RabbitMQ**, abstracted behind the `IEventBus` interface. (An unused Azure Service Bus implementation was deleted in REFACTOR-VSA-001.)
 
 ## How It Works
 
@@ -44,7 +44,7 @@ this:
 6.  **Resilience**: each attempt may take at most `EventBus:PublishAttemptTimeout` (default 30 s), counted from when it has the publish channel — waiting for another publish does not count; a failed or timed-out attempt is retried by a `ResiliencePipeline` (`EventBus:RetryCount`, default 10, exponential backoff capped at 30 s), re-creating the channel each time (disposed asynchronously); then the exception surfaces to the caller. `PublishAsync(event, cancellationToken)` stops waiting and retrying when the token is cancelled.
 
 ### 2. Subscribing Flow
-1.  **Registration**: In `Program.cs`, `AddSubscription<TEvent, THandler>` registers the handler in the DI container and maps the event type to the routing key.
+1.  **Registration**: In the service's `AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`, called from `Program.cs`), `AddSubscription<TEvent, THandler>` registers the handler in the DI container and maps the event type to the routing key.
 2.  **Binding (Startup)**: When the service starts (`IHostedService.StartAsync`):
     -   It creates a **Queue** (specific to the service, e.g., `orders-queue`).
     -   It **binds** the Queue to the Exchange using the Routing Keys of all registered subscriptions.
@@ -128,14 +128,21 @@ builder.AddProject<Projects.Orders_API>("orders-api")
     .WithReference(rabbitMq); 
 ```
 
-### 2. Service (`Program.cs`)
+### 2. Service (`Extensions/IntegrationEventsExtensions.cs`)
 
-Register the Event Bus and subscriptions. Note the API difference:
+Register the Event Bus and subscriptions in the service's `AddIntegrationEvents()`, which
+`Program.cs` calls as `builder.AddIntegrationEvents()`. Each service's
+`IntegrationEventsExtensionsTests` pins the list, so add a new subscription there too.
 
 **RabbitMQ:**
 ```csharp
-builder.AddRabbitMQEventBus("eventbus")
-    .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders.events"); // Exchange Name
+public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplicationBuilder builder)
+{
+    builder.AddRabbitMQEventBus("eventbus")
+        .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders.events"); // Exchange Name
+
+    return builder;
+}
 ```
 
 **RabbitMQ streams (CDC only):**
@@ -144,12 +151,6 @@ builder.AddRabbitMQEventBus("eventbus")
     .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream"); // Stream Name
 ```
 Also register `services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();` so the consumer can persist its position.
-
-**Azure Service Bus:**
-```csharp
-builder.AddServiceBusEventBus("mango")
-    .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders-topic", "orders-sub"); // Topic + Subscription Name
-```
 
 ### 3. Settings (`appsettings.json`)
 
@@ -196,7 +197,7 @@ graph LR
    `Enqueue` skips an Id already tracked; `EnqueueAsync` also skips an Id already stored in any
    state (and never changes that row) — use it in any handler a redelivered message can replay.
 2. **Wake** — `OutboxInterceptor` signals the relay once rows are committed: on `TransactionCommitted`
-   inside `TxBehavior` (or Orders' `TransactionBehavior`), or straight after `SaveChanges` when no
+   inside `TxBehavior`, or straight after `SaveChanges` when no
    transaction is open (the saga's repository).
 3. **Relay** — `OutboxRelay<TDbContext>`, a `BackgroundService` per service, claims due rows
    (`Pending`, or `InProgress` with an expired claim), publishes each with the relay's stopping
@@ -223,7 +224,7 @@ Identified → handler). It records the processed message first, with
 so the record commits with the command's changes and outbox rows, and a concurrent copy of the same
 command waits, finds the record and is acknowledged quietly instead of running twice.
 
-**Retried transactions start clean.** `TxBehavior` (and Orders' `TransactionBehavior`) clear the
+**Retried transactions start clean.** `TxBehavior` (which Orders.API also uses since REFACTOR-VSA-001) clears the
 `DbContext` change tracker at the start of every execution-strategy attempt, so an attempt retried
 after a transient failure (e.g. a failed `COMMIT`) never re-saves the failed attempt's tracked
 entities or its `Added` outbox rows.
@@ -314,47 +315,6 @@ WHERE id = '<id>' AND content IS NOT NULL;
 - Manually, with the AppHost running: stop the RabbitMQ container, check out a cart — the request
   succeeds and the row waits as `Pending` in `outbox_messages` with a growing `attempts`. Start
   RabbitMQ again and the saga continues within the retry delay.
-
----
-
-## Switching Implementations
-
-To switch from RabbitMQ to Azure Service Bus (or vice versa), you need to update two places:
-
-### Step 1: Update AppHost (`AppHost.cs`)
-
-Comment out the old resource and add the new one.
-
-```csharp
-// 1. Comment out RabbitMQ
-// var rabbitMq = builder.AddRabbitMQ("eventbus")...;
-
-// 2. Uncomment/Add Azure Service Bus
-var serviceBus = builder.AddAzureServiceBus("mango")
-    .RunAsEmulator(); // Remove for production
-
-// 3. Update Project References
-builder.AddProject<Projects.Orders_API>("orders-api")
-    // .WithReference(rabbitMq)
-    .WithReference(serviceBus);
-```
-
-### Step 2: Update Services (`Program.cs`)
-
-Change the registration method in each microservice.
-
-```csharp
-// 1. Comment out RabbitMQ registration
-// builder.AddRabbitMQEventBus("eventbus")
-//     .AddSubscription<T, H>("exchange-name");
-
-// 2. Add Service Bus registration
-builder.AddServiceBusEventBus("mango")
-    .AddSubscription<T, H>("topic-name", "subscription-name");
-```
-
-> **Note**: Azure Service Bus requires both a **Topic Name** (where events go) and a **Subscription Name** (specific to this app), whereas RabbitMQ just needs the **Exchange Name** (the queue is derived or configured separately).
-
 
 ---
 

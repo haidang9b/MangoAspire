@@ -22,7 +22,8 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
   `TryStartAsync` for the guarded insert. This service intentionally uses a repository, unlike the rest of the codebase.
 - `Sagas/SagaCommandId.cs` — deterministic ids for published commands (see Idempotency).
 - `IntegrationHandlers/*` — thin adapters mapping each subscribed event to one orchestrator method.
-  Subscriptions are wired in `Program.cs`.
+  Subscriptions are wired in `builder.AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`),
+  pinned by `IntegrationEventsExtensionsTests`; the saga services are registered in `AddServices`.
 
 ## Flow
 

@@ -1,15 +1,9 @@
-﻿using EventBus.RabbitMQ;
-using Mango.Events.Orders;
-using Products.API.Extensions;
-using Products.API.IntegrationHandlers;
+﻿using Products.API.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddApiDefaults();
-
-builder.AddRabbitMQEventBus("eventbus")
-    .AddSubscription<ReleaseProductStockCommand, ReleaseProductStockCommandHandler>("orders-domain.events")
-    .AddSubscription<ReserveProductStockCommand, ReserveProductStockCommandHandler>("orders-domain.events");
+builder.AddIntegrationEvents();
 
 var app = builder.Build();
 

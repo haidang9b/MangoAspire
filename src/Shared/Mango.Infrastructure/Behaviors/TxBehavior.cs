@@ -30,7 +30,8 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
             return await next();
         }
 
-        // Type name only, never the request body: the checkout command carries the card number.
+        // Type name only, never the request body: commands carry customer data (names, email,
+        // the payment token).
         _logger.LogInformation("{Prefix} Handled command {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
         _logger.LogInformation("{Prefix} Open the transaction for {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 

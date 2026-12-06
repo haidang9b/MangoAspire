@@ -19,12 +19,14 @@ reference. The request pipeline runs through the in-house mediator (`src/Shared/
 3. **Route:** `Routes/<Area>Endpoints.cs`, a C# 14 extension block with a kebab-case REST group that
    calls `sender.SendAsync(...)` and maps the result to `Results.Ok` / `Results.Created`.
    → `references/feature-slice.md`
-4. **Wiring:** keep `Program.cs` to `AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()`,
+4. **Wiring:** keep `Program.cs` to `AddApiDefaults()` / `AddIntegrationEvents()` / `UseApiPipeline()` /
+   `MigrateDatabaseAsync()`,
    and map the new group in `WebApplicationExtensions`. A new API project copies the three
    `Extensions/` files. → `references/program-wiring.md`
 5. **Events** (cross-service only): publish through `IEventBus` (`PublishAsync`); handle with an
-   `IIntegrationEventHandler<T>` in `IntegrationEvents/Handlers/` and register it with
-   `.AddSubscription<TEvent, THandler>(...)`. → `references/integration-events.md`
+   `IIntegrationEventHandler<T>` in `IntegrationHandlers/` and register it with
+   `.AddSubscription<TEvent, THandler>(...)` in the service's `AddIntegrationEvents()`
+   (`Extensions/IntegrationEventsExtensions.cs`). → `references/integration-events.md`
 6. **Verify:** `dotnet build` on the project, then add tests with the `create-unit-test` skill.
 
 ## Pitfalls
