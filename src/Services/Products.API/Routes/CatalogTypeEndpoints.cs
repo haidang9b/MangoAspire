@@ -15,9 +15,9 @@ public static class CatalogTypeEndpoints
                 .WithTags("Catalog Types")
                 .RequireAuthorization(AuthPolicies.AdminOnly);
 
-            group.MapGet("/", async (ISender sender) =>
+            group.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetCatalogTypes.Query());
+                var result = await sender.SendAsync(new GetCatalogTypes.Query(), cancellationToken);
                 return Results.Ok(result);
             })
             .AllowAnonymous();

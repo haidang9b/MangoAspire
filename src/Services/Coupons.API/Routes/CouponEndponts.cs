@@ -19,12 +19,12 @@ public static class CouponEndponts
 
             // Signed-in callers only (ApiScope, from the group): ShoppingCart, the chat agent and both
             // frontends look coupons up by code. Inactive coupons answer with a null payload.
-            routeGroupBuilder.MapGet("/{code}", async (string code, ISender sender) =>
+            routeGroupBuilder.MapGet("/{code}", async (string code, ISender sender, CancellationToken cancellationToken) =>
             {
                 return await sender.SendAsync(new GetCoupon.Query
                 {
                     Code = code
-                });
+                }, cancellationToken);
             });
 
             // Admin: enforced here, not only by the SPA's AdminRoute. Anyone who can create a
@@ -32,29 +32,29 @@ public static class CouponEndponts
             var adminGroup = routeGroupBuilder.MapGroup("/")
                 .RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy);
 
-            adminGroup.MapGet("/", async (ISender sender) =>
+            adminGroup.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetCoupons.Query());
+                var result = await sender.SendAsync(new GetCoupons.Query(), cancellationToken);
                 return Results.Ok(result);
             });
 
-            adminGroup.MapPost("/", async (CreateCoupon.Command command, ISender sender) =>
+            adminGroup.MapPost("/", async (CreateCoupon.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 // Points at the lookup, which is by stored code, not by id.
                 return Results.Created($"/api/coupons/{CreateCoupon.NormalizeCode(command.Code)}", result);
             });
 
             // Discount and status are separate writes, so neither sends back a stale copy of the other.
-            adminGroup.MapPut("/{id:guid}", async (Guid id, UpdateCoupon.Command command, ISender sender) =>
+            adminGroup.MapPut("/{id:guid}", async (Guid id, UpdateCoupon.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command with { Id = id });
+                var result = await sender.SendAsync(command with { Id = id }, cancellationToken);
                 return Results.Ok(result);
             });
 
-            adminGroup.MapPut("/{id:guid}/status", async (Guid id, SetCouponStatus.Command command, ISender sender) =>
+            adminGroup.MapPut("/{id:guid}/status", async (Guid id, SetCouponStatus.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command with { Id = id });
+                var result = await sender.SendAsync(command with { Id = id }, cancellationToken);
                 return Results.Ok(result);
             });
 

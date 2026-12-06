@@ -23,9 +23,9 @@ public static class CdcEndpoints
             // retention window — onboarding a service long after the fact, or adding a table
             // to the capture list. Unlike dropping the replication slot, this leaves
             // up-to-date consumers untouched.
-            group.MapPost("/", async (RequestIncrementalSnapshot.Command command, ISender sender) =>
+            group.MapPost("/", async (RequestIncrementalSnapshot.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Accepted("/api/products/cdc-snapshots", result);
             })
             .WithSummary("Request an incremental CDC snapshot")

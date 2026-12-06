@@ -14,15 +14,15 @@ public static class SettingEndpoints
                 .WithTags("Settings")
                 .RequireAuthorization(AuthorizationOptionsExtensions.AdminPolicy);
 
-            group.MapGet("/", async (ISender sender) =>
+            group.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetSettings.Query());
+                var result = await sender.SendAsync(new GetSettings.Query(), cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapPut("/", async (UpdateSetting.Command command, ISender sender) =>
+            group.MapPut("/", async (UpdateSetting.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Ok(result);
             });
 

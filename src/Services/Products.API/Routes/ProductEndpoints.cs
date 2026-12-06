@@ -17,46 +17,46 @@ public static class ProductEndpoints
                 .WithTags("Products")
                 .RequireAuthorization(AuthPolicies.AdminOnly);
 
-            group.MapGet("/", async (int pageIndex, [AsParameters] ProductSearchRequestDto options, ISender sender) =>
+            group.MapGet("/", async (int pageIndex, [AsParameters] ProductSearchRequestDto options, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetProducts.Query
                 {
                     Options = options
-                });
+                }, cancellationToken);
                 return Results.Ok(result);
             })
             .AllowAnonymous();
 
 
             // Admin-only through the group default (SEC-AUTH-002, OQ-3): only the admin inventory page reads it.
-            group.MapGet("/stock-levels", async (ISender sender) =>
+            group.MapGet("/stock-levels", async (ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetStockLevels.Query());
+                var result = await sender.SendAsync(new GetStockLevels.Query(), cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapGet("/{id:guid}", async (Guid id, ISender sender) =>
+            group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new GetProductById.Query { ProductId = id });
+                var result = await sender.SendAsync(new GetProductById.Query { ProductId = id }, cancellationToken);
                 return Results.Ok(result);
             })
             .AllowAnonymous();
 
-            group.MapPost("/", async (CreateProduct.Command command, ISender sender) =>
+            group.MapPost("/", async (CreateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Created($"/api/products/{result.Data}", result);
             });
 
-            group.MapPut("/", async (UpdateProduct.Command command, ISender sender) =>
+            group.MapPut("/", async (UpdateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(command);
+                var result = await sender.SendAsync(command, cancellationToken);
                 return Results.Ok(result);
             });
 
-            group.MapDelete("/{id:guid}", async (Guid id, ISender sender) =>
+            group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
             {
-                var result = await sender.SendAsync(new DeleteProduct.Command { Id = id });
+                var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);
                 return Results.Ok(result);
             });
 

@@ -24,8 +24,9 @@ public static class RoleEndpoints
             {
                 await manager.DeleteAsync(role);
 
-                // Any cached profile may still list the deleted role.
-                await userProfileCache.InvalidateAllAsync();
+                // Any cached profile may still list the deleted role. Not cancellable: the role is
+                // already gone, and a client disconnect must not leave profiles listing it.
+                await userProfileCache.InvalidateAllAsync(CancellationToken.None);
 
                 return Results.Ok();
             }

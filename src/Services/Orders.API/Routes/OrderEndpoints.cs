@@ -20,7 +20,8 @@ public static class OrderEndpoints
                 int pageIndex,
                 int pageSize,
                 [FromServices] ISender sender,
-                [FromServices] ICurrentUserContext userContext
+                [FromServices] ICurrentUserContext userContext,
+                CancellationToken cancellationToken
             ) =>
             {
                 var result = await sender.SendAsync(new GetUserOrders.Query
@@ -28,7 +29,7 @@ public static class OrderEndpoints
                     UserId = userContext.UserId ?? string.Empty,
                     PageIndex = pageIndex,
                     PageSize = pageSize
-                });
+                }, cancellationToken);
                 return Results.Ok(result);
             })
             .WithName("GetUserOrders");
@@ -37,14 +38,15 @@ public static class OrderEndpoints
             group.MapGet("/{id:guid}", async (
                 Guid id,
                 [FromServices] ISender sender,
-                [FromServices] ICurrentUserContext userContext
+                [FromServices] ICurrentUserContext userContext,
+                CancellationToken cancellationToken
             ) =>
             {
                 var result = await sender.SendAsync(new GetOrderById.Query
                 {
                     OrderId = id,
                     UserId = userContext.UserId ?? string.Empty
-                });
+                }, cancellationToken);
                 return Results.Ok(result);
             })
             .WithName("GetOrderById");
