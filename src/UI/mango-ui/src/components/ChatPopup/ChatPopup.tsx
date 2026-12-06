@@ -47,7 +47,12 @@ export function ChatPopup() {
             const sorted = [...result.data].sort((a, b) =>
                 new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
             );
-            setMessages(sorted);
+            // Keep what was sent while the history loaded: it is newer than anything in it, and
+            // replacing it would drop the message and the reply streaming into it.
+            setMessages(prev => {
+                const loaded = new Set(sorted.map(msg => msg.id));
+                return [...sorted, ...prev.filter(msg => !loaded.has(msg.id))];
+            });
         }
         setHistoryLoading(false);
     }, [chatService]);
