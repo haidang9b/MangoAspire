@@ -474,7 +474,7 @@ public class ProcessPaymentTests
     [Theory]
     [InlineData(0)]
     [InlineData(-0.01)]
-    public async Task HandleAsync_When_OrderTotalNotPositive_Then_EnqueuesFailedEventWithoutCharging(decimal orderTotal)
+    public async Task HandleAsync_When_OrderTotalNotPositive_Then_PublishesFailedEventWithoutCharging(decimal orderTotal)
     {
         // Arrange - a zero-total checkout (a coupon worth the whole cart) used to fail validation
         // here, dead-letter, and leave the saga holding the reserved stock.
@@ -499,7 +499,7 @@ public class ProcessPaymentTests
     }
 
     [Fact]
-    public async Task HandleAsync_When_OrderIdMissing_Then_EnqueuesFailedEventWithoutCharging()
+    public async Task HandleAsync_When_OrderIdMissing_Then_PublishesFailedEventWithoutCharging()
     {
         // Arrange
         var command = CreateCommand(orderId: Guid.Empty);
