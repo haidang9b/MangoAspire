@@ -1,0 +1,36 @@
+# Observability — traces across services
+
+Human docs: `docs/OBSERVABILITY.md` (Grafana/Loki/Prometheus stack, queries) and `docs/EVENT_BUS.md`
+→ Transactional outbox (trace context). Traces go to the Aspire dashboard only; Loki has logs, each
+with `trace_id` as structured metadata (`{service_name=~".+"} | trace_id="<32 hex>"`).
+
+## How a checkout stays one trace (BUG-TRACE-001)
+
+- Hops: HTTP (ASP.NET Core / HttpClient, W3C headers), RabbitMQ (`RabbitMQEventBus` injects and
+  extracts with OpenTelemetry's default propagator), and the outbox
+  (`outbox_messages.trace_parent` / `trace_state`).
+- The relay runs in a `BackgroundService` with no current span. `OutboxMessage.Create` captures
+  `Activity.Current` (W3C only; over-long values dropped); `OutboxProcessor` publishes inside
+  `{Event} outbox relay` (source `Mango.Infrastructure.Outbox`, registered by `AddOutbox` with
+  `ConfigureOpenTelemetryTracerProvider`) parented on the stored context. Without a listener on that
+  source the span is null and each publish is a new root: the REL-OUTBOX-001 regression's shape.
+- The stored parent is parsed with `isRemote: true` on purpose: for a remote unsampled parent the
+  SDK's parent-based sampler still creates an unrecorded span (PropagationData), for a local one it
+  creates none. So unsampled traces keep their id across the relay.
+- Span kinds: bus publish `Producer`, bus receive `Consumer`, relay `Internal`.
+- Not carried: baggage (nothing uses it). New traces by design: messages the saga timeout sweeper
+  enqueues, and rows written before migration `AddOutboxTraceContext`.
+
+## Gotchas
+
+- `RabbitMQTelemetry` reads `Propagators.DefaultTextMapPropagator` once, when constructed. It is a
+  no-op until the OpenTelemetry SDK's static constructor runs; in the services the logger provider
+  triggers that while the host builds, before hosted services (checked in a scratch host). Unit
+  tests build no SDK: call `Sdk.SetDefaultTextMapPropagator(...)` (trace context + baggage) before
+  creating the bus, or no header is injected.
+- .NET 11 sets W3C level 2's random-trace-id flag (`0x02`): an activity's W3C id and the
+  OpenTelemetry-injected `traceparent` end in `-03` / `-02`, not `-01` / `-00`. Compare parsed fields and the
+  Recorded bit, never the flags text.
+- An `ActivitySource` takes the highest sampling result of all process-wide listeners. A test that
+  asserts what the SDK's sampler decides needs a `DisableParallelization` collection
+  (`OutboxTracingTests`); other span tests filter what they collect by their own trace id.

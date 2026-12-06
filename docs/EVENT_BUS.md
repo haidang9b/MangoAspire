@@ -242,6 +242,18 @@ command waits, finds the record and is acknowledged quietly instead of running t
 after a transient failure (e.g. a failed `COMMIT`) never re-saves the failed attempt's tracked
 entities or its `Added` outbox rows.
 
+**One trace across the outbox (BUG-TRACE-001).** The relay publishes from a background service,
+where no span is current, so on its own each publish would start a new trace. `OutboxMessage.Create`
+therefore stores the current W3C trace context (`Activity.Current`) in `trace_parent` and
+`trace_state`, and the relay publishes each row inside a `{EventName} outbox relay` span (source
+`Mango.Infrastructure.Outbox`, kind `Internal`, registered by `AddOutbox`) whose parent is that
+context. The bus's `{EventName} publish` span (`Producer`) is its child and puts the original trace
+in the message's `traceparent` header; the consumer's `{EventName} receive` span (`Consumer`)
+continues it. A checkout is one trace from the HTTP request to the last saga step, and a failed
+attempt marks its relay span Error in that trace. Rows without a context publish under a new
+trace: those written before migration `AddOutboxTraceContext`, and those a background job enqueues
+(the saga timeout sweeper). Baggage is not carried.
+
 ### Known limits
 
 - **Merge order.** REL-OUTBOX-001 reached master before REL-SAGA-001. A build between the two
@@ -268,6 +280,7 @@ entities or its `Added` outbox rows.
 | `attempts`, `next_attempt_at`, `last_error` | Retry bookkeeping; `attempts` counts claims; `next_attempt_at` is the claim expiry while InProgress |
 | `created_at`, `published_at` | Indexed with `state` as `(state, created_at)` |
 | `transaction_id` | The DB transaction that wrote it, for correlating with logs by hand (not indexed) |
+| `trace_parent`, `trace_state` | W3C trace context of the span that enqueued the row; the relay publishes in that trace. `NULL` when there was none. A value too long for its column (55 / 512) is dropped, never truncated |
 
 ### Adopting it in a service (DI requirements)
 
@@ -323,8 +336,11 @@ WHERE id = '<id>' AND content IS NOT NULL;
 
 - Unit tests: `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj`
   (relay, claim, backoff, timeouts, cleanup, idempotent enqueue, settings validation, interceptor,
-  `IdentifiedBehavior`) and `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj`
-  (confirms, retries, timeouts, unroutable messages).
+  `IdentifiedBehavior`, trace context) and `dotnet test tests/EventBus.RabbitMQ.Tests/EventBus.RabbitMQ.Tests.csproj`
+  (confirms, retries, timeouts, unroutable messages, `traceparent` header and span kinds).
+- Trace, with the AppHost running: check out, then query Loki for the request's `trace_id` (see
+  [OBSERVABILITY.md](OBSERVABILITY.md#querying)); the log lines of ShoppingCart.API,
+  Mango.Orchestrators, Orders.API, Products.API and Payments.API share it.
 - Manually, with the AppHost running: stop the RabbitMQ container, check out a cart — the request
   succeeds and the row waits as `Pending` in `outbox_messages` with a growing `attempts`. Start
   RabbitMQ again and the saga continues within the retry delay.

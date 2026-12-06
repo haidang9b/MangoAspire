@@ -53,6 +53,8 @@ Note the order: the order is created **before** stock is reserved.
   reserved or payment charged twice). REL-SAGA-001 closes that window.
 - Payments.API (`paymentdb`, REL-PAY-001) enqueues its result event with `Id = payment.Id`; see
   Idempotency → Payments.
+- Each outbox row also stores the enqueuing span's W3C trace context, so the relay publishes in the
+  checkout's trace (BUG-TRACE-001): `.agent/memory/domains/observability.md`.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
   `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review); the
   orchestrator de-duplicates by saga status (REL-SAGA-001).

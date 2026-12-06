@@ -129,7 +129,11 @@ Prometheus as `http_server_request_duration_seconds_*`, `http_client_request_dur
 `kestrel_*` and `dotnet_*` (GC, JIT, thread pool, `dotnet_process_memory_working_set_bytes`).
 
 **Traces** — collected, but sent to the **Aspire dashboard only**. See
-[Adding traces](#adding-traces-tempo) below.
+[Adding traces](#adding-traces-tempo) below. A checkout is one trace across services: HTTP calls
+carry the W3C `traceparent` header, RabbitMQ messages carry it in their headers, and the
+transactional outbox stores it with each row so the relay publishes in the original trace
+([EVENT_BUS.md](EVENT_BUS.md#transactional-outbox)). Every log record keeps its `trace_id`, so Loki
+can show one trace's log lines from every service even without a trace store.
 
 ### Label mapping
 
@@ -154,6 +158,23 @@ Logs for one service, errors only:
 
 ```logql
 {service_name="products-api"} | detected_level =~ "error|critical|fatal"
+```
+
+Every log line of one trace, from every service (a checkout spans ShoppingCart.API,
+Mango.Orchestrators, Orders.API, Products.API and Payments.API). `trace_id` is structured metadata,
+so it is filtered after the stream selector:
+
+```logql
+{service_name=~".+"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"
+```
+
+The same query over HTTP, counting lines per service:
+
+```bash
+curl -sG http://localhost:3100/loki/api/v1/query_range \
+  --data-urlencode 'query={service_name=~".+"} | trace_id="4bf92f3577b34da6a3ce929d0e0e4736"' \
+  --data-urlencode "start=$(( $(date +%s) - 3600 ))000000000" \
+  | python -c 'import json,sys,collections; c=collections.Counter(); [c.update({s["stream"]["service_name"]: len(s["values"])}) for s in json.load(sys.stdin)["data"]["result"]]; print(dict(c))'
 ```
 
 Request rate per service:
@@ -236,8 +257,9 @@ Register a `Meter` and add it in `ConfigureOpenTelemetry`:
 metrics.AddMeter("Mango.Orders");
 ```
 
-There are currently no custom meters in the solution; `RabbitMQTelemetry` contributes
-`ActivitySource` traces only.
+There are currently no custom meters in the solution; `RabbitMQTelemetry` (source
+`EventBusRabbitMQ`) and the outbox relay (`OutboxTelemetry`, source `Mango.Infrastructure.Outbox`)
+contribute `ActivitySource` traces only.
 
 ## Troubleshooting
 
