@@ -94,6 +94,20 @@ Note the order: the order is created **before** stock is reserved.
   other tables, and EF applies every unapplied migration in Id order, so a database already at
   master runs them after (checked on scratch Postgres). `ScrubCardDataFromOutbox` sorts last.
 
+## Order lines (BUG-ORDER-001)
+
+- `CartCheckedOutEvent.CartDetailsDto` carries `ProductName` and the unit `Price` (ShoppingCart's
+  replica price, the one the subtotal uses); Orders copies both to `order_details`. Until then
+  every line was stored with a null name and price 0: the columns existed since Orders' `Init`
+  but nothing wrote them, and `GetOrderById` hid it behind "Unknown".
+- Both optional, so older messages and saga rows still deserialise. A line without a name has an
+  unknown price: the API sends `productName: null`, the SPA and Mango.Web show a placeholder and
+  N/A. Old lines were not backfilled (Orders cannot read `productdb`; today's price is not the
+  price paid).
+- An orchestrator built before a new event field drops it when it re-serialises the event into
+  `ContextData` and `CreateOrderCommand`, so deploy Orders and the orchestrator with or before
+  ShoppingCart.
+
 ## Compensation
 
 - Stock reservation fails → `CancelOrderCommand` → status `StockReservedFailed`.

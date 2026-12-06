@@ -11,20 +11,22 @@ Each backend hop gets xUnit + Moq + Shouldly tests in `tests/Services/`:
 The SPA has no test runner, so its ACs map to Lint/Build (`pnpm --dir src/UI/mango-ui lint` and
 `build`) and to the Playwright suite in `tests/e2e`, listed as Integration. That suite needs the
 running stack, so the lead runs it; here it is only typechecked (`pnpm --dir tests/e2e typecheck`).
-Mango.Web's Razor view is compiled by `dotnet build`, and its rendering is checked by hand.
+Mango.Web's Razor view is compiled by `dotnet build`. It calls the API server-side, so a route fake
+in the browser cannot reach it; the e2e instead publishes a checkout message in the pre-fix shape,
+which stores a real line without details, and opens that order in Mango.Web as the customer.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
 |-------|--------------|-------------|------------|--------|
 | AC-1  |      x       |             |            |        |
 | AC-2  |      x       |             |            |        |
 | AC-3  |      x       |             |            |        |
-| AC-4  |      x       |             |            |        |
+| AC-4  |      x       |      x      |            |        |
 | AC-5  |      x       |             |            |        |
-| AC-6  |      x       |             |            |        |
+| AC-6  |      x       |      x      |            |        |
 | AC-7  |              |      x      |            |        |
 | AC-8  |              |      x      |      x     |        |
 | AC-9  |              |      x      |      x     |        |
-| AC-10 |              |             |      x     |    x   |
+| AC-10 |              |      x      |      x     |        |
 
 ## Scenarios
 - **Priority 1 (main flow):**
@@ -34,8 +36,8 @@ Mango.Web's Razor view is compiled by `dotnet build`, and its rendering is check
   - Orders stores those values (`CreateOrderTests`), and `GetOrderById` returns them
     (`GetOrderByIdTests`).
   - E2E, `tests/e2e/tests/order-details.spec.ts`: a real checkout of 2 units through the cart. Its
-    new order is found through `GET /api/orders`, then `GET /api/orders/{id}` is checked. The test
-    waits for the saga to finish, so later counter-based specs see no stray checkout. Then
+    new order is found through `GET /api/orders`, then `GET /api/orders/{id}` is checked once Orders
+    has completed it, so counter-based specs see no stray checkout. Then
     `/orders/{id}` is opened in the SPA, in English and in Vietnamese.
 - **Priority 2 (functional):**
   - The saga's `CreateOrderCommand` and its `ContextData` keep the name and price, after
@@ -46,20 +48,24 @@ Mango.Web's Razor view is compiled by `dotnet build`, and its rendering is check
     `Price`, deserialises, passes `CreateOrder.Validator` and creates the order with a null name
     and a price of 0.
   - `GetOrderById` returns `null` for a line without a name, never "Unknown".
-  - E2E: a faked `GET /api/orders/{id}` with one named line and one line without a name. The
-    unnamed line shows the placeholder and "N/A" in English, then the Vietnamese text after a
-    language switch, and no raw `orders.` key appears.
+  - E2E, same spec: a `CartCheckedOutEvent` published to the broker in the pre-fix shape (no name
+    or price on its line) still creates and completes its order. The API returns
+    `productName: null` and a price of 0. The SPA shows the placeholder and "N/A" in English, then
+    the Vietnamese text after a language switch, and no raw `orders.` or `common.` key appears.
 - **Priority 4 (UI, rare):**
-  - Mango.Web's order details view with a line without a name shows "Product details unavailable"
-    and "N/A". Check it by hand on an order placed before the fix. `dotnet build` compiles the view.
+  - E2E, same test: Mango.Web, signed in as the customer in its own empty browser context, shows
+    "Product details unavailable" and "N/A" for the unit price and the line subtotal of that order.
+    `dotnet build` compiles the view.
 
 ## Risks
-- **Mixed versions during a deploy.** The xUnit tests cover an old message reaching new code, but
-  not an old orchestrator or ShoppingCart talking to new services. The deploy-order note in
-  `docs/CHECKOUT_SAGA.md` covers that.
-- **The e2e checkout** places a real order (stock −2) and moves the checkout-health counters.
-  Playwright runs one worker and the test waits for the saga to finish, so the counter-based specs
-  are not disturbed.
-- **The faked-response e2e** proves the rendering, but not that a real historical row reaches the
-  page; `GetOrderByIdTests` covers the API half.
-- **Mango.Web** has no automated check of the placeholder.
+- **Deploy order.** Deploy Orders.API and Mango.Orchestrators with or before ShoppingCart.API. An
+  orchestrator older than this change re-serialises the event without the new fields, and an older
+  ShoppingCart sends none; either way that order's lines are stored without details and show the
+  placeholder. Sagas already past order creation are unaffected. The xUnit tests and the e2e cover
+  an old message reaching new code, not an old service between new ones; `docs/CHECKOUT_SAGA.md`
+  carries the note.
+- **The e2e places two real orders** (stock −3) and moves the checkout-health counters. Playwright
+  runs one worker, each test waits until Orders has completed its order, and the counter-based
+  specs run before this file, so they are not disturbed.
+- **Mango.Web's sign-in** in the e2e goes through the identity provider's form, as
+  `mango-web.spec.ts` does for the admin; a change to that form breaks both.

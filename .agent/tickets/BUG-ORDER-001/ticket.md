@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:14:21Z
-updatedUtc: 2026-12-06T15:14:21Z
+updatedUtc: 2026-12-06T15:30:18Z
 completedUtc: null
 tags: [orders, checkout, saga, events, spa, mango-web, i18n]
 ---
@@ -84,8 +84,9 @@ order details view.
   `CreateOrderTests` (stored; an old-shape message still creates the order), `GetOrderByIdTests`
   (returned, or null).
 - E2E (lead runs it): new `tests/e2e/tests/order-details.spec.ts`: a real checkout, then
-  `GET /api/orders/{id}` and the SPA's `/orders/{id}` in EN and VI; a faked line without a name for
-  the placeholder in EN and VI.
+  `GET /api/orders/{id}` and the SPA's `/orders/{id}` in EN and VI; a checkout message in the
+  pre-fix shape, whose real line without a name shows the placeholder in the API, the SPA (EN and
+  VI) and Mango.Web (D10).
 
 ### Risks and open questions
 - **Mixed versions during deploy:** an orchestrator older than the event drops the new fields when
@@ -97,28 +98,41 @@ order details view.
 - Open questions OQ-1 to OQ-3 are in `specs/order-line-products/open-questions.md`, decided under
   the brief's "decide for yourself" (see Decisions); the lead confirms at the Step 1 approval.
 
+### PR summary
+Order details showed "Unknown" and $0.00 on every line: the checkout event never carried the
+product's name or price, so Orders stored none. `CartCheckedOutEvent`'s lines now carry
+`ProductName` and the unit `Price` (optional, additive); ShoppingCart fills them from its catalogue
+replica, the saga forwards them unchanged, and Orders stores them. `GET /api/orders/{id}` returns
+`productName: null` instead of "Unknown" for older lines, which the SPA (EN/VI) and Mango.Web show as
+"Product details unavailable" with N/A instead of a line total. No migration, no backfill.
+**Deploy order:** Orders.API and Mango.Orchestrators with or before ShoppingCart.API; otherwise those
+checkouts' lines are stored without details. Spec: `specs/order-line-products/`.
+
 ## Steps
-- [ ] **Step 1 — Reproduce and diagnose**
+- [x] **Step 1 — Reproduce and diagnose**
   - [x] Confirm repro steps and capture the failing behavior
   - [x] Identify root cause
   - [x] Write `specs/order-line-products/` (analyze-requirement)
   - [x] Write the fix plan above
-  - [ ] Fix plan approved by the user
-- [ ] **Step 2 — Fix**
-  - [ ] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after
-  - [ ] Extend the e2e suite (`order-details.spec.ts`) and typecheck it
-- [ ] **Step 3 — Verification and quality**
-  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
-  - [ ] Zero compiler warnings (fix-warnings)
+  - [x] Fix plan approved by the user — approved by the lead; the user asked for this bug to be
+    fixed on 2026-12-06 (D1–D9 and OQ-1 to OQ-3 as written)
+- [x] **Step 2 — Fix**
+  - [x] Implement the fix in the affected slice(s)
+  - [x] Add or update a regression test that fails before the fix and passes after
+  - [x] Extend the e2e suite (`order-details.spec.ts`) and typecheck it
+- [x] **Step 3 — Verification and quality**
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing
+  - [x] Zero compiler warnings (fix-warnings) — no new ones: 106 before and after, identical list
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the fix, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs` with the fix, if applicable
+  - [x] Conventional commit created
+  - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+  - [ ] Lead e2e (AC-7 to AC-10) and merge; then spec `shipped`, ticket `completed`
 
 ## Links
 - Branch: `fix/BUG-ORDER-001-order-line-products`
-- Commits:
+- Commits: `2fa1729` (spec), `31a2d14` (event and write path), `0f99de5` (read path and clients),
+  `b2b9b01` (e2e), `cfcbfdc` (docs), and the ticket/memory commit after it
 - PRs:
 - Files:
   - `src/Shared/Mango.Events/Orders/CartCheckedOutEvent.cs`
@@ -132,7 +146,9 @@ order details view.
     `tests/e2e/tests/order-details.spec.ts`, `tests/e2e/support/api.ts`
 - Docs:
   - Spec: `specs/order-line-products/`
-- Memory:
+  - `docs/CHECKOUT_SAGA.md` (Order Lines, with the deploy order), `docs/api/endpoints.md`
+    (Orders.API), `docs/infrastructure/database-schema.md` (`orderdb`), `tests/e2e/README.md`
+- Memory: `.agent/memory/domains/checkout-saga.md` (Order lines), `.agent/memory/index.md`
 
 ## Decisions
 - **D1 — Field names `ProductName` and `Price` on `CartDetailsDto`.** They match `OrderDetails`
@@ -155,9 +171,20 @@ order details view.
 - **D8 — OQ-3: no product image on order lines** (option A). Neither details page has an image
   slot; it would need an event field, a column and a migration for no reported need.
 - **D9 — The e2e `publishCartCheckedOut` helper sends the snapshot too**, so the event it fakes
-  matches what ShoppingCart publishes; the placeholder is checked with a faked `GET` instead.
+  matches what ShoppingCart publishes; `withProductDetails: false` gives the pre-fix shape.
+- **D10 — AC-9 and AC-10 run against a real line without details, in `order-details.spec.ts`, not
+  `mango-web.spec.ts`.** Mango.Web calls the API server-side, so a browser `page.route` fake cannot
+  reach it. The test publishes a pre-fix `CartCheckedOutEvent` (1 unit, so the saga completes and
+  no cart is restored), then checks the API, the SPA in EN and VI, and Mango.Web signed in as the
+  customer in its own empty context. This replaces the faked `GET` planned in Step 1: it costs one
+  more real order but proves the whole old-message path.
 
 ## Gotchas
+- `dotnet format --verify-no-changes` flagged CHARSET on `Orders.API/Dtos/OrderDtos.cs`: the file
+  had no UTF-8 BOM on master. Touching it means fixing it (`dotnet format --include <file>`).
+- Two DTOs answer one API: Mango.Web has its own copy of `OrderItemDto` (`Models/OrderDto.cs`).
+  System.Text.Json writes JSON `null` into a non-nullable `string` property, so a server-side
+  nullability change must be mirrored there.
 ## Open Questions
 See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 to D8).
 
@@ -171,3 +198,14 @@ See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 t
 - Branch `fix/BUG-ORDER-001-order-line-products` from `origin/master` (`f66ba14`). Root cause
   re-verified in code and history (columns since `Init`, never written). Spec written; stopped for
   the lead's approval.
+- Approved by the lead; the user asked for this bug to be fixed on 2026-12-06. D1–D9 and OQ-1 to
+  OQ-3 approved as written. Lead's notes: cover AC-10 in `mango-web.spec.ts` only if cheap (else a
+  build check plus a clearly worded manual check); put the deploy-order note in the spec's Risks and
+  the PR summary; stay out of the outbox, event-bus and migration files (BUG-TRACE-001).
+- Steps 2–4. Baseline `origin/master` build: 106 warnings. Regression tests first: the checkout,
+  `CreateOrder` and null-name tests failed before the fix; the saga test passed (pass-through pin).
+  After: `dotnet build` 106 warnings (identical list), 0 errors; `dotnet test` 1040 passed,
+  0 failed; `dotnet format --verify-no-changes` clean on the 10 changed C# files; SPA `lint` and
+  `build` pass; `pnpm --dir tests/e2e typecheck` passes; `-Check` OK. AC-1 to AC-6 and the three
+  non-functional items ticked; AC-7 to AC-10 wait for the lead's e2e. No outbox, event-bus or
+  migration file touched.

@@ -23,7 +23,7 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   misses and the OpenIddict residual →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
-  (`xmin`) →
+  (`xmin`), the product name and price each order line keeps →
   `.agent/memory/domains/checkout-saga.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`

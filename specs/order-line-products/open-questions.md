@@ -6,7 +6,7 @@ open questions.
 
 ## OQ-1 — What should an order line stored without product details show, in the API and in both clients?
 
-**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief, under the user's request to fix this bug ("Decide for yourself. At every choice, pick the best option, record it … Never ask the user"; the brief prefers returning `null` with a translated SPA placeholder): adopt the recommendation (C — `null` from the API; a placeholder name and no line total in both clients). The lead confirms it at the Step 1 approval.
+**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief, under the user's request to fix this bug ("Decide for yourself. At every choice, pick the best option, record it … Never ask the user"; the brief prefers returning `null` with a translated SPA placeholder): adopt the recommendation (C — `null` from the API; a placeholder name and no line total in both clients). Confirmed by the lead at the Step 1 approval, 2026-12-06 (approved by the lead; the user asked for this bug to be fixed on 2026-12-06).
 **Traced to:** AC-6, AC-9, AC-10
 
 ### Problem statement
@@ -92,7 +92,7 @@ the clients infer "price unknown" from a missing name rather than from the price
 
 ## OQ-2 — Should the order lines already stored without product details be backfilled?
 
-**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief ("leave them, which seems acceptable for dev data, given the placeholder above … don't add a migration that reaches another service's database"; "Decide for yourself"): adopt the recommendation (A — leave them; they show the OQ-1 placeholder). The lead confirms it at the Step 1 approval.
+**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief ("leave them, which seems acceptable for dev data, given the placeholder above … don't add a migration that reaches another service's database"; "Decide for yourself"): adopt the recommendation (A — leave them; they show the OQ-1 placeholder). Confirmed by the lead at the Step 1 approval, 2026-12-06 (approved by the lead; the user asked for this bug to be fixed on 2026-12-06).
 **Traced to:** no AC: nothing changes for these rows; AC-6 and AC-9 cover how they read.
 
 ### Problem statement
@@ -160,7 +160,7 @@ wrong. Trade-off accepted: those orders stay incomplete.
 
 ## OQ-3 — Should an order line also carry the product's image?
 
-**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief ("Decide; keep the change minimal unless there's a clear reason"; "Decide for yourself"): adopt the recommendation (A — no image on order lines). The lead confirms it at the Step 1 approval.
+**Owner:** lead (acting PO) · **Outcome:** recommended · **Depends on:** none · **Status:** decided — the lead, 2026-12-06, BUG-ORDER-001 brief ("Decide; keep the change minimal unless there's a clear reason"; "Decide for yourself"): adopt the recommendation (A — no image on order lines). Confirmed by the lead at the Step 1 approval, 2026-12-06 (approved by the lead; the user asked for this bug to be fixed on 2026-12-06).
 **Traced to:** no AC: the decision keeps the image out of scope.
 
 ### Problem statement
