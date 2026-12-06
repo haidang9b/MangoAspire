@@ -127,10 +127,9 @@ Your solution currently uses these package categories:
 
 ### Aspire (Orchestration)
 All `Aspire.*` packages and the AppHost's `Aspire.AppHost.Sdk` declaration are aligned on **13.6.5**:
-- Hosting: `Aspire.Hosting.AppHost`, `Aspire.Hosting.PostgreSQL`, `Aspire.Hosting.RabbitMQ`,
-  `Aspire.Hosting.Azure.ServiceBus`
+- Hosting: `Aspire.Hosting.AppHost`, `Aspire.Hosting.PostgreSQL`, `Aspire.Hosting.RabbitMQ`
 - Client integrations: `Aspire.Npgsql`, `Aspire.Npgsql.EntityFrameworkCore.PostgreSQL`,
-  `Aspire.RabbitMQ.Client`, `Aspire.Azure.Messaging.ServiceBus`
+  `Aspire.RabbitMQ.Client`
 
 The Aspire dashboard (`Aspire.Dashboard.Sdk.<rid>`) is not pinned: the SDK adds it automatically at
 the `Aspire.Hosting.AppHost` version, so upgrading that package upgrades the dashboard.

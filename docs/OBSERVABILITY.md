@@ -236,8 +236,8 @@ Register a `Meter` and add it in `ConfigureOpenTelemetry`:
 metrics.AddMeter("Mango.Orders");
 ```
 
-There are currently no custom meters in the solution; `RabbitMQTelemetry` and
-`ServiceBusTelemetry` contribute `ActivitySource` traces only.
+There are currently no custom meters in the solution; `RabbitMQTelemetry` contributes
+`ActivitySource` traces only.
 
 ## Troubleshooting
 
