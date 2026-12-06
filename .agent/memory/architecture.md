@@ -7,7 +7,6 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
 ## Source map (`src/`)
 
 - `Mango.AppHost/` — Aspire AppHost; orchestrates all services locally (the run entrypoint).
-- `Mango.ServiceDefaults/` — shared observability/resiliency defaults referenced by every service.
 - `Gateway/` — API gateway (YARP). Proxies the business APIs only; both frontends reach the identity
   provider directly.
 - `Services/` — the microservices, Vertical Slice Architecture:
@@ -18,21 +17,23 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
     `.agent/memory/domains/checkout-saga.md`.
   - `ChatAgent.App` — RAG chat agent with guardrails (`docs/CHAT_AGENT_RAG.md`).
 - `Shared/` — `Mango.Core`, `Mango.Events`, `Mango.Infrastructure`, `Mango.RestApis`, `Mediator`,
-  `Mango.ServiceDefaults`.
+  `Mango.ServiceDefaults` (`src/Shared/Mango.ServiceDefaults/`: shared observability/resiliency
+  defaults referenced by every service).
   - Caching: `ICacheManager` (`Mango.Core.Caching`) → `HybridCacheManager`
     (`Mango.Infrastructure.Caching`, HybridCache), registered via `AddCacheManager()`.
   - Outbox: `IOutbox` → `outbox_messages` + `OutboxRelay` (`Mango.Infrastructure.Outbox`), registered
     via `AddOutbox<TDbContext>()` plus `OutboxInterceptor` on the context. Handlers in services with a
     DB enqueue instead of calling `PublishAsync` on `IEventBus`. See `docs/EVENT_BUS.md`.
-- `EventBus`, `EventBus.RabbitMQ`, `EventBus.ServiceBus` — abstracted event bus (`IEventBus`),
-  RabbitMQ by default.
+- `EventBus`, `EventBus.RabbitMQ` — abstracted event bus (`IEventBus`) on RabbitMQ (the unused
+  Azure Service Bus implementation was deleted in REFACTOR-VSA-001). Each consuming service
+  subscribes in `builder.AddIntegrationEvents()`, `Extensions/IntegrationEventsExtensions.cs`.
 - `UI/mango-ui/` — React 19 + Vite + TypeScript SPA. See
   `.agent/memory/domains/frontend-spa.md`.
 
 ## Tests
 
-- `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Orders.API.Tests`,
-  `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
+- `tests/Services/`: `ChatAgent.App.Tests`, `Coupons.API.Tests`, `Mango.Orchestrators.Tests`,
+  `Orders.API.Tests`, `Payments.API.Tests`, `Products.API.Tests`, `ShoppingCart.API.Tests`.
 - `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry, publisher
   confirms and retries).
 - `tests/Mango.Infrastructure.Tests/`: shared infrastructure (the outbox), EF InMemory.
@@ -53,5 +54,17 @@ All use xUnit + Moq + Shouldly.
 These look like violations and are not — do not "fix" them:
 
 - **`Mango.Orchestrators` uses `Repositories/SagaRepository.cs`** even though the rest of the
-  codebase forbids the repository pattern. Saga state persistence is the one place it is wanted.
+  codebase forbids the repository pattern. Saga state persistence is where it is wanted.
+- **`ChatAgent.App/Services/ChatHistoryRepository.cs`** is a repository too, kept on purpose
+  (REFACTOR-VSA-001, lead decision): `ChatRoute` and the singleton `ChatHistoryMemoryStorage` (through
+  a scope per call) share the same history queries, so they live in one scoped service rather than in
+  a handler.
+- **`Mango.Infrastructure/ProcessedMessages/ProcessedMessageRepository.cs`** is shared
+  infrastructure behind `IdentifiedBehavior`, not a data layer for handlers; handlers never call it.
+- **Saga-step commands return their failure instead of throwing `DataVerificationException`:**
+  `ReserveProductStock`, `ProcessPayment`, `CancelOrder`, `CompleteOrder`. Only integration-event
+  handlers send them, never a route. A throw rolls back `TxBehavior` (and any failure event in the
+  outbox) and dead-letters the command, so the saga would never hear; a returned failure acks it.
+  `ProcessPayment` still throws for the one case that should dead-letter (a repeat with different
+  details). The rule applies to commands a route sends.
 - `Mango.Common` was removed in commit `2a525cf`; references to it in older docs are stale.

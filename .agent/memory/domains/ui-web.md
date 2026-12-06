@@ -10,6 +10,20 @@ The MVC/Razor side of the product. The React SPA is separate — see
 - Bootstrap 5.3.3 (CDN) for grid and utilities only — all component styling is custom BEM.
 - Icons: Font Awesome 6.5.0 (CDN).
 
+## Front-end libraries — CDN with SRI, nothing vendored
+
+- No app has a `wwwroot/lib` (REFACTOR-VSA-001 deleted the 2021 copies). Every third-party asset
+  comes from a CDN with `integrity` + `crossorigin="anonymous"`; an upgrade means a new URL and a new
+  `sha384` of the served file.
+- Only Mango.Web uses jQuery: 3.7.1 in `_Layout.cshtml` (its 2012 datetimepicker in `site.js` needs
+  3.x APIs such as `$.proxy`, so not jQuery 4), and jquery-validation 1.22.1 + unobtrusive 4.0.0 in
+  `_ValidationScriptsPartial.cshtml`.
+- The identity apps load no jQuery and have no validation partial; their forms validate on the server.
+- **Identity.API's CSP blocks its own CDN assets.** `SecurityHeadersAttribute` (Duende quickstart)
+  sends `default-src 'self'`, so the jsDelivr Bootstrap, Font Awesome, Google Fonts and the inline
+  theme script in its layout do not load; its pages render with `site.css` only. OpenIdentity.App and
+  Mango.Web send no CSP. Open follow-up in REFACTOR-VSA-001.
+
 ## CSS architecture
 
 - Each app (`Identity.API`, `Mango.Web`) has its own `wwwroot/css/site.css`.
