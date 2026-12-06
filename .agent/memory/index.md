@@ -11,13 +11,15 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 - `.agent/memory/architecture.md` — source map of `src/`, project-wide invariants, and the
   deliberate exception (the `Mango.Orchestrators` saga repository).
 - `.agent/memory/stack.md` — exact frameworks and versions, package-manager rules, central package
-  management.
+  management, and why a new AppHost database can silently never be created on the shared dev
+  Postgres volume.
 
 ## Read when touching…
 
 - Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
   revocation and refresh-token rotation per provider, JwtBearer's `sub` → `NameIdentifier`
-  mapping in the APIs →
+  mapping in the APIs, the Duende licence, vendor advisories that NuGet audit misses and the
+  OpenIddict residual →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
   (`xmin`) →

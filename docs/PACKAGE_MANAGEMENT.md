@@ -105,6 +105,22 @@ dotnet outdated
 > dotnet tool install --global dotnet-outdated-tool
 > ```
 
+### Checking for Advisories and Deprecations
+
+```powershell
+dotnet list MangoAspire.sln package --vulnerable --include-transitive
+dotnet list MangoAspire.sln package --deprecated
+```
+
+`--vulnerable` (and NuGet audit) reads only the GitHub global advisory database. The identity
+vendors publish repository advisories that can stay out of it for months: in December 2026, five
+Duende and five OpenIddict advisories, two of them critical, were missing, and the scan reported
+the solution clean. When auditing or bumping these packages, also read
+[Duende's advisories](https://github.com/DuendeSoftware/products/security/advisories) and
+[OpenIddict's advisories](https://github.com/openiddict/openiddict-core/security/advisories).
+Duende marks every superseded patch "CriticalBugs" on NuGet, so a `--deprecated` hit on
+`Duende.*` means a newer patch exists.
+
 ## Current Package Inventory
 
 Your solution currently uses these package categories:
