@@ -1,10 +1,10 @@
 ---
 id: SPA-DEBT-001
 kind: refactor
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T09:39:17Z
+updatedUtc: 2026-12-06T09:58:51Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -100,32 +100,44 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - [x] Identify risk and rollback strategy
   - [x] Write the plan above
   - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end
-- [ ] **Step 2 — Execute**
-  - [ ] Env: URL constants, `vite-env.d.ts`, `.env.example`, untrack and delete `.env`, Vite proxy fallback
-  - [ ] One API client, token getter and shared renewal; chat and userinfo on them; sign-out waits for a running renewal
-  - [ ] `encodeURIComponent` on every path parameter
-  - [ ] App-wide error boundary
-  - [ ] i18n: every user-facing string in both locales, chat placeholder fixed
-  - [ ] e2e spec for the new behaviour (typecheck only)
-- [ ] **Step 3 — Verification**
-  - [ ] Lint and build green; e2e typecheck green
-  - [ ] ACs ticked with evidence; lead-e2e and manual ACs listed
-  - [ ] Zero compiler warnings (fix-warnings)
+- [x] **Step 2 — Execute**
+  - [x] Env: URL constants, `vite-env.d.ts`, `.env.example`, untrack and delete `.env`, Vite proxy fallback (`29a9516`)
+  - [x] One API client, token getter and shared renewal; chat and userinfo on them; sign-out waits for a running renewal (`acc3b8a`)
+  - [x] `encodeURIComponent` on every path parameter (`4606d7e`)
+  - [x] App-wide error boundary (`10be4f1`)
+  - [x] i18n: every user-facing string in both locales, chat placeholder fixed (`e304d52`)
+  - [x] e2e spec for the new behaviour, including AC-14 in Vietnamese (typecheck only) (`28eaff8`); no existing spec depended on the changed text (searched `tests/e2e/tests` and `tests/e2e/support`)
+- [x] **Step 3 — Verification**
+  - [x] Lint and build green; e2e typecheck green (`pnpm --dir src/UI/mango-ui lint` exit 0, `build` exit 0, `pnpm --dir tests/e2e typecheck` exit 0)
+  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-7, AC-9, AC-12, AC-13, AC-15, AC-17 and the three non-functional items; open for the lead: AC-1, AC-3, AC-6, AC-10, AC-11, AC-14, AC-16 lead e2e; AC-2, AC-4, AC-5, AC-8 manual, AC-5 also `auth-logout.spec.ts`)
+  - [x] Zero compiler warnings (fix-warnings): no new lint or build warning; the build's only warning (`__dirname` in `vite.config.ts:11`) predates this branch
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if the refactor changes documented structure
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+  - [x] Sync `/docs`, if the refactor changes documented structure (`8186652`)
+  - [x] Conventional commit created (one per area, listed under Links)
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` (`0390abf`)
+  - [ ] Lead review and e2e from this worktree (no `.env`), then merge; the lead updates the backlog after merge
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three tickets run in parallel worktrees and would conflict on it (lead's brief)
 
 ## Links
 - Branch: `refactor/SPA-DEBT-001-spa-code-quality`
 - Commits:
   - `a5d067f` spec and plan
+  - `82bb3fa` plan approved, AC-14 moved to e2e
+  - `29a9516` stop tracking `.env`, URL fallbacks once
+  - `acc3b8a` one API client, one token getter, one renewal at a time
+  - `4606d7e` encode every path parameter
+  - `10be4f1` app-wide error boundary
+  - `e304d52` translate every user-facing string, chat placeholder
+  - `28eaff8` e2e spec
+  - `8186652` docs
+  - `0390abf` memory
 - PRs:
 - Files:
-  - `src/UI/mango-ui/src/hooks/useApiClient.ts`, `hooks/useApi.ts`, `hooks/index.ts`
+  - New: `src/UI/mango-ui/src/api/apiClient.ts`, `auth/accessToken.ts`, `constants/urls.ts`, `vite-env.d.ts`, `components/ErrorBoundary/`, `components/AppErrorBoundary/`, `src/UI/mango-ui/.env.example`, `tests/e2e/tests/spa-code-quality.spec.ts`
+  - Removed: `src/UI/mango-ui/.env`, `hooks/useApiClient.ts`, `components/RouteErrorBoundary/RouteErrorBoundary.css` (moved to `ErrorBoundary.css`)
+  - `src/UI/mango-ui/src/hooks/useApi.ts`, `hooks/index.ts`
   - `src/UI/mango-ui/src/api/` (all modules), `src/UI/mango-ui/src/auth/` (`authConfig.ts`, `AuthContext.tsx`, guards, callbacks)
-  - `src/UI/mango-ui/src/App.tsx`, `main.tsx`, `components/RouteErrorBoundary/`, `components/ChatPopup/`, `components/Navbar/`, `components/Modal/`, `components/Pagination/`, `components/ProductCard/`
+  - `src/UI/mango-ui/src/main.tsx`, `components/RouteErrorBoundary/`, `components/ChatPopup/`, `components/Navbar/`, `components/Modal/`, `components/Pagination/`, `components/ProductCard/`
   - `src/UI/mango-ui/src/pages/` (cart, checkout, confirmation, orders, order details, products, product details, admin products, admin coupons, inventory, settings, checkout health)
   - `src/UI/mango-ui/src/context/CartContext.tsx`, `hooks/useFetch.ts`, `hooks/useProducts.ts`
   - `src/UI/mango-ui/src/locales/en/translation.json`, `locales/vi/translation.json`
@@ -133,6 +145,8 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - `tests/e2e/tests/`, `tests/e2e/README.md`
 - Docs:
   - Spec: `specs/spa-code-quality/`
+  - `docs/frontend/state-management.md`, `docs/frontend/components.md`, `docs/frontend/i18n.md`
+  - `src/UI/mango-ui/README.md`, `src/UI/mango-ui/ARCHITECTURE.md`, `tests/e2e/README.md`
 - Memory: `.agent/memory/domains/frontend-spa.md`
 
 ## Decisions
@@ -160,6 +174,15 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
 - **Sign-out awaits a running renewal before revoking.** Reason: otherwise a renewal that finishes
   mid-revocation stores a refresh token nobody revokes (the hazard SEC-SPA-001 guarded with
   `stopSilentRenew()` for the timer only).
+- **`stopSilentRenew()` is overridden to refuse new renewals too** (added while implementing).
+  Reason: after the await above, a 401 could still start a fresh renewal between the await and the
+  revocation; with the flag no renewal starts after sign-out begins, from any caller. Nothing calls
+  `startSilentRenew()` again, which matches the timer (the page reloads after sign-out). Only
+  `stopSilentRenew` is overridden, not `startSilentRenew`: the base constructor calls the latter
+  before subclass fields exist.
+- **The cross-tab sign-out awaits a running renewal too**, for the same reason as the local one.
+- **Visible-text e2e kept passing by design**: only the OQ-3 strings changed wording, and no
+  existing spec matched them.
 - **App-wide boundary in `main.tsx`, around `<App />`.** Reason: it then covers the providers and
   `App` itself, not only `Navbar` and `ChatPopup`. It sits outside the router, so it cannot reset on
   navigation; its button reloads. The boundary class is shared with `RouteErrorBoundary`.
@@ -179,6 +202,14 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
 - `src/UI/mango-ui/.vite/deps/` is tracked build output too (follow-up, not touched here).
 - i18next returns the key itself for a missing key, so `t('k') || 'fallback'` never falls back; the
   product form showed `admin.stock *` and `— common.select —`.
+- oidc-client-ts awaits every `userLoaded` handler before a renewal resolves, and requests now wait
+  for the renewal: a handler that awaited an `apiClient` call would deadlock. `AuthContext` fires
+  `fetchUserInfo()` without awaiting it.
+- oidc-client-ts' `_revokeInternal` nulls the refresh token but keeps the (revoked) access token in
+  the stored user, then raises `userLoaded`; the userinfo `401` that follows must not renew (it
+  doesn't: no refresh token).
+- The locale files are CRLF with no trailing newline; a JSON round-trip with `indent=2` and CRLF
+  reproduces them byte for byte.
 
 ## Open Questions
 See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
@@ -199,3 +230,8 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
 - The lead approved the plan and OQ-1 to OQ-4, and asked for AC-14 in e2e (Vietnamese on each main
   screen), for existing e2e selectors to follow the OQ-3 label changes, and for the `UserManager`
   subclass to stay small and well commented. `.vite/deps/` and the root `.gitignore` are left alone.
+- Implemented Steps 2-4 in small commits (listed under Links): env, single client and renewal,
+  encoded URLs, app-wide boundary, i18n (about 70 strings, 5 missing keys, 3 dead keys removed),
+  e2e spec, docs, memory. Lint, build and e2e typecheck pass; `-Check` reports OK. Static ACs ticked
+  with evidence; runtime ACs left for the lead's e2e and manual checks. Status back to
+  `awaiting_approval` for the lead's review and e2e.
