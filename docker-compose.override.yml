@@ -95,6 +95,7 @@ services:
   payments.api:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__paymentdb=Host=postgres;Database=paymentdb;Username=postgres;Password=postgres
       - ConnectionStrings__eventbus=rabbitmq
     ports:
       - "7004:8080"

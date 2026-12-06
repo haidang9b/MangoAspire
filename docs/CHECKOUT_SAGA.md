@@ -171,8 +171,8 @@ sends commit together:
   `SagaDbContext`, so one `SaveChangesAsync` writes the saga state and the command. Commands carry
   deterministic Ids and every step is guarded by the saga's status (see Idempotency), so a
   redelivered event writes no second command.
-- **Payments.API** has no database and still publishes directly (no outbox yet), and does not
-  de-duplicate commands.
+- **Payments.API** records each payment and writes its result event (`PaymentSucceededEvent` or
+  `PaymentFailedEvent`) in the same transaction, in its own `paymentdb` (see Idempotency → Payments).
 
 If RabbitMQ is down, or a consumer has not bound its queue yet, steps keep committing and their
 messages wait in each service's `outbox_messages` table; the relays deliver them when the broker or
@@ -262,7 +262,7 @@ follows. Step names must never change.
 | `CreateOrderCommand`, `CancelOrderCommand` | Orders.API | The command id |
 | `CompleteOrderCommand` | Orders.API | The `OrderId` (one completion per order) |
 | `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
-| `CreatePaymentCommand` | Payments.API | Nothing (see Payments) |
+| `CreatePaymentCommand` | Payments.API | The `CorrelationId`, through its `payments` row (see Payments) |
 
 `IdentifiedBehavior` records the processed message inside the command's transaction
 (`INSERT … ON CONFLICT (id) DO NOTHING`), so two copies of a command handled in parallel, or a
@@ -270,12 +270,44 @@ redelivery after a crash, run the handler once.
 
 ### Payments
 
-Payments.API has no database and does not de-duplicate `CreatePaymentCommand`. The simulated
-charge only logs the `CorrelationId` as the idempotency key a real provider call would pass. The
-saga enqueues one payment command per saga (a replayed `StockReservedEvent`, or the loser of a
-race, enqueues nothing), but delivery is at least once: a relay retry after a lost publisher
-confirm, or a replay from Payments' dead-letter queue, charges again in the simulation. A
-processed-message store in Payments.API is a follow-up.
+The saga enqueues one `CreatePaymentCommand` per saga, but delivery is at least once: a relay retry
+after a lost publisher confirm, or a replay from `payments.queue.dlx`, delivers it again.
+Payments.API (REL-PAY-001) charges each checkout once. It keeps one row per checkout in
+`paymentdb.payments`, unique on `correlation_id` (`ix_payments_correlation_id`) and on `order_id`
+(`ix_payments_order_id`). The message `Id` plays no part, so a re-publish under a new `Id` is
+recognised too.
+
+`ProcessPayment` runs inside `TxBehavior`'s transaction:
+
+1. **Look up** a payment for the command's `CorrelationId` or `OrderId`. If one exists, the command
+   is a repeat (see below).
+2. **Claim** the checkout: insert its payment as `Pending`, after a savepoint. A concurrent copy of
+   the same command blocks on the unique index until the first copy commits, then fails with a
+   unique violation on one of the two indexes. It rolls back to the savepoint, reads the winner's
+   payment and handles it as a repeat, so it never charges. Any other database error propagates.
+3. **Charge** (simulated; a 100 ms delay and the log line
+   `Charging order … with idempotency key …`), or decline a command without a payment token.
+4. **Record** the outcome (`Succeeded`, or `Failed` with the reason) and enqueue its result event,
+   whose `Id` is the payment's `Id`. Both commit with the claim; the outbox relay publishes the
+   event. A `Pending` row is never committed.
+
+| Repeat | Result | Side effects |
+|--------|--------|--------------|
+| Same `CorrelationId`, `OrderId` and amount | The recorded result (success, or the recorded decline reason) | None: nothing charged or enqueued. The first result is already in the outbox. |
+| Same `CorrelationId` with another amount or order, or the same `OrderId` under another `CorrelationId` | `DataVerificationException`; the message goes to `payments.queue.dlx` | Nothing charged or written: the recorded payment and its result stand. Investigate it; replaying it fails again. For the same `OrderId` under another `CorrelationId`, that second saga gets no payment result and stays `StockReserved`, holding its stock until the REL-SAGA-002 timeout sweeper or an operator clears it. Unlikely in practice: Orders.API creates a new `OrderId` for every saga. |
+
+The charge runs while the claim is held. A real provider call in its place would keep the
+transaction open for its duration. An attempt that rolls back runs the charge again, in two ways:
+in-process, because `AddPostgresDbContext` enables `EnableRetryOnFailure` and `TxBehavior`'s
+execution strategy re-runs the whole handler after a transient failure of the outcome save or the
+commit; and on redelivery, after any other failure. The simulation only logs the charge twice. With
+a real provider, "charged once" holds only if every provider call passes the `CorrelationId` as its
+idempotency key, so the provider recognises each of those re-runs.
+
+**Before deploying:** drain `payments.queue` (let the running Payments.API finish it). A
+`CreatePaymentCommand` charged by the previous version has no `payments` row, so a redelivery after
+the deploy charges once more. Payments.API applies its `Init` migration (the `payments` and
+`outbox_messages` tables) on start.
 
 ### Known limits
 
@@ -287,7 +319,8 @@ processed-message store in Payments.API is a follow-up.
 - Sagas saved by code from before the outbox (which saved, then published) may have lost a
   command. A replayed event finds the step's status and does nothing, so such a step is finished by
   hand (see Before deploying).
-- Payments.API does not de-duplicate (see Payments).
+- Payments.API charges while it holds its claim, so a slow provider call there would hold a
+  database transaction open (see Payments).
 
 ### Before deploying
 

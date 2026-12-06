@@ -92,6 +92,7 @@ services:
       context: src
       dockerfile: Services/Payments.API/Dockerfile
     depends_on:
+      - postgres
       - rabbitmq
 
   chatagent.app:

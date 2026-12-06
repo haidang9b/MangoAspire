@@ -34,7 +34,7 @@ Note the order: the order is created **before** stock is reserved.
 
 ## Publishing (transactional outbox, REL-OUTBOX-001)
 
-- Every saga hop except Payments writes its message to `outbox_messages` through `IOutbox`
+- Every saga hop (Payments too, since REL-PAY-001) writes its message to `outbox_messages` through `IOutbox`
   (`Mango.Infrastructure/Outbox/`); `OutboxRelay<TDbContext>` publishes after commit. Human doc:
   `docs/EVENT_BUS.md`, section "Transactional outbox".
 - **Orchestrator ordering matters:** `await outbox.EnqueueAsync(cmd)` must come *before*
@@ -47,8 +47,8 @@ Note the order: the order is created **before** stock is reserved.
 - REL-OUTBOX-001 reached master before REL-SAGA-001; a build between the two has random command Ids
   and no guards, so a redelivered `OrderCreatedEvent`/`StockReservedEvent` re-runs the step (stock
   reserved or payment charged twice). REL-SAGA-001 closes that window.
-- Payments.API has no DB: it still publishes directly (no outbox) and does not de-duplicate — a
-  follow-up.
+- Payments.API (`paymentdb`, REL-PAY-001) enqueues its result event with `Id = payment.Id`; see
+  Idempotency → Payments.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
   `IdentifiedBehavior` (registered inside the transaction since the REL-OUTBOX-001 review); the
   orchestrator de-duplicates by saga status (REL-SAGA-001).
@@ -125,9 +125,17 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 - **Command ids:** UUID v5 of `CorrelationId` + step name. `IntegrationEvent.Id` has a public
   setter, so commands are built with `{ Id = SagaCommandId.For(...) }`. Never rename a step.
   Orders.API keys `CompleteOrderCommand` on the `OrderId`, not the command id.
-- **Payments.API** has no de-duplication: the `CorrelationId` is only logged as the idempotency key
-  a real provider would get, so a redelivered `CreatePaymentCommand` (relay retry after a lost
-  confirm, dead-letter replay) charges again. A processed-message store there is an open follow-up.
+- **Payments.API** (REL-PAY-001, spec `specs/payment-idempotency/`): the `paymentdb.payments` row is
+  the idempotency record, keyed by checkout (`ix_payments_correlation_id`, `ix_payments_order_id`),
+  not by message Id, so no `IdentifiedBehavior` there (Logging → Validation → Tx). `ProcessPayment`
+  looks up → claims (insert `Pending` after savepoint `process_payment_claim`) → charges → records
+  outcome + outbox row in one transaction. Only 23505 on those two index names is a lost race (read
+  the winner, treat as repeat); anything else propagates. Exact repeat → recorded result, nothing
+  enqueued; differing amount/order/correlation → `DataVerificationException` (dead-lettered).
+  Gotcha: any new decline path in `ProcessPayment` (e.g. BUG-COUPON-001's) must run after the claim
+  and go through `DeclineAsync`, or its repeats are declined again and nothing is recorded. The
+  claim-race tests fake 23505 with an interceptor (EF InMemory has no unique indexes); the real
+  race is a TEST-INT-001 follow-up.
 - **Gotchas:** `CheckoutSagaState.FailedStatuses` builds the partial index filter, so changing it
   (e.g. a new failure status) changes the model and needs a migration. A replay never re-sends, so
   a command lost by pre-outbox code, or an outbox row that ended `Failed`, is finished by hand.
