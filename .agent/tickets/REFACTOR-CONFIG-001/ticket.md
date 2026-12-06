@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:00:00Z
-updatedUtc: 2026-12-06T20:00:00Z
+updatedUtc: 2026-12-06T23:00:00Z
 completedUtc: null
 tags: [config, options, cancellation, eventbus, aspire, migrations]
 ---
@@ -41,13 +41,13 @@ backlog's "Follow-ups found while fixing" table has no row for this id. Spec:
 |---|---|---|
 | Options | `Configure<T>`; raw `.Get<T>()` at registration | `AddOptions<T>()` + bind + `ValidateDataAnnotations()` (+ `[ValidateObjectMembers]`) + `ValidateOnStart()`; consumers read `IOptions<T>` |
 | ServiceUrls | read raw in `AddMangoJwtAuthentication`, ShoppingCart, ChatAgent | one `AddServiceUrlsOptions(configuration)` in `Mango.Infrastructure`; JWT authority and Refit base addresses from `IOptions<ServiceUrlsOptions>` |
-| Seed users | `Configure<SeedUsersOptions>` ×2 + `SeedUserOptions.Validate` | one `AddSeedUsersOptions(configuration)`; annotations replace `Validate` |
-| OpenIddict clients | `configuration["OpenIddict:Clients:…"]` ×10 | `OpenIddictClientsOptions` (`OpenIdentity.App/Configurations/`), validated; new `tests/Services/OpenIdentity.App.Tests` |
+| Seed users | `Configure<SeedUsersOptions>` ×2 + `SeedUserOptions.Validate` | one `AddSeedUsersOptions(configuration)`; `SeedUsersOptions` validates both accounts (`IValidatableObject`, messages name the exact key) and replaces `Validate` |
+| OpenIddict clients | `configuration["OpenIddict:Clients:…"]` ×10 | `OpenIddictClientsOptions` (`OpenIdentity.App/Models/`), validated; new `tests/Services/OpenIdentity.App.Tests` |
 | Resource names | literals in `AppHost.cs` and services | `Mango.Core.Hosting.ResourceNames`; AppHost references `Mango.Core` with `IsAspireProjectResource="false"` |
-| Migration | 7 copies + 2 inline | `MigrateDatabaseAsync<TDbContext>()` in `Mango.Infrastructure` (runs `IAsyncStartupValidator` first, passes `ApplicationStopping`); per-service `MigrateDatabaseAsync()` delegates, so `Program.cs` is unchanged |
+| Migration | 7 copies + 2 inline | `MigrateDatabaseAsync<TDbContext>()` in `Mango.Infrastructure` (runs `IAsyncStartupValidator` first; no token, since nothing can cancel before `Run`); per-service `MigrateDatabaseAsync()` delegates, so `Program.cs` is unchanged |
 | Event handlers | `HandleAsync(event)` | `HandleAsync(event, CancellationToken)`; both consumers pass their stopping token and leave an in-flight message for redelivery on shutdown |
 | Saga | no tokens | `ICheckoutSagaOrchestrator`, `ISagaRepository` take a token on every method |
-| HTTP routes, Refit | 2 of 13 route files bind a token; Refit methods mostly take none | every route binds the request token and passes it on (two writes use `CancellationToken.None`, D12); every Refit method takes the caller's token |
+| HTTP routes, Refit | 2 of 13 route files bind a token; Refit methods mostly take none | every route binds the request token and passes it on (the checkout uses `CancellationToken.None`, D12); every Refit method takes the caller's token |
 
 ### Risk and rollback
 - **A required value missing in some environment stops that service.** Checked: every required value
@@ -121,7 +121,7 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
 - Branch: `refactor/REFACTOR-CONFIG-001-config-and-tokens`
 - Commits: `87392a3` spec, `5e24317` spec approved, `d3369da` resource names, `1fb4461` options + shared migration, `06691d9` handler tokens, `e9bee9b` ChatAgent/Refit tokens, `b3c9ee2` route tokens, `d734bc1` test-project pruning, `4c7a544` base-address tests, `df641d9` merge of REFACTOR-VSA-001, then the docs/memory commit
 - PRs:
-- Files: `src/EventBus/Abstractions/IIntegrationEventHandler.cs`; `src/EventBus.RabbitMQ/` (`RabbitMqDependencyInjectionExtensions.cs`, `EventBusOptions.cs`, `StreamSubscriptionInfo.cs`, `RabbitMQEventBus.cs`, `RabbitMqStreamConsumer.cs`); `src/Shared/Mango.Core/Options/`; `src/Shared/Mango.Infrastructure/Extensions/`, `ProcessedMessages/`; `src/Mango.AppHost/`; every service's `IntegrationHandlers/` (Orders: `Intergrations/Handlers/`) and `Extensions/`; `Mango.Orchestrators/Sagas/`, `Repositories/`; `ChatAgent.App/Configurations/AIAgentConfiguration.cs`, `Services/ChatHistory*.cs`, `Services/AgentService.cs`, `Plugins/ProductsPlugin.cs`; `Products.API/Features/Products/{DeleteProduct,GetProductById,CreateProduct}.cs`; `OpenIdentity.App/Data/DbInitializer.cs`
+- Files: `src/EventBus/Abstractions/IIntegrationEventHandler.cs`; `src/EventBus.RabbitMQ/` (`RabbitMqDependencyInjectionExtensions.cs`, `EventBusOptions.cs`, `StreamSubscriptionInfo.cs`, `RabbitMQEventBus.cs`, `RabbitMqStreamConsumer.cs`); `src/Shared/Mango.Core/Options/`; `src/Shared/Mango.Infrastructure/Extensions/`, `ProcessedMessages/`; `src/Mango.AppHost/`; every service's `IntegrationHandlers/` and `Extensions/`; `Mango.Orchestrators/Sagas/`, `Repositories/`; `ChatAgent.App/Configurations/AIAgentConfiguration.cs`, `Services/ChatHistory*.cs`, `Services/AgentService.cs`, `Plugins/ProductsPlugin.cs`; `Products.API/Features/Products/{DeleteProduct,GetProductById,CreateProduct}.cs`; `OpenIdentity.App/Data/DbInitializer.cs`
 - Docs: `specs/config-validation-and-tokens/`; `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`
 - Memory: `.agent/memory/architecture.md`, `.agent/memory/stack.md`, `.agent/memory/domains/identity.md`, `.agent/memory/ops/delegation.md`
 
@@ -165,8 +165,10 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
     (`RedeemCouponAsync`) before its own commit; a cancel in between leaves a use counted for a cart
     that never checked out (backlog follow-up 20 is the same leak from another cause). Running to the
     end is today's behaviour.
-  - OpenIdentity `DELETE /api/roles/{name}`: the role delete and the cache invalidation are separate
-    steps; a cancel between them leaves cached profiles listing the deleted role.
+  - OpenIdentity `DELETE /api/roles/{name}` is not an exception but has nothing to cancel:
+    `RoleManager` takes no token. Its cache invalidation, a separate step after the delete, passes
+    `CancellationToken.None` so a disconnect cannot leave cached profiles listing the deleted role.
+    `GET /api/roles` now binds the token and reads with `ToListAsync` (code review).
   - Routes that only read, and the other writes (Products, Coupons admin, coupon redemption, cart
     upsert/remove/coupon, CDC snapshot signal, OpenIddict client and scope create/delete), take the
     token.
@@ -189,6 +191,17 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
 - **D17 — Docs and memory after the merge.** Written after merging REFACTOR-VSA-001 so they describe
   `AddIntegrationEvents()` and the renamed Orders folder, and to avoid conflicts in the docs both
   branches touch.
+
+- **D18 — Design-time factories keep `ResourceNames.Databases.*`** with a comment: `dotnet ef`
+  never connects while adding a migration, so the value is only a placeholder, and the name reads
+  better than reverting to six literals (the orchestrator's said `productdb` by copy-paste).
+- **D19 — Migrations and seeding pass `CancellationToken.None`** (code review): they run before `Run`,
+  and `ApplicationStopping` only fires once the host has started, so it could never cancel them.
+- **D20 — Seed-user messages name the exact key** (code review): `SeedUsersOptions` implements
+  `IValidatableObject`, because the shared `SeedUserOptions` type cannot know whether it is the
+  `Admin` or the `Customer` account. The nested-recursion proof stays with the OpenIddict clients.
+- **Noted, left as is (lead):** the AppHost's reference to `Mango.Core` brings `FluentValidation.dll`
+  and `Mediator.dll` into the AppHost output. Harmless.
 
 ## Gotchas
 - A blank `AIAgent:ModelId` throws inside `AddAzureOpenAIChatCompletion` at registration (Semantic
@@ -240,3 +253,10 @@ amended by the lead at plan approval: routes and outbound calls in scope).
   `IntegrationEventsExtensions` now use `ResourceNames.EventBus`. After the merge: 1,031 tests pass,
   106 warnings (same set), grep ACs re-run clean. Status back to `awaiting_approval` for lead review
   and e2e (AC-20).
+- Code review (lead: approve, minor fixes): migration and seeding tokens → `CancellationToken.None`;
+  seed-user messages name the exact key; `TxBehavior` uses the execution strategy's token overload
+  (+ test); `GET /api/roles` async with the token; two more stream consumer tests (own timeout is
+  retried then dead-lettered; a stop during the retry delay does not dead-letter); the plugin token
+  tests go through Semantic Kernel; nits (D12/AC-22 wording, stale paths, stricter OpenIddict
+  validation documented, design-time comment D18, test tidy-ups, event-bus options tests moved to
+  EventBus.RabbitMQ.Tests with a `Microsoft.Extensions.Hosting` test reference).

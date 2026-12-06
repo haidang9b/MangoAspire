@@ -115,7 +115,9 @@ at `df3db7e`:
   - Every handler passes the token onward: `ISender.SendAsync`, `ICheckoutSagaOrchestrator` (all
     methods), `ISagaRepository` (all methods), `IOutbox.EnqueueAsync`, EF Core.
   - Every EF Core async call in `src/Services` and `src/Shared` passes a token: the caller's where it
-    has one; `IHost`'s `ApplicationStopping` for migrations.
+    has one. Migrations and identity seeding pass `CancellationToken.None`: they run before `Run`,
+    where `ApplicationStopping` cannot fire yet (the console lifetime hooks Ctrl+C and SIGTERM only in
+    `WaitForStartAsync`), so no token could cancel them.
   - ChatAgent: `IChatHistoryRepository` and `IChatHistoryMemoryStorage` take a token; the turn
     passes the request token to history loads and to saving the customer's question. The
     assistant's answer is saved with `CancellationToken.None` on purpose: it is already in the
@@ -127,8 +129,9 @@ at `df3db7e`:
     takes the request's `CancellationToken` and passes it to `ISender.SendAsync` and to every direct
     async call. A write that would leave a side effect half-done outside its own transaction if
     cancelled passes `CancellationToken.None` instead, decided per case in the ticket's
-    `## Decisions`: the checkout (it counts a coupon use in Coupons.API before its own commit) and
-    OpenIdentity's role delete (it invalidates cached profiles after the delete). Commands whose
+    `## Decisions`: the checkout (it counts a coupon use in Coupons.API before its own commit).
+    OpenIdentity's role delete has nothing to cancel (`RoleManager` takes no token); its cache
+    invalidation passes `CancellationToken.None` so a disconnect cannot skip it. Commands whose
     only effects are their own database transaction (plus its outbox) take the token: a cancel rolls
     the transaction back.
   - A client disconnect is not logged as a server error: ASP.NET Core's `ExceptionHandlerMiddleware`
@@ -172,7 +175,8 @@ at `df3db7e`:
   (blank `ModelId`); after this change it fails at the same point in startup with a message naming
   `AIAgent:ModelId`, `AIAgent:ApiUrl` and `AIAgent:ApiKey`.
 - **Behaviour change, OpenIddict:** the two client secrets were required only when the client did
-  not exist yet; now they are required at every start. `appsettings.json` supplies both.
+  not exist yet; now they are required at every start. Validation is stricter in two more ways:
+  besides the two secrets, the client ids (`mango`, `mango-spa`, `mango-services` by default) must not be blank and every redirect and post-logout URI must be an absolute `http`/`https` URL. `appsettings.json` and the AppHost supply valid values for all of them.
 - **Ownership (parallel tickets):** `Program.cs` files belong to REFACTOR-VSA-001, which also renames
   Orders' `Intergrations/` folder and deletes `EventBus.ServiceBus`. This ticket edits handlers in
   place and keeps each service's `await app.MigrateDatabaseAsync();` call working unchanged.

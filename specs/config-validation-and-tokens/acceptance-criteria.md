@@ -14,13 +14,13 @@ sub-item, with each test or command in backticks:
   or `EventBus:DomainName` missing or blank, when the host starts, then start throws
   `OptionsValidationException` whose message names that key; with both set (as in every consuming
   service's `appsettings.json`) the event-bus options validate. (OQ-1)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   190` (Mango.Orchestrators.Tests). xUnit `StartAsync_When_QueueOrExchangeNameIsMissing_Then_ThrowsNamingTheKey` (5 cases), `ValidateAsync_When_OnlyTheTwoNamesAreSet_Then_TheDefaultsPass`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:    46` EventBus.RabbitMQ.Tests). xUnit `StartAsync_When_QueueOrExchangeNameIsMissing_Then_ThrowsNamingTheKey` (5 cases), `ValidateAsync_When_OnlyTheTwoNamesAreSet_Then_TheDefaultsPass` (moved from Mango.Orchestrators.Tests at code review).
 - [x] AC-2: Given `EventBus:RetryCount` < 0, `EventBus:PublishAttemptTimeout` ≤ 0,
   `EventBus:Stream:PrefetchCount` = 0, `EventBus:Stream:CheckpointEveryMessages` < 1,
   `EventBus:Stream:CheckpointInterval` ≤ 0 or `EventBus:Stream:HandlerRetryCount` < 0, when the host
   starts, then start throws `OptionsValidationException` naming the setting; the defaults validate.
   (OQ-1)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   190` (Mango.Orchestrators.Tests). xUnit `StartAsync_When_TuningValueIsOutOfRange_Then_ThrowsNamingTheKey` (7 cases), `ValidateAsync_When_OnlyTheTwoNamesAreSet_Then_TheDefaultsPass`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:    46` EventBus.RabbitMQ.Tests). xUnit `StartAsync_When_TuningValueIsOutOfRange_Then_ThrowsNamingTheKey` (7 cases), `ValidateAsync_When_OnlyTheTwoNamesAreSet_Then_TheDefaultsPass`.
 - [x] AC-3: Given an API whose `ServiceUrls:IdentityApp` (or any other `ServiceUrls` entry) is blank
   or not an absolute `http`/`https` URL, when its host starts, then start throws
   `OptionsValidationException` naming the key; the defaults and an endpoint URL such as
@@ -43,7 +43,7 @@ sub-item, with each test or command in backticks:
   `Role` missing, when a host using the shared seed-user registration starts, then start throws
   `OptionsValidationException` naming the key; the values in both identity providers'
   `appsettings.json` validate. (OQ-1)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   119` (Mango.Infrastructure.Tests); `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:    14` (OpenIdentity.App.Tests). xUnit `AddSeedUsersOptions_When_ANestedAccountFieldIsMissing_Then_StartThrowsNamingTheField` (6 cases; proves `[ValidateObjectMembers]` recursion on .NET 11), `ValidateAsync_When_TheIdentityProvidersSeedAccounts_Then_SeedUsersPass`, `AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_StartThrows`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   120` Mango.Infrastructure.Tests); `Passed!  - Failed:     0, Passed:    14` OpenIdentity.App.Tests. xUnit `AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey` (6 cases, asserts e.g. `SeedUsers:Admin:Password is required.`), `ValidateAsync_When_TheIdentityProvidersSeedAccounts_Then_SeedUsersPass`, `AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_StartThrows`.
 - [x] AC-8: Given OpenIdentity.App with `OpenIddict:Clients:MangoWeb:ClientSecret` or
   `OpenIddict:Clients:MangoServices:ClientSecret` missing, or a redirect or post-logout URI that is
   not an absolute `http`/`https` URL, when the host starts, then start throws
@@ -56,7 +56,7 @@ sub-item, with each test or command in backticks:
   - Evidence: `git grep -n -e "IConfiguration" -e "OpenIddict:Clients" -- src/Services/OpenIdentity.App/Data/DbInitializer.cs` -> no output (0 lines); the class takes `IOptions<OpenIddictClientsOptions> clients`.
 - [x] AC-10: Given a host with invalid options, when `MigrateDatabaseAsync<TDbContext>()` runs, then
   it throws `OptionsValidationException` before it migrates the database.
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   119` (Mango.Infrastructure.Tests). xUnit `MigrateDatabaseAsync_When_OptionsAreInvalid_Then_ThrowsBeforeMigrating`, `MigrateDatabaseAsync_When_OptionsAreValid_Then_GoesOnToMigrate`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   120` Mango.Infrastructure.Tests). xUnit `MigrateDatabaseAsync_When_OptionsAreInvalid_Then_ThrowsBeforeMigrating`, `MigrateDatabaseAsync_When_OptionsAreValid_Then_GoesOnToMigrate`.
 
 ## Shared names and migration
 
@@ -85,7 +85,7 @@ sub-item, with each test or command in backticks:
   stopping, when the classic consumer handles the failure, then the message is neither acknowledged
   nor dead-lettered; given the same in the stream consumer, the record is neither dead-lettered nor
   counted as processed, so its offset is not checkpointed. (OQ-3)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:    31` (EventBus.RabbitMQ.Tests). xUnit `OnMessageReceived_When_StoppedWhileHandling_Then_NeitherAcksNorDeadLetters`, `ProcessDelivery_When_StoppedWhileHandling_Then_NeitherDeadLettersNorCheckpointsTheRecord`, `OnMessageReceived_When_TheHandlerTimesOutOnItsOwn_Then_DeadLettersAsBefore`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:    46` EventBus.RabbitMQ.Tests). xUnit `OnMessageReceived_When_StoppedWhileHandling_Then_NeitherAcksNorDeadLetters`, `OnMessageReceived_When_TheHandlerTimesOutOnItsOwn_Then_DeadLettersAsBefore`, `ProcessDelivery_When_StoppedWhileHandling_Then_NeitherDeadLettersNorCheckpointsTheRecord`, `ProcessDelivery_When_StoppedDuringTheRetryDelay_Then_DoesNotDeadLetter`, `ProcessDelivery_When_TheHandlerTimesOutOnItsOwn_Then_RetriesThenDeadLettersAcksAndCheckpoints`.
 - [x] AC-16: Given each integration event handler (Products, Coupons, ShoppingCart, Orders, Payments,
   Mango.Orchestrators, ChatAgent), when it handles an event with a token, then it passes that token
   to `ISender.SendAsync`, to the saga orchestrator, or to its EF Core calls. (OQ-2)
@@ -93,12 +93,12 @@ sub-item, with each test or command in backticks:
 - [x] AC-17: Given the saga orchestrator, when it handles any step or a timeout with a token, then it
   passes that token to every `ISagaRepository` call and to `IOutbox.EnqueueAsync`, and the repository
   passes it to EF Core. (OQ-2)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   190` (Mango.Orchestrators.Tests). xUnit `StartAsync_When_GivenTheConsumerToken_Then_PassesItToTheRepositoryAndTheOutbox`, `OnPaymentFailedAsync_When_GivenTheConsumerToken_Then_PassesItToEveryRepositoryAndOutboxCall`; every `ISagaRepository` method takes a required token and `SagaRepository` passes it to each EF call.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   177` Mango.Orchestrators.Tests). xUnit `StartAsync_When_GivenTheConsumerToken_Then_PassesItToTheRepositoryAndTheOutbox`, `OnPaymentFailedAsync_When_GivenTheConsumerToken_Then_PassesItToEveryRepositoryAndOutboxCall`; every `ISagaRepository` method takes a required token and `SagaRepository` passes it to each EF call.
 - [x] AC-18: Given `src/Services` and `src/Shared`, when they are searched for EF Core async calls
   (`ToListAsync`, `FirstOrDefaultAsync`, `SaveChangesAsync`, `FindAsync`, `AddAsync`, `AnyAsync`,
   `CountAsync`, `MigrateAsync`, …) without a token argument, then none remain (`EventBus.ServiceBus`
   excepted: REFACTOR-VSA-001 deletes it). (OQ-2)
-  - Evidence: `grep -rnE "\.(ToListAsync|FirstOrDefaultAsync|SingleOrDefaultAsync|AnyAsync|CountAsync|SaveChangesAsync|FindAsync|AddAsync|MigrateAsync|ExecuteSqlRawAsync|ExecuteSqlInterpolatedAsync)\(\)" src/Services src/Shared --include=*.cs` (excluding `Migrations/`) on `df641d9` -> no output; the same calls with arguments all pass a token (multi-line ones on their last line).
+  - Evidence: `grep -rnE "\.(ToListAsync|FirstOrDefaultAsync|SingleOrDefaultAsync|AnyAsync|CountAsync|SaveChangesAsync|FindAsync|AddAsync|MigrateAsync|ExecuteSqlRawAsync|ExecuteSqlInterpolatedAsync)\(\)" src/Services src/Shared --include=*.cs` (excluding `Migrations/`) -> no output; the same calls with arguments all pass a token (multi-line ones on their last line; migrations pass `CancellationToken.None`, D19). `TxBehavior` hands the token to the execution strategy: xUnit `HandleAsync_When_CancelledDuringATransientFailure_Then_TheStrategyStopsRetrying`.
 - [x] AC-19: Given a ChatAgent turn, when the customer's request token is cancelled after the answer
   was produced, then the answer is still saved to the chat history (saved with
   `CancellationToken.None`), and history loads and the customer's question receive the request token.
@@ -117,11 +117,12 @@ sub-item, with each test or command in backticks:
   request, then it binds the request's `CancellationToken` and passes it to `ISender.SendAsync` and to
   every direct async call, except the writes listed under the ticket's `## Decisions`, which pass
   `CancellationToken.None`. (OQ-2)
-  - Evidence: `grep -rn "async (" src/Services/*/Routes/*.cs | grep -v CancellationToken` on `df641d9` -> 5 lines: the two multi-line Orders lambdas (token on a later line), the checkout and the two `RoleManager` routes (D12: `RoleManager` takes no token; the delete passes `CancellationToken.None` to the cache). Every `sender.SendAsync(...)` in a route passes `cancellationToken` except the checkout.
-- [x] AC-22: Given `POST /api/carts/checkout` and OpenIdentity's `DELETE /api/roles/{name}`, when the
-  client disconnects mid-request, then the command still runs to the end (`CancellationToken.None`),
-  because each makes a change outside its own transaction (a coupon use counted in Coupons.API;
-  cached profiles invalidated after the delete). (OQ-2)
+  - Evidence: `grep -rn "async (" src/Services/*/Routes/*.cs | grep -v CancellationToken` after the code-review fixes -> 5 lines: the two multi-line Orders lambdas (token on a later line), the checkout (D12), and OpenIdentity's role POST and DELETE (`RoleManager` takes no token; the delete passes `CancellationToken.None` to the cache). `GET /api/roles` now binds the token (`ToListAsync(cancellationToken)`). Every `sender.SendAsync(...)` in a route passes `cancellationToken` except the checkout.
+- [x] AC-22: Given `POST /api/carts/checkout`, when the client disconnects mid-request, then the
+  command still runs to the end (`CancellationToken.None`), because it counts a coupon use in
+  Coupons.API before its own commit; and given OpenIdentity's `DELETE /api/roles/{name}`, which has
+  nothing to cancel (`RoleManager` takes no token), its cache invalidation passes
+  `CancellationToken.None` so a disconnect cannot skip it. (OQ-2; reworded at code review)
   - Evidence: `git grep -n "CancellationToken.None" -- src/Services/ShoppingCart.API/Routes/CartEndpoints.cs src/Services/OpenIdentity.App/Routes/RoleEndpoints.cs` -> `CartEndpoints.cs:68: }, CancellationToken.None);` and `RoleEndpoints.cs:29: await userProfileCache.InvalidateAllAsync(CancellationToken.None);`.
 - [x] AC-23: Given a request whose client has disconnected, when its handler throws
   `OperationCanceledException`, then the response status is 499 and `GlobalExceptionHandler` is not
@@ -130,16 +131,16 @@ sub-item, with each test or command in backticks:
 - [x] AC-24: Given a Refit interface in `src/Services` or `src/Shared`, or ChatAgent's web-search
   `HttpClient` call, when its caller has a token, then every method takes a `CancellationToken` and
   the caller passes its own (Mango.Web excepted). (OQ-2)
-  - Evidence: `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:   290` (ChatAgent.App.Tests); `dotnet test MangoAspire.sln` on `df641d9` -> `Passed!  - Failed:     0, Passed:    74` (ShoppingCart.API.Tests). xUnit `AddProductAsync_When_GivenTheInvocationToken_Then_PassesItToTheCartApi`, `GetCouponAsync_When_GivenTheInvocationToken_Then_PassesItToTheCouponsApi`, `HandleAsync_When_GivenTheRequestToken_Then_PassesItToTheCouponLookup`. `grep -rn -B1 "Task<" src/Services/*/Services/I*Api.cs | grep "Task<" | grep -v CancellationToken` -> no output.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   290` ChatAgent.App.Tests; `Passed!  - Failed:     0, Passed:    74` ShoppingCart.API.Tests). xUnit `AddProductAsync_When_InvokedThroughTheKernel_Then_PassesTheInvocationTokenToTheCartApi`, `GetCouponAsync_When_InvokedThroughTheKernel_Then_PassesTheInvocationTokenToTheCouponsApi` (invoked through Semantic Kernel; the token stays out of the function's parameters), `HandleAsync_When_GivenTheRequestToken_Then_PassesItToTheCouponLookup`. `grep -rn -B1 "Task<" src/Services/*/Services/I*Api.cs | grep "Task<" | grep -v CancellationToken` -> no output.
 - [x] AC-25: Given no user secrets (CI), when `dotnet test MangoAspire.sln` runs with
   `DOTNET_ENVIRONMENT=Testing` and `ASPNETCORE_ENVIRONMENT=Testing`, then every test passes, and no
   test project declares a `UserSecretsId` or calls `AddUserSecrets`.
-  - Evidence: `DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing dotnet test MangoAspire.sln` -> exit 0, 10 projects `Passed!  - Failed:     0` (1,015 tests before the merge); `grep -rn "UserSecretsId\|AddUserSecrets" tests --include=*.cs --include=*.csproj` -> 0 lines.
+  - Evidence: `DOTNET_ENVIRONMENT=Testing ASPNETCORE_ENVIRONMENT=Testing dotnet test MangoAspire.sln --no-build` after the code-review fixes -> exit 0, 10 projects `Passed!`, 0 failed; `grep -rn "UserSecretsId\|AddUserSecrets" tests --include=*.cs --include=*.csproj` -> 0 lines.
 
 ## Non-functional
 - [x] Build: `dotnet build MangoAspire.sln` adds no warning to the 106 on the `origin/master` baseline
   (`df3db7e`).
-  - Evidence: `dotnet build MangoAspire.sln --no-incremental` on `df641d9` -> `106 Warning(s)`, `0 Error(s)`; the set of (file, code, message) equals the baseline's, no new and none gone.
+  - Evidence: `dotnet build MangoAspire.sln --no-incremental` after the code-review fixes -> `106 Warning(s)`, `0 Error(s)`; the set of (file, code, message) equals the baseline's, no new and none gone.
 - [ ] Format: `dotnet format --verify-no-changes MangoAspire.sln` is clean. Unmet as worded: master
   already fails it on 18 files this ticket does not touch (CHARSET, FINALNEWLINE in Identity.API,
   OpenIdentity.App, Mango.Web and others). Every file this branch changes passes

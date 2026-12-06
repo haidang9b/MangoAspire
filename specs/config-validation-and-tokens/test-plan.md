@@ -35,9 +35,11 @@ Backend logic → xUnit + Moq + Shouldly, in the test project of the code under 
   token handed to Refit (AC-24).
 - **No user secrets** (AC-25): the whole suite with `DOTNET_ENVIRONMENT=Testing` and
   `ASPNETCORE_ENVIRONMENT=Testing`, plus `git grep` for `UserSecretsId`/`AddUserSecrets` under `tests/`.
-- **Nested validation** (lead's check): AC-7 (`SeedUsers:Admin:Password`) and AC-8
-  (`OpenIddict:Clients:MangoWeb:ClientSecret`) are nested properties, so their tests prove that
-  `[ValidateObjectMembers]` recurses under `ValidateDataAnnotations` on .NET 11.
+- **Nested validation** (lead's check): AC-8's nested clients
+  (`OpenIddict:Clients:MangoWeb:ClientSecret` and the rest) prove that `[ValidateObjectMembers]`
+  recurses under `ValidateDataAnnotations` on .NET 11. AC-7's seed accounts are validated by
+  `SeedUsersOptions` itself (`IValidatableObject`), so the message names the exact key
+  (`SeedUsers:Admin:Password is required.`), which the shared `SeedUserOptions` type cannot know.
 - **Running stack** (AC-20): the lead's e2e run against the AppHost from this worktree.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual | e2e |

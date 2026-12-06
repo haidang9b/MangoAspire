@@ -26,7 +26,8 @@ invalidates existing tokens and any data keyed by `sub`.
 Both register it with `AddSeedUsersOptions` (validated at start-up: `Id`, `UserName`, `Password`,
 `Role` per account). OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
 (`OpenIddict:Clients`, validated; defaults = the old inline fallbacks), so both client secrets are now
-required at every start, not only when the client row is first created (REFACTOR-CONFIG-001).
+required at every start, not only when the client row is first created; client ids must not be blank
+and redirect/post-logout URIs must be absolute http(s) (REFACTOR-CONFIG-001).
 
 ## Scope policy — the whitespace trap
 

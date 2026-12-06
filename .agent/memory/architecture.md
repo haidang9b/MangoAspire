@@ -53,7 +53,8 @@ All use xUnit + Moq + Shouldly.
 ## Configuration, names, cancellation (REFACTOR-CONFIG-001)
 
 - Options are `AddOptions<T>()` + data annotations + `ValidateOnStart()`; nested objects need
-  `[ValidateObjectMembers]` or `ValidateDataAnnotations` skips them. Registrations that receive an
+  `[ValidateObjectMembers]` or `ValidateDataAnnotations` skips them. A type shared by two parents
+  (`SeedUserOptions`) cannot name its full key; the parent validates it (`IValidatableObject`). Registrations that receive an
   `IConfiguration` use `.Bind(section)`, not `BindConfiguration` (their unit tests register none).
   Shared: `AddServiceUrlsOptions` (idempotent, marker singleton) and `AddSeedUsersOptions` in
   `Mango.Infrastructure`; `AbsoluteHttpUrlAttribute` in `Mango.Core.Options` (required + absolute
@@ -70,8 +71,10 @@ All use xUnit + Moq + Shouldly.
   dead-lettered nor checkpointed (stream); a handler's own timeout is still a failure.
 - Routes bind the request token. Exceptions that pass `CancellationToken.None` because they change
   something outside their transaction: the checkout route (coupon use counted in Coupons.API first),
-  OpenIdentity's role delete (cache invalidation after it), and ChatAgent's assistant-answer save
-  (already in the cached history). ASP.NET Core's exception-handler middleware answers an aborted
+  OpenIdentity's role-delete cache invalidation, and ChatAgent's assistant-answer save (already in
+  the cached history). Migrations and seeding pass none too: before `Run`, `ApplicationStopping`
+  cannot fire. `TxBehavior` uses the execution strategy's token overload, so the retry delay is
+  cancellable. ASP.NET Core's exception-handler middleware answers an aborted
   request's `OperationCanceledException` with 499 without calling `GlobalExceptionHandler`.
 
 ## Deliberate exceptions to the stated rules

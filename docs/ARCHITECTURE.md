@@ -84,7 +84,8 @@ flowchart TD
 - **Mutually exclusive providers**: `Mango.AppHost` starts exactly one, selected by the `IdentityType` setting (`Duende` — the default — or `OpenIddict`). An unrecognised value fails fast at startup. Every consumer resolves the authority from the selected provider's endpoint via `ServiceUrls__IdentityApp`, so no service hardcodes an identity URL.
 - **OpenID Connect (OIDC)**: Used for secure communication between the frontends and microservices.
 - **Token-Based Auth**: Bearer tokens handling access control. Authorization policies split the `scope` claim on whitespace so they hold under either provider's claim format. Each API also checks that the token's audience (`aud`) names it.
-- **Shared seed accounts**: `Mango.Core.Options.SeedUsersOptions` is bound by both providers with fixed IDs, keeping the OIDC `sub` claim stable across a provider switch. Both register it with `AddSeedUsersOptions`, which validates every account's `Id`, `UserName`, `Password` and `Role` at startup.
+- **Shared seed accounts**: `Mango.Core.Options.SeedUsersOptions` is bound by both providers with fixed IDs, keeping the OIDC `sub` claim stable across a provider switch. Both register it with `AddSeedUsersOptions`, which validates every account's `Id`, `UserName`, `Password` and `Role` at startup and names the exact key (`SeedUsers:Admin:Password is required.`).
+- **Seeded OpenIddict clients**: `OpenIdentity.App` binds `OpenIddict:Clients` to `OpenIddictClientsOptions`, validated at startup: the `MangoWeb` and `MangoServices` secrets are required at every start (not only when the client is first created), and besides the two secrets, the client ids (`mango`, `mango-spa`, `mango-services` by default) must not be blank and every redirect and post-logout URI must be an absolute `http`/`https` URL.
 
 See [Architecture Overview](architecture/overview.md#identity-provider-switch) for the full switch behaviour.
 
@@ -114,7 +115,7 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 ### 6. Configuration and cancellation
 - **Settings are validated at startup**: options types are registered with `AddOptions<T>()`, data annotations and `ValidateOnStart()` (`EventBus`, `EventBus:Stream`, `ServiceUrls`, `AIAgent`, `SeedUsers`, `OpenIddict:Clients`, `Outbox`, `SagaTimeout`). The shared `MigrateDatabaseAsync` runs that validation before it migrates, so a missing or malformed setting stops a service, with a message naming the key, before it touches its database.
 - **Shared resource names**: `Mango.Core.Hosting.ResourceNames` names the event-bus connection, the databases and the project resources once, for the AppHost and the services.
-- **Cancellation tokens**: event handlers receive the consumer's stopping token and every Minimal API route the request's token; both flow through the mediator to EF Core and to outbound Refit calls. Two writes run to the end regardless (the checkout and OpenIdentity's role delete), because each changes something outside its own transaction.
+- **Cancellation tokens**: event handlers receive the consumer's stopping token and every Minimal API route the request's token; both flow through the mediator to EF Core and to outbound Refit calls. The checkout runs to the end regardless, because it counts the coupon use in Coupons.API before its own commit; migrations and seeding run before `Run`, where no stopping token can fire yet, so they pass none.
 
 ### 7. AI Integration
 - **ChatAgent.App**: A dedicated service for AI-powered interactions, utilizing **Semantic Kernel** to provide intelligent responses to user queries and conversation history persistence.
