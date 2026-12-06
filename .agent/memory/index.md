@@ -28,9 +28,10 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   `.agent/memory/domains/ui-web.md`
 - `Mango.Web` cart/checkout controller, coupons, `PickupDateTime` →
   `.agent/memory/domains/cart-checkout.md`
-- The React SPA `src/UI/mango-ui` — pnpm, i18n, contexts, the `@/` alias, where auth tokens are
-  stored and how sign-out revokes them, deliberate dependency version holds and the accepted audit
-  residual →
+- The React SPA `src/UI/mango-ui` — pnpm, i18n pitfalls, contexts, the `@/` alias, where auth
+  tokens are stored and how sign-out revokes them, the single API client and one-at-a-time silent
+  renewal, error boundaries, `VITE_*` env without a `.env`, deliberate dependency version holds and
+  the accepted audit residual →
   `.agent/memory/domains/frontend-spa.md`
 
 ## Doing, not knowing

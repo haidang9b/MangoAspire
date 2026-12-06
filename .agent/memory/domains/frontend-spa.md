@@ -20,18 +20,21 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - Admin pages are `React.lazy` routes in `App.tsx` (CHECKOUT-HEALTH-001) and are left out of the
   `pages/index.ts` barrel, which would pull them back into the main chunk. Their CSS loads only
   on first visit, so a class another page relies on must not live in an admin stylesheet
-  (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~295 kB +
-  shared `components` chunk ~196 kB after the split.
-- `components/RouteErrorBoundary` wraps the routes' `Suspense` in `App.tsx`: a lazy chunk that fails
-  to download (deploy, network) would otherwise unmount the whole app. It resets on navigation;
-  `React.lazy` caches the failed import, so its button reloads the page.
+  (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~318 kB
+  (~308 kB before SPA-DEBT-001 moved ~70 strings into the locales) + shared `components` chunk
+  ~196 kB.
+- Two error boundaries on one `components/ErrorBoundary` class: `RouteErrorBoundary` wraps the
+  routes' `Suspense` in `App.tsx` (a lazy chunk that fails to download would otherwise unmount the
+  app; resets on navigation) and `AppErrorBoundary` wraps `<App />` in `main.tsx` (navbar, chat,
+  providers; outside the router, so no reset). `React.lazy` caches a failed import, so both buttons
+  reload the page.
 - Docker: `Dockerfile` + `nginx.conf` for containerized serving. The module carries its own
   `ARCHITECTURE.md` and `README.md`.
 - `nginx.conf` sends the security headers at server level with `always` (SEC-XSS-001). nginx
   drops every server-level `add_header` in a location that has its own, so such a location must
   repeat them all. The CSP sets only `script-src`/`object-src`/`base-uri`/`frame-ancestors`:
-  gateway/identity/chat URLs are baked in at build time from `VITE_*` (`.env` is
-  `.dockerignore`d, so the image uses the code fallbacks), and index.css pulls Google Fonts, so
+  gateway/identity/chat URLs are baked in at build time from `VITE_*` (the image builds without a
+  `.env`, so it uses the fallbacks in `constants/urls.ts`), and index.css pulls Google Fonts, so
   `default-src`/`connect-src`/`frame-src` would differ per deployment. Framing stays `'self'`:
   oidc-client-ts loads `/silent-callback` in a same-origin iframe. The Vite dev server (AppHost)
   sends none of these headers.
@@ -66,6 +69,36 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `.auth/<role>.session.json`, and the `test` from `tests/e2e/support/fixtures.ts` seeds it once
   per tab (marker key `e2e.session-seeded`); a spec that imports `test` from `@playwright/test`
   gets cookies only and lands on a signed-out SPA.
+
+## API client and renewal (SPA-DEBT-001)
+
+- One module-level axios instance, `api/apiClient.ts`; `useApi()` returns module-level services
+  (stable identity). userinfo goes through it too (absolute identity URL). The streamed chat keeps
+  `fetch` but uses `auth/accessToken.ts` (`getAccessToken`, `renewAccessToken`).
+- oidc-client-ts does **not** de-duplicate `signinSilent`, and its automatic timer
+  (`SilentRenewService`) calls `userManager.signinSilent()` itself. So `authConfig.ts` subclasses
+  `UserManager` and overrides `signinSilent` to return the renewal in flight: timer and parallel
+  401s share one refresh-token request (prerequisite for refresh-token rotation, backlog
+  follow-up 12). The overridden `stopSilentRenew()` also refuses new renewals; sign-out (and the
+  cross-tab sign-out) awaits `pendingRenewal` before revoking.
+- The 401 path renews only with a refresh token, only if the rejected token is still the stored one
+  (else it retries with the stored one), retries once, and removes the stored user only on an
+  `ErrorResponse` (invalid_grant); timeouts keep the session. It never redirects to sign-in: the
+  guards do, with `url_state`. During sign-out the stored user keeps its revoked access token but no
+  refresh token, and `AuthContext` reloads userinfo (401): that must not renew.
+- Deadlock trap: oidc-client-ts awaits each `userLoaded` handler before the renewal resolves, and
+  requests wait for the renewal, so a `userLoaded` handler must never `await` an `apiClient` call
+  (`AuthContext` fires `fetchUserInfo()` without awaiting it).
+- Env: Vite merges `process.env` `VITE_*` over `.env` files, and the AppHost injects only `PORT`
+  and `VITE_IDENTITY_URL`; the other fallbacks (`constants/urls.ts`) match the gateway's launch
+  profile, so no `.env` is needed (it is untracked; `.env.example` documents the three variables).
+  The SPA's own `.gitignore` doesn't ignore `.env`; the root one does. `src/UI/mango-ui/.vite/deps/`
+  is still tracked build output (follow-up).
+- i18n: i18next returns the key for a missing key, so `t('k') || 'English'` never falls back (the
+  product form showed `admin.stock *`). Vietnamese plurals have only `_other`. Messages kept in
+  state go stale on a language switch; `CartContext` keeps a flag and translates at render.
+- e2e faking gateway/IdP responses with `page.route`: they are other origins, so fulfilled responses
+  need `access-control-allow-origin: <SPA origin>`, and `OPTIONS` preflights go to `route.continue()`.
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 
