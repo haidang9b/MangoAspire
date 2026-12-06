@@ -72,18 +72,21 @@ export function OrderDetailsPage() {
                 <section className="details-card items-section">
                     <h2 className="section-title">{t('orders.items')}</h2>
                     <div className="items-list">
-                        {order.items.map((item) => (
-                            <div key={item.id} className="order-item">
-                                <div className="item-info">
-                                    <span className="item-name">{item.productName ?? t('orders.productUnavailable')}</span>
-                                    <span className="item-qty">{t('cart.quantity')}: {item.count}</span>
+                        {order.items.map((item) => {
+                            // A line stored without product details has no name, and its price is unknown.
+                            const hasDetails = item.productName != null;
+                            return (
+                                <div key={item.id} className="order-item">
+                                    <div className="item-info">
+                                        <span className="item-name">{hasDetails ? item.productName : t('orders.productUnavailable')}</span>
+                                        <span className="item-qty">{t('cart.quantity')}: {item.count}</span>
+                                    </div>
+                                    <span className="item-price">
+                                        {hasDetails ? `$${(item.price * item.count).toFixed(2)}` : t('common.notAvailable')}
+                                    </span>
                                 </div>
-                                {/* A line stored without product details has no name, and its price is unknown. */}
-                                <span className="item-price">
-                                    {item.productName === null ? t('common.notAvailable') : `$${(item.price * item.count).toFixed(2)}`}
-                                </span>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
                     <div className="summary-area mt-4">
