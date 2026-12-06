@@ -27,11 +27,17 @@ Since SPA-DEBT-001 the SPA has **one** HTTP client and one source of access toke
   `renewAccessToken(rejectedToken)`. The streamed chat request (`api/chat.ts`) keeps `fetch`, because
   axios can't read a streamed body as it arrives, but takes its token and its one retry from here.
 - **One renewal at a time**: `userManager` (`auth/authConfig.ts`) overrides `signinSilent`, so the
-  automatic renewal timer and any number of parallel 401s share one refresh-token request. A renewal
-  uses the refresh token only. If the identity provider refuses it (for example `invalid_grant`), the
-  stored user is removed and the route guards decide: a protected page signs in again and comes back,
-  a public page carries on signed out. A timeout or network error keeps the session. The client never
-  redirects to sign-in itself.
+  automatic renewal timer and any number of parallel 401s share one refresh-token request. The 401
+  path renews with the refresh token only, and never renews a token a renewal brought back less than
+  30 s ago: an API that refuses every token (a wrong audience, say) gets one renewal, not a loop.
+- **When the session ends**: only when the identity provider refuses the grant (`invalid_grant`, or
+  `login_required`, `interaction_required` or `consent_required` on the iframe path), whether the
+  timer or a 401 started the renewal. The stored user is removed before the renewal settles, so no
+  waiting request resends the refused token, and the route guards decide: a protected page signs in
+  again and comes back, a public page carries on signed out. A network error, a timeout,
+  `server_error`, `temporarily_unavailable` or another 5xx keeps the session; the next renewal tries
+  again. The client never redirects to sign-in itself, and sends the token only to the gateway, the
+  identity provider and the SPA's own origin.
 - **Sign-out**: `stopSilentRenew()` also refuses new renewals, and sign-out waits for one already
   running before it revokes, so the refresh token revoked is the current one.
 

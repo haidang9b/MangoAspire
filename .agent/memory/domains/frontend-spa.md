@@ -62,7 +62,8 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   the user straight back in.
 - `login()` passes the current path as `url_state`; `AuthCallback` returns to it only if it is a
   same-origin path (`/…`, not `//…` or `/\…`), else `/`.
-- A silent-renew error calls `removeUser()`; `ProtectedRoute` / `AdminRoute` treat `user.expired`
+- A failed renewal removes the user only on a refused grant (changed by SPA-DEBT-001, see below;
+  SEC-SPA-001 removed it on any timer error); `ProtectedRoute` / `AdminRoute` treat `user.expired`
   as signed out (an expired user may have no `userInfo`, since the IdP's userinfo returns 401, so
   `AdminRoute` checks expiry before waiting for it).
 - e2e: Playwright's `storageState` holds no `sessionStorage`. `auth.setup.ts` also writes
@@ -82,23 +83,34 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   follow-up 12). The overridden `stopSilentRenew()` also refuses new renewals; sign-out (and the
   cross-tab sign-out) awaits `pendingRenewal` before revoking.
 - The 401 path renews only with a refresh token, only if the rejected token is still the stored one
-  (else it retries with the stored one), retries once, and removes the stored user only on an
-  `ErrorResponse` (invalid_grant); timeouts keep the session. It never redirects to sign-in: the
-  guards do, with `url_state`. During sign-out the stored user keeps its revoked access token but no
-  refresh token, and `AuthContext` reloads userinfo (401): that must not renew.
+  (else it retries with the stored one), retries once, and never renews a token a renewal brought
+  back < 30 s ago (`renewedWithin`): every renewal raises `userLoaded` → `setUser` → fresh requests
+  (cart effect, userinfo), so an API refusing every token would otherwise loop forever. It never
+  redirects to sign-in: the guards do, with `url_state`. During sign-out the stored user keeps its
+  revoked access token but no refresh token, and `AuthContext` reloads userinfo (401): that must not
+  renew.
+- Session end, for timer and 401 alike, lives in the subclass chain: only an `ErrorResponse` with
+  `invalid_grant` / `login_required` / `interaction_required` / `consent_required` removes the user,
+  **before** the shared promise settles (else waiting requests resume first and resend the refused
+  token). Network errors, timeouts, `server_error`, other 5xx keep it; `onSilentRenewError` only
+  logs (lead decision, SPA-DEBT-001 review).
+- `apiClient` sends the token only to the gateway, identity and SPA origins, and deletes a stale
+  `Authorization` header when there is no token.
 - Deadlock trap: oidc-client-ts awaits each `userLoaded` handler before the renewal resolves, and
   requests wait for the renewal, so a `userLoaded` handler must never `await` an `apiClient` call
   (`AuthContext` fires `fetchUserInfo()` without awaiting it).
-- Env: Vite merges `process.env` `VITE_*` over `.env` files, and the AppHost injects only `PORT`
-  and `VITE_IDENTITY_URL`; the other fallbacks (`constants/urls.ts`) match the gateway's launch
-  profile, so no `.env` is needed (it is untracked; `.env.example` documents the three variables).
-  The SPA's own `.gitignore` doesn't ignore `.env`; the root one does. `src/UI/mango-ui/.vite/deps/`
-  is still tracked build output (follow-up).
-- i18n: i18next returns the key for a missing key, so `t('k') || 'English'` never falls back (the
-  product form showed `admin.stock *`). Vietnamese plurals have only `_other`. Messages kept in
-  state go stale on a language switch; `CartContext` keeps a flag and translates at render.
-- e2e faking gateway/IdP responses with `page.route`: they are other origins, so fulfilled responses
-  need `access-control-allow-origin: <SPA origin>`, and `OPTIONS` preflights go to `route.continue()`.
+- Env: Vite merges `process.env` `VITE_*` over `.env` files; the AppHost injects only `PORT` and
+  `VITE_IDENTITY_URL`, the rest falls back (`constants/urls.ts`), so no `.env` is needed
+  (untracked; see `.env.example`). Only the root `.gitignore` ignores `.env`.
+  `src/UI/mango-ui/.vite/deps/` is still tracked build output (follow-up).
+- i18n: i18next returns the key for a missing key, so `t('k') || 'English'` never falls back.
+  Vietnamese plurals have only `_other`. Text kept in state goes stale on a language switch, so
+  `useFetch` keeps the thrown value and translates at render (`LocalizedError` / `fetchFailure`;
+  axios errors → translated generic/connection text; a plain `Error` is the server's message),
+  components keep a `UiMessage` (`text || t(key)`), `CartContext` a flag.
+- e2e faking gateway/IdP responses with `page.route`: fulfilled responses carry
+  `access-control-allow-origin: <SPA origin>`; Playwright 1.65 answers intercepted preflights itself
+  (204), so handlers never see `OPTIONS`.
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 
