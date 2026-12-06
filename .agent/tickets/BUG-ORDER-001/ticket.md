@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:14:21Z
-updatedUtc: 2026-12-06T15:54:12Z
+updatedUtc: 2026-12-06T16:19:00Z
 completedUtc: null
 tags: [orders, checkout, saga, events, spa, mango-web, i18n]
 ---
@@ -108,7 +108,10 @@ replica, the saga forwards them unchanged, and Orders stores them. `GET /api/ord
 **Deploy order:** Orders.API and Mango.Orchestrators with or before ShoppingCart.API; otherwise those
 checkouts' lines are stored without details. Ship the SPA and Mango.Web with Orders.API: an older
 client shows an old line's null name as a blank and $0.00 instead of "Unknown", but nothing fails.
-Spec: `specs/order-line-products/`.
+**Tests:** xUnit for every hop (checkout with a coupon and a delisted product, saga round trip,
+`CreateOrder` incl. an old-shape command, `GetOrderById` null); `dotnet test` 1041 passed; no new
+build warnings (106, unchanged). New e2e `order-details.spec.ts` passed under OpenIddict (full suite
+81/81) and Duende (order-details 4/4). Spec: `specs/order-line-products/` (AC-1 to AC-10 met).
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -129,7 +132,8 @@ Spec: `specs/order-line-products/`.
   - [x] Sync `/docs` with the fix, if applicable
   - [x] Conventional commit created
   - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
-  - [ ] Lead e2e (AC-7 to AC-10) and merge; then spec `shipped`, ticket `completed`
+  - [x] Lead e2e (AC-7 to AC-10): OpenIddict 81/81 and Duende order-details 4/4 at `0c5bb6d`
+  - [ ] Merge; then spec `shipped`, ticket `completed`
 
 ## Links
 - Branch: `fix/BUG-ORDER-001-order-line-products`
@@ -227,3 +231,8 @@ See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 t
   "empty" `browser.newContext()` inherited the customer `storageState`, so the provider signed in
   silently and no login form showed (a test bug; see Gotchas). Fixed with an explicitly empty
   `storageState`; no other spec calls `browser.newContext()`. Typecheck passes.
+- Lead e2e at `0c5bb6d`, AppHost from this worktree: OpenIddict full suite 81/81 (authority
+  `https://localhost:7101`), including `order-details.spec.ts:66` and `:100`; Duende order-details
+  rerun 4/4 (setup ×2, `:66`, `:100`; authority `https://localhost:8080`). AC-7 to AC-10 ticked
+  with that evidence; every AC is now met. PR summary updated. Status stays `awaiting_approval`
+  until merge.
