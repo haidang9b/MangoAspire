@@ -86,6 +86,42 @@ export async function getCartLines(customer: APIRequestContext, role: Role): Pro
     return body.data?.cartDetails ?? [];
 }
 
+interface OrderSummary {
+    id: string;
+}
+
+interface PagedOrders {
+    data: OrderSummary[];
+}
+
+export interface OrderLine {
+    id: string;
+    productId: string;
+    /** Null on a line stored without product details (BUG-ORDER-001). */
+    productName: string | null;
+    price: number;
+    count: number;
+}
+
+export interface OrderDetails {
+    id: string;
+    status: string;
+    orderTotal: number;
+    discountTotal: number;
+    items: OrderLine[];
+}
+
+/** The ids of the caller's 50 newest orders, newest first. */
+export async function listOrderIds(customer: APIRequestContext): Promise<string[]> {
+    const result = await json<ResultModel<PagedOrders>>(
+        await customer.get('/api/orders', { params: { pageIndex: 1, pageSize: 50 } }), 'GET /api/orders');
+    return result.data.data.map(order => order.id);
+}
+
+export async function getOrder(customer: APIRequestContext, id: string): Promise<OrderDetails> {
+    return (await json<ResultModel<OrderDetails>>(await customer.get(`/api/orders/${id}`), `GET /api/orders/${id}`)).data;
+}
+
 /** `GET /api/products/{id}`: every field `PUT /api/products` needs back. */
 interface ProductDetails extends Product {
     description: string;
@@ -219,9 +255,18 @@ export async function setCouponStatus(admin: APIRequestContext, id: string, isAc
  * Publishes the CartCheckedOutEvent that ShoppingCart.API sends on checkout, straight to the
  * broker. Needed only for cases the cart refuses up front, such as more items than in stock or a
  * zero total; everything after the cart (the saga, Orders, Products, Payments) still runs for real.
+ * Each line carries the product's name and unit price, as since BUG-ORDER-001; pass
+ * `withProductDetails: false` for the shape a ShoppingCart from before that fix sent.
  */
-export async function publishCartCheckedOut(role: Role, product: Product, count: number, orderTotal?: number): Promise<void> {
+export async function publishCartCheckedOut(
+    role: Role,
+    product: Product,
+    count: number,
+    orderTotal?: number,
+    { withProductDetails = true }: { withProductDetails?: boolean } = {},
+): Promise<void> {
     const cartId = randomUUID();
+    const line = { Id: randomUUID(), CartHeaderId: cartId, Count: count, ProductId: product.id };
     const event = {
         Id: randomUUID(),
         CreationDate: new Date().toISOString(),
@@ -239,7 +284,7 @@ export async function publishCartCheckedOut(role: Role, product: Product, count:
         PaymentToken: `tok_${randomUUID().replaceAll('-', '')}`,
         CardLast4: '1111',
         CartTotalItems: count,
-        CartDetails: [{ Id: randomUUID(), CartHeaderId: cartId, Count: count, ProductId: product.id }],
+        CartDetails: [withProductDetails ? { ...line, ProductName: product.name, Price: product.price } : line],
     };
 
     const broker = await request.newContext({
