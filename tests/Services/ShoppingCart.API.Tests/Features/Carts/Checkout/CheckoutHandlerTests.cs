@@ -284,12 +284,15 @@ public class CheckoutHandlerTests
         _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
         var smoothieId = await SeedProductAsync(12.50m, "Mango Smoothie");
         var pieId = await SeedProductAsync(4.25m, "Apple Pie");
+        // Delisted after it was added: the cart keeps it and checkout still prices it.
+        var juiceId = await SeedProductAsync(3.10m, "Guava Juice", isDeleted: true);
 
         var cartHeaderId = Guid.NewGuid();
         _dbContext.CartHeaders.Add(new CartHeader { Id = cartHeaderId, UserId = userId, CouponCode = "" });
         _dbContext.CartDetails.AddRange(
             new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = smoothieId, Count = 2 },
-            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = pieId, Count = 3 });
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = pieId, Count = 3 },
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = juiceId, Count = 1 });
         await _dbContext.SaveChangesAsync();
 
         var published = CaptureEnqueuedEvents();
@@ -302,7 +305,7 @@ public class CheckoutHandlerTests
         // Assert
         var checkedOut = published.ShouldHaveSingleItem();
         var lines = checkedOut.CartDetails.ToList();
-        lines.Count.ShouldBe(2);
+        lines.Count.ShouldBe(3);
 
         var smoothie = lines.Single(l => l.ProductId == smoothieId);
         smoothie.ProductName.ShouldBe("Mango Smoothie");
@@ -310,8 +313,48 @@ public class CheckoutHandlerTests
         var pie = lines.Single(l => l.ProductId == pieId);
         pie.ProductName.ShouldBe("Apple Pie");
         pie.Price.ShouldBe(4.25m);
+        var juice = lines.Single(l => l.ProductId == juiceId);
+        juice.ProductName.ShouldBe("Guava Juice");
+        juice.Price.ShouldBe(3.10m);
 
         // The unit prices are the ones the published total was computed from.
+        lines.Sum(l => l.Price * l.Count).ShouldBe(checkedOut.OrderTotal + checkedOut.DiscountTotal);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CartHoldsCoupon_Then_LinesCarryUndiscountedUnitPrices()
+    {
+        // Arrange - the discount applies to the order, not to the lines: each line keeps the unit
+        // price the subtotal was computed from, so the lines add up to the total plus the discount.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var smoothieId = await SeedProductAsync(12.50m, "Mango Smoothie");
+        var pieId = await SeedProductAsync(4.25m, "Apple Pie");
+
+        var cartHeaderId = Guid.NewGuid();
+        _dbContext.CartHeaders.Add(new CartHeader { Id = cartHeaderId, UserId = userId, CouponCode = "SAVE2" });
+        _dbContext.CartDetails.AddRange(
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = smoothieId, Count = 2 },
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = pieId, Count = 3 });
+        await _dbContext.SaveChangesAsync();
+
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.Is<RedeemCouponRequestDto>(r => r.Code == "SAVE2"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<CouponRedemptionDto>.Create(new CouponRedemptionDto { Code = "SAVE2", DiscountAmount = 2.00m }));
+
+        var published = CaptureEnqueuedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+
+        // Assert - 2 x 12.50 + 3 x 4.25 = 37.75, less the coupon's 2.00.
+        var checkedOut = published.ShouldHaveSingleItem();
+        checkedOut.DiscountTotal.ShouldBe(2.00m);
+        checkedOut.OrderTotal.ShouldBe(35.75m);
+        var lines = checkedOut.CartDetails.ToList();
+        lines.Single(l => l.ProductId == smoothieId).Price.ShouldBe(12.50m);
+        lines.Single(l => l.ProductId == pieId).Price.ShouldBe(4.25m);
         lines.Sum(l => l.Price * l.Count).ShouldBe(checkedOut.OrderTotal + checkedOut.DiscountTotal);
     }
 
@@ -718,7 +761,7 @@ public class CheckoutHandlerTests
     /// Seeds a replicated product. Totals are now computed from these prices rather than taken
     /// from the request, so a cart line without one is not a scenario that can reach the handler.
     /// </summary>
-    private async Task<Guid> SeedProductAsync(decimal price, string name = "Test Product")
+    private async Task<Guid> SeedProductAsync(decimal price, string name = "Test Product", bool isDeleted = false)
     {
         var id = Guid.NewGuid();
 
@@ -727,6 +770,7 @@ public class CheckoutHandlerTests
             Id = id,
             Name = name,
             Price = price,
+            IsDeleted = isDeleted,
             Description = "Test Description",
             CategoryName = "Test Category",
             ImageUrl = "http://localhost/test.png"
