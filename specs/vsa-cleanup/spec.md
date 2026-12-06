@@ -1,6 +1,6 @@
 # Dead-code removal and Vertical Slice rule compliance
 
-**Status:** in-review
+**Status:** approved
 **Owner:** lead (orchestrating REFACTOR-VSA-001 for the user)
 **Last updated:** 2026-12-06
 
@@ -88,7 +88,9 @@ OpenIdentity.App (57 files each, 171 in all). What each app actually loads:
 7. Orders: use the shared `TxBehavior`, delete `Behaviours/TransactionBehavior.cs`, rename
    `Intergrations/` to `Integrations/` (folder and namespace).
 8. Identity.API: fitting exception types instead of `System.Exception`.
-9. `architecture.md`: correct path, drop ServiceBus, add `Mango.Orchestrators.Tests`, list the
+9. A read-only Playwright spec, `tests/e2e/tests/identity-pages.spec.ts`, that opens the identity
+   provider's login and register pages signed out (lead, 2026-12-06).
+10. `architecture.md`: correct path, drop ServiceBus, add `Mango.Orchestrators.Tests`, list the
    deliberate exceptions (`ChatHistoryRepository`, `ProcessedMessageRepository`, saga-step failure
    results); `backend.md` points at that list instead of naming one exception.
 

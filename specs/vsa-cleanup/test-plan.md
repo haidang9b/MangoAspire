@@ -32,8 +32,10 @@ rendering is covered by the lead's e2e run (Manual column) and by greps over the
     `AddIntegrationEvents_When_Registered_Then_SubscribesTheSameEventsAsBefore` asserts the exact
     `RabbitMQInfo.EventTypes` (and `StreamSubscriptionInfo.EventTypes` for ChatAgent and
     ShoppingCart) and the keyed `IIntegrationEventHandler` registrations.
-  - Lead e2e: sign in under Duende and OpenIddict, register, checkout end to end (proves the moved
-    subscriptions on a real broker).
+  - Lead e2e: the existing suite signs in under Duende and OpenIddict and checks out end to end
+    (proves the moved subscriptions on a real broker); `identity-pages.spec.ts` opens the login and
+    register pages signed out, checks their fields and that no request to the provider's origin
+    failed. Typechecked here with `pnpm --dir tests/e2e typecheck`.
 - Priority 2 (functional / validation):
   - `DeleteProduct.Command.Validator`: empty id fails, real id passes.
   - `RemoveCoupon.Validator`: empty or null `UserId` fails, a user id passes; the handler clears the

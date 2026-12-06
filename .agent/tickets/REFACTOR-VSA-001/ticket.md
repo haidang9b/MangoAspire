@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-VSA-001
 kind: refactor
-status: awaiting_approval
+status: in_progress
 priority: low
 createdUtc: 2026-12-06T09:32:58Z
-updatedUtc: 2026-12-06T09:32:58Z
+updatedUtc: 2026-12-06T10:05:00Z
 completedUtc: null
 tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
 ---
@@ -19,7 +19,8 @@ struck through as skipped. Do not maintain progress anywhere else.
 # REFACTOR-VSA-001 — Remove dead code and bring services back in line with the project rules
 
 ## Plan
-*Approved by the user before Step 2 starts.*
+*Approved by the user before Step 2 starts.* Approved by the lead on 2026-12-06 under the user's
+instruction to orchestrate these tickets end to end, with OQ-1 and OQ-2 as decided.
 
 **Absorbs CHORE-CLEANUP-001.** The user asked on 2026-12-06 to combine CHORE-CLEANUP-001 into this
 ticket, so both backlog sections are done here as one ticket. Spec: `specs/vsa-cleanup/`.
@@ -97,7 +98,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   apply and remove.
 
 ## Steps
-- [ ] **Step 1 — Scope and plan**
+- [x] **Step 1 — Scope and plan**
   - [x] Re-confirm the evidence of both backlog sections on `origin/master` (`df3db7e`)
   - [x] Write `specs/vsa-cleanup/` (spec, acceptance criteria, test plan, open questions) per `analyze-requirement`
   - [x] Run each open question through `analyze-open-questions` (OQ-1, OQ-2)
@@ -106,7 +107,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [x] Write the plan above
   - [x] Record the baseline build warnings (106 on `df3db7e`)
   - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three parallel tickets would conflict on it (lead brief)
-  - [ ] Plan approved by the user
+  - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end
 - [ ] **Step 2 — Execute**
   - [ ] Remove `EventBus.ServiceBus`, its packages and every commented-out reference
   - [ ] Delete `TestUsers.cs`, `CheckoutHeaderDto.cs`, `CheckOutCartRequestDto.cs`; ignore `.claude/worktrees/`
@@ -115,6 +116,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [ ] `DeleteProduct` and `RemoveCoupon` validators with tests (OQ-2)
   - [ ] Orders: shared `TxBehavior`, `Integrations/` rename
   - [ ] Saga-step failure results: verdict comments
+  - [ ] Playwright `tests/e2e/tests/identity-pages.spec.ts` (AC-6, lead note 2), typecheck, README table
   - [ ] Identity.API exception types
   - [ ] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
 - [ ] **Step 3 — Verification**
@@ -147,7 +149,8 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `src/{Services/Identity.API,Services/OpenIdentity.App,UI/Mango.Web}/wwwroot/lib/`,
   `src/UI/Mango.Web/Views/Shared/{_Layout,_ValidationScriptsPartial}.cshtml`,
   `src/Services/{Identity.API,OpenIdentity.App}/Views/Shared/_ValidationScriptsPartial.cshtml`,
-  `.gitignore`, tests under `tests/Services/*/Extensions/` and `Features/`
+  `.gitignore`, tests under `tests/Services/*/Extensions/` and `Features/`,
+  `tests/e2e/tests/identity-pages.spec.ts` (new), `tests/e2e/README.md`
 - Docs: `specs/vsa-cleanup/`
 - Memory:
 
@@ -189,6 +192,12 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   invalid return URL, `InvalidOperationException` for states that cannot happen (user missing after
   a successful sign-in, failed external cookie, no user id claim, Identity errors while
   auto-provisioning). Behaviour is unchanged: the error page.
+- **Merge order** (lead, 2026-12-06): this branch merges first; REFACTOR-CONFIG-001 merges it and
+  re-applies its resource-name constant in the new `IntegrationEventsExtensions.cs` files. The
+  `"eventbus"` lines move here unchanged.
+- **AC-6 by a read-only e2e spec** (lead, 2026-12-06): `identity-pages.spec.ts` opens the login and
+  register pages signed out and checks their fields and that no request to the provider's own origin
+  failed; it submits nothing, so no account is created per run.
 - **ChatHistoryRepository** (lead decision): kept and documented as a deliberate exception; its code
   is not edited (B adds CancellationTokens there).
 - **`ProcessedMessageRepository`** (shared, `Mango.Infrastructure`): documented as infrastructure
@@ -203,6 +212,19 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   (fixing it changes the look); follow-up.
 - Both identity apps' `Views/Shared/Redirect.cshtml` load `~/js/signin-redirect.js`, which neither
   app ships. Follow-up.
+
+## Follow-ups
+Found while re-confirming the evidence; not fixed here (lead, 2026-12-06).
+- **Identity.API's CSP blocks its own layout's assets.** `SecurityHeadersAttribute` sends the Duende
+  quickstart policy (`default-src 'self'`), which blocks the jsDelivr Bootstrap 5.3.3, cdnjs Font
+  Awesome, Google Fonts and the inline theme script that `Views/Shared/_Layout.cshtml` loads, so the
+  pages render with `site.css` only. Fix: allow those origins (with SRI) and move or hash the inline
+  script, or self-host them; check the look under both providers. Candidate home: SEC-HARDEN-001 or
+  REFACTOR-IDP-001.
+- **`js/signin-redirect.js` is missing in both identity apps.** `Views/Shared/Redirect.cshtml` in
+  Identity.API and OpenIdentity.App loads `~/js/signin-redirect.js`, which neither `wwwroot/js`
+  contains, so the native-client redirect page has no script (404). Fix: add the quickstart's
+  script or drop the page if no native client is registered.
 
 ## Open Questions
 OQ-1 and OQ-2 are in `specs/vsa-cleanup/open-questions.md`; both decided under the lead's
@@ -220,3 +242,5 @@ pre-authorisation, to be confirmed at plan approval.
   already partly done (#69 removed the sync-over-async; Program.cs line counts moved).
 - Baseline build: 106 warnings (`--no-incremental`).
 - Wrote the spec and OQs; stopped for lead approval.
+- Lead approved the plan with OQ-1 and OQ-2 as decided, asked for a read-only identity-pages e2e
+  spec for AC-6, set the merge order (this branch first) and asked for the two follow-ups above.
