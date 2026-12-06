@@ -22,16 +22,16 @@ public static class MigrationExtensions
         public async Task MigrateDatabaseAsync<TDbContext>()
             where TDbContext : DbContext
         {
-            var stopping = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-
+            // No token to pass: this runs before Run, and ApplicationStopping only fires once the host
+            // has started (the console lifetime hooks Ctrl+C and SIGTERM in WaitForStartAsync).
             if (host.Services.GetService<IAsyncStartupValidator>() is { } startupValidator)
             {
-                await startupValidator.ValidateAsync(stopping);
+                await startupValidator.ValidateAsync(CancellationToken.None);
             }
 
             await using var scope = host.Services.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<TDbContext>();
-            await dbContext.Database.MigrateAsync(stopping);
+            await dbContext.Database.MigrateAsync(CancellationToken.None);
         }
     }
 }

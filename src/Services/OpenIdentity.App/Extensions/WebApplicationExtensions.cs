@@ -54,7 +54,8 @@ public static class WebApplicationExtensions
         using (var scope = app.Services.CreateScope())
         {
             var initializer = scope.ServiceProvider.GetRequiredService<IDbInitializer>();
-            await initializer.InitializeAsync(app.Lifetime.ApplicationStopping);
+            // Seeding runs before Run, where ApplicationStopping cannot fire yet: nothing to cancel with.
+            await initializer.InitializeAsync(CancellationToken.None);
         }
 
         return app;

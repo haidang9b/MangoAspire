@@ -37,7 +37,7 @@ public class MigrationExtensionsTests
             () => host.MigrateDatabaseAsync<OutboxTestDbContext>());
 
         // Assert
-        exception.ShouldNotBeOfType<OptionsValidationException>();
+        exception.Message.ShouldContain("relational");
     }
 
     private static IHost BuildHost(string identityApp)
