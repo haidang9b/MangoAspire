@@ -1,0 +1,222 @@
+---
+id: REFACTOR-VSA-001
+kind: refactor
+status: awaiting_approval
+priority: low
+createdUtc: 2026-12-06T09:32:58Z
+updatedUtc: 2026-12-06T09:32:58Z
+completedUtc: null
+tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# REFACTOR-VSA-001 — Remove dead code and bring services back in line with the project rules
+
+## Plan
+*Approved by the user before Step 2 starts.*
+
+**Absorbs CHORE-CLEANUP-001.** The user asked on 2026-12-06 to combine CHORE-CLEANUP-001 into this
+ticket, so both backlog sections are done here as one ticket. Spec: `specs/vsa-cleanup/`.
+
+Backlog source: `docs/audits/2026-12-05-security-tech-debt-backlog.md`, sections "19.
+CHORE-CLEANUP-001" and "20. REFACTOR-VSA-001" (both P3), plus follow-up row 17 (the two unused
+checkout DTOs SEC-PCI-001 left for CHORE-CLEANUP-001). Evidence re-confirmed on `origin/master` at
+`df3db7e`; see the spec's Problem section for each item with its file and line.
+
+**Parallel run (lead brief).** Agent A of three. Siblings: B = REFACTOR-CONFIG-001 (options
+validated on start, shared resource-name constants, CancellationToken through the event bus and EF
+calls, shared `MigrateDatabaseAsync`), C = SPA-DEBT-001 (`src/UI/mango-ui` only). Not touched here:
+any `WebApplicationExtensions.cs`, options and `Configure<T>` registrations, CancellationToken
+parameters, the resource-name strings in `AppHost.cs` (only its commented-out ServiceBus block is
+deleted), and `ChatHistoryRepository.cs` (documented, not edited).
+
+### Motivation
+- Dead code costs reading time and keeps unused Azure Service Bus packages in the restore graph and
+  the NuGet audit.
+- Three vendored copies of 2017–2021 front-end libraries (171 files) of which only Mango.Web's
+  jQuery and jquery-validation are loaded. The loaded jquery-validation 1.17.0 has four published
+  advisories (three ReDoS, one XSS; OSV: CVE-2021-21252, CVE-2021-43306, CVE-2022-31147,
+  CVE-2025-3573).
+- The rules in `AGENTS.md` and `.claude/rules/backend.md` (thin `Program.cs`, a validator per
+  command, `DataVerificationException` instead of ad-hoc failure results, no repository layer, one
+  shared transaction behaviour) no longer describe the code. Either the code follows them or the
+  exception is written down, so the next agent does not "fix" a deliberate choice or copy a mistake.
+
+### Before / after
+| Area | Before (`df3db7e`) | After |
+|---|---|---|
+| Service Bus | `src/EventBus.ServiceBus` in the sln; 2 `PackageVersion`s; `Aspire.Hosting.Azure.ServiceBus` referenced by the AppHost; commented-out refs in 3 csproj, `AppHost.cs:70-86`, 3 `Program.cs` | Gone |
+| Leftovers | `MainModule/TestUsers.cs` (+ commented refs in `AccountController`), `ShoppingCart.API/Dtos/CheckoutHeaderDto.cs`, `Mango.RestApis/Requests/CheckOutCartRequestDto.cs` | Deleted |
+| `.gitignore` | `.claude/worktrees/` not ignored | Ignored |
+| Front-end libraries | `wwwroot/lib` ×3 (Bootstrap 5.1.0 unused everywhere; jQuery 3.6.0, jquery-validation 1.17.0, unobtrusive 4.0.0 loaded only by Mango.Web) | Identity.API and OpenIdentity.App: `wwwroot/lib` and the never-rendered `_ValidationScriptsPartial.cshtml` deleted. Mango.Web: jsDelivr with SRI, like its Bootstrap 5.3.3 and Font Awesome: jQuery 3.7.1, jquery-validation 1.22.1, unobtrusive 4.0.0 (OQ-1) |
+| `Program.cs` | 7 services subscribe inline (19–30 lines); Orchestrators also registers saga services there | `builder.AddIntegrationEvents()` in a new `Extensions/IntegrationEventsExtensions.cs` per service; every `Program.cs` ≤ 15 lines, no commented-out code |
+| Validators | none for `DeleteProduct`, `RemoveCoupon` | `DeleteProduct.Command.Validator` (`Id` not empty); `RemoveCoupon` gets a `UserId` set by the route from `ICurrentUserContext`, validated not empty (OQ-2) |
+| Ad-hoc failure results | `CancelOrder`, `CompleteOrder`, `ProcessPayment`, `ReserveProductStock` | Kept, each reached only from the bus; reason in a code comment and in `architecture.md` (Decisions) |
+| Orders | own `Behaviours/TransactionBehavior.cs`; `Intergrations/` | shared `TxBehavior`; `Integrations/` (folder and namespace) |
+| Identity.API | 9 bare `throw new Exception` | `ArgumentException` (invalid return URL), `InvalidOperationException` (states that cannot happen); the cited `.GetAwaiter().GetResult()` was already removed by #69 |
+| Memory | `architecture.md`: wrong ServiceDefaults path, lists ServiceBus, no `Mango.Orchestrators.Tests`, one exception | fixed; exceptions list adds `ChatHistoryRepository`, `ProcessedMessageRepository`, saga-step failure results; `backend.md` rule points at the list |
+
+### Risk and rollback
+- **Subscriptions lost in the move:** a handler left out of `AddIntegrationEvents()` silently stops
+  consuming. Guard: one unit test per service asserting the exact (exchange or stream, event type)
+  list and keyed handler registrations match master; plus the lead's checkout e2e.
+- **Mango.Web without network to jsDelivr** loses jQuery (datetimepicker, chat widget, client
+  validation). Its Bootstrap already has this dependency; server-side validation still runs.
+  jquery-validation 1.17 → 1.22 is a minor-line upgrade with the same API.
+- **Identity pages:** they load no vendored file today (checked), so deleting `wwwroot/lib` changes
+  nothing the browser fetches. The lead's e2e signs in through them.
+- **RemoveCoupon:** the command shape changes; only the route builds it.
+- **Merge with B:** B replaces the `"eventbus"` literal and may touch `Program.cs`; this ticket moves
+  those lines into the new files. Whoever merges second re-applies B's constant there. Orders'
+  handlers are renamed here and get CancellationTokens in B; git's rename detection carries B's hunks.
+- **Rollback:** each item is its own commit; revert the commit.
+
+### Steps
+1. ServiceBus, leftovers and `.gitignore` (deletions only).
+2. Front-end libraries per OQ-1, SRI hashes computed from two CDNs that agree byte for byte.
+3. `IntegrationEventsExtensions.cs` per service, thin `Program.cs`, registration tests.
+4. Validators (`DeleteProduct`, `RemoveCoupon`) with tests.
+5. Orders: `TxBehavior`, `Integrations/`, tests moved to `TxBehavior`.
+6. Saga-step verdict comments; Identity.API exception types.
+7. Memory (`architecture.md`, `stack.md`, `checkout-saga.md`, `ui-web.md`), `backend.md` rule,
+   add-feature-slice references, `/docs`.
+
+### Verification
+- Baseline on `df3db7e`: `dotnet build MangoAspire.sln --no-incremental` → 106 warnings (list
+  saved by file and code). After: no new warning by file and code.
+- `dotnet test MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
+  `sync-agent-harness.ps1 -Check`.
+- Grep checks for each removed item (in the ACs).
+- Lead e2e: sign-in through both identity providers, checkout end to end, product delete, coupon
+  apply and remove.
+
+## Steps
+- [ ] **Step 1 — Scope and plan**
+  - [x] Re-confirm the evidence of both backlog sections on `origin/master` (`df3db7e`)
+  - [x] Write `specs/vsa-cleanup/` (spec, acceptance criteria, test plan, open questions) per `analyze-requirement`
+  - [x] Run each open question through `analyze-open-questions` (OQ-1, OQ-2)
+  - [x] Define motivation and the before/after shape
+  - [x] Identify risk and rollback strategy
+  - [x] Write the plan above
+  - [x] Record the baseline build warnings (106 on `df3db7e`)
+  - [x] ~~Set `activeTicketId` in `.agent/state/current.json`~~ — skipped: three parallel tickets would conflict on it (lead brief)
+  - [ ] Plan approved by the user
+- [ ] **Step 2 — Execute**
+  - [ ] Remove `EventBus.ServiceBus`, its packages and every commented-out reference
+  - [ ] Delete `TestUsers.cs`, `CheckoutHeaderDto.cs`, `CheckOutCartRequestDto.cs`; ignore `.claude/worktrees/`
+  - [ ] Front-end libraries per OQ-1
+  - [ ] `AddIntegrationEvents()` per service, thin `Program.cs`, registration tests
+  - [ ] `DeleteProduct` and `RemoveCoupon` validators with tests (OQ-2)
+  - [ ] Orders: shared `TxBehavior`, `Integrations/` rename
+  - [ ] Saga-step failure results: verdict comments
+  - [ ] Identity.API exception types
+  - [ ] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
+- [ ] **Step 3 — Verification**
+  - [ ] Build/tests green with behavior unchanged
+  - [ ] No new compiler warnings against the baseline (fix-warnings)
+  - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean
+  - [ ] ACs ticked with evidence; e2e-only ACs marked `lead e2e`
+- [ ] **Step 4 — Documentation, memory and completion**
+  - [ ] Sync `/docs`, if the refactor changes documented structure
+  - [ ] Conventional commit created
+  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+
+## Links
+- Branch: `refactor/REFACTOR-VSA-001-cleanup-and-rules`
+- Commits:
+- PRs:
+- Files: `src/EventBus.ServiceBus/`, `MangoAspire.sln`, `Directory.Packages.props`,
+  `src/Mango.AppHost/AppHost.cs`, `src/Mango.AppHost/Mango.AppHost.csproj`,
+  `src/Services/{Orders,Payments,ShoppingCart}.API/*.csproj`, `src/Services/*/Program.cs`,
+  `src/Services/*/Extensions/IntegrationEventsExtensions.cs` (new),
+  `src/Services/Products.API/Features/Products/DeleteProduct.cs`,
+  `src/Services/ShoppingCart.API/Features/Carts/RemoveCoupon.cs`,
+  `src/Services/ShoppingCart.API/Routes/CartEndpoints.cs`,
+  `src/Services/Orders.API/Behaviours/TransactionBehavior.cs`,
+  `src/Services/Orders.API/Extensions/IServiceCollectionExtensions.cs`,
+  `src/Services/Orders.API/Intergrations/` → `Integrations/`,
+  `src/Services/Orders.API/Features/Orders/{CancelOrder,CompleteOrder}.cs`,
+  `src/Services/Identity.API/MainModule/Account/{AccountController,ExternalController}.cs`,
+  `src/Services/Identity.API/MainModule/TestUsers.cs`,
+  `src/{Services/Identity.API,Services/OpenIdentity.App,UI/Mango.Web}/wwwroot/lib/`,
+  `src/UI/Mango.Web/Views/Shared/{_Layout,_ValidationScriptsPartial}.cshtml`,
+  `src/Services/{Identity.API,OpenIdentity.App}/Views/Shared/_ValidationScriptsPartial.cshtml`,
+  `.gitignore`, tests under `tests/Services/*/Extensions/` and `Features/`
+- Docs: `specs/vsa-cleanup/`
+- Memory:
+
+## Decisions
+- **One ticket, two backlog sections** (user, 2026-12-06): CHORE-CLEANUP-001 is absorbed here.
+- **OQ-1 — front-end libraries:** delete the unused copies; Mango.Web loads its three remaining
+  libraries from jsDelivr with SRI. Analysis in `specs/vsa-cleanup/open-questions.md`. Reason: it is
+  how these apps already load Bootstrap 5.3.3 and Font Awesome, it needs no build step or new NuGet
+  package (LibMan would add both, plus a network fetch in every Docker build), and it moves the
+  loaded jquery-validation past its four advisories. jQuery stays on 3.x (3.7.1) because Mango.Web's
+  2012 datetimepicker in `site.js` uses `$.proxy` and other 3.x APIs; 3.8.0 is three weeks old.
+- **OQ-2 — `RemoveCoupon` validator:** the route sets `UserId` from `ICurrentUserContext` and the
+  validator requires it, the same shape as Orders' `GetUserOrders`. Rejected: an empty validator
+  (validates nothing) and a validator that injects `ICurrentUserContext` (a pattern no other
+  validator uses).
+- **Saga-step failure results, verdict per handler** (none is mapped to a route; all are sent only
+  by an `IIntegrationEventHandler`):
+  - `ReserveProductStock` — keep. `FailAsync` writes `StockReservationFailedEvent` to the outbox; a
+    throw would roll it back in `TxBehavior` and dead-letter the command, so the saga would never
+    hear.
+  - `ProcessPayment` — keep. Declines record the payment and `PaymentFailedEvent`; the one case
+    that should dead-letter (a repeat with different details) already throws
+    `DataVerificationException`.
+  - `CancelOrder` — keep. "Order not found" on a compensation means there is nothing to cancel;
+    acknowledging is right, a throw would retry and dead-letter a no-op.
+  - `CompleteOrder` — keep. A throw would only dead-letter; the saga's timeout sweeper already logs
+    the order that never completed as an error for an operator (`CheckoutSagaOrchestrator`).
+- **Extension method:** `builder.AddIntegrationEvents()` on `IHostApplicationBuilder`, not
+  `app.SubscribeIntegrationEvents()`: subscriptions are service registrations and must run before
+  `Build()`. `IHostApplicationBuilder` lets the tests use `Host.CreateApplicationBuilder()` like
+  `ConsumerHealthCheckRegistrationTests`. Orchestrators' saga registrations move into the same
+  method, because the handlers it subscribes are what use them.
+- **ChatAgent `Program.cs`** keeps `SeedKnowledgeBaseAsync()` and `MapGroup("/api").MapChatRoutes()`
+  (startup and routing; moving the route map into `UseApiPipeline` would edit B's file).
+- **`TxBehavior` unchanged.** Orders' copy did the same work (ReadCommitted, execution strategy,
+  cleared change tracker, joins an open transaction); it only added a `TransactionContext` log scope
+  and begin/commit log lines, which the other six services never had.
+- **Identity.API exception types** follow Duende's current quickstart UI: `ArgumentException` for an
+  invalid return URL, `InvalidOperationException` for states that cannot happen (user missing after
+  a successful sign-in, failed external cookie, no user id claim, Identity errors while
+  auto-provisioning). Behaviour is unchanged: the error page.
+- **ChatHistoryRepository** (lead decision): kept and documented as a deliberate exception; its code
+  is not edited (B adds CancellationTokens there).
+- **`ProcessedMessageRepository`** (shared, `Mango.Infrastructure`): documented as infrastructure
+  behind `IdentifiedBehavior`, not a handler-facing repository.
+
+## Gotchas
+- The audit's `.GetAwaiter().GetResult()` at `AccountController.cs:267` was removed by #69 (SEC-AUTH-001's
+  Register rewrite, `git log -S`); only the bare exceptions remain.
+- Identity.API's Duende-quickstart CSP (`default-src 'self'`, `SecurityHeadersAttribute`) blocks the
+  CDN Bootstrap, Font Awesome, Google Fonts and the inline theme script its own layout loads, so its
+  pages render with `site.css` only. OpenIdentity.App and Mango.Web send no CSP. Out of scope here
+  (fixing it changes the look); follow-up.
+- Both identity apps' `Views/Shared/Redirect.cshtml` load `~/js/signin-redirect.js`, which neither
+  app ships. Follow-up.
+
+## Open Questions
+OQ-1 and OQ-2 are in `specs/vsa-cleanup/open-questions.md`; both decided under the lead's
+pre-authorisation, to be confirmed at plan approval.
+
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-06
+- Agent A in its own worktree, branch from `origin/master` `df3db7e`. Re-confirmed every backlog
+  item; found two more (Coupons.API also subscribes inline; `ProcessedMessageRepository`) and two
+  already partly done (#69 removed the sync-over-async; Program.cs line counts moved).
+- Baseline build: 106 warnings (`--no-incremental`).
+- Wrote the spec and OQs; stopped for lead approval.
