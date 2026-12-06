@@ -35,7 +35,7 @@ export function ProductCard({ product }: Props) {
                     </div>
                     <div className="product-card__btn-col">
                         <Link
-                            to={`/product/${product.id}`}
+                            to={`/product/${encodeURIComponent(product.id)}`}
                             className="btn-secondary w-full"
                             style={{ fontSize: '0.9rem', height: '40px', padding: '0 12px' }}
                         >

@@ -91,7 +91,7 @@ export function OrdersPage() {
                                     </div>
                                 </div>
                                 <div className="order-card__footer">
-                                    <Link to={`${ROUTES.ORDERS}/${order.id}`} className="btn btn-outline btn-block">
+                                    <Link to={`${ROUTES.ORDERS}/${encodeURIComponent(order.id)}`} className="btn btn-outline btn-block">
                                         {t('orders.details')}
                                     </Link>
                                 </div>
