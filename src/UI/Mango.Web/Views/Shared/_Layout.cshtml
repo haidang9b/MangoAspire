@@ -121,8 +121,11 @@
             integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmvuMbvGVIwOb9YwDJ8lc5bMBnk"
             crossorigin="anonymous"></script>
 
-    @* jQuery (needed for datetimepicker) *@
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    @* jQuery (needed for the datetimepicker and chat in site.js). Stay on 3.x: the datetimepicker
+       uses $.proxy and other 3.x APIs. *@
+    <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"
+            integrity="sha384-1H217gwSVyLSIfaLxHbE7dRb3v4mYCKbpQvzx0cegeju1MVsGrX5xXxAvs/HgeFs"
+            crossorigin="anonymous"></script>
 
     @* Site JS *@
     <script src="~/js/site.js" asp-append-version="true"></script>
