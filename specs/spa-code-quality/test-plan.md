@@ -12,7 +12,8 @@ Integration coverage.
   run by the lead against the AppHost from this branch's worktree **with no `.env`** (AC-16). The new
   spec fakes the gateway's `401` with `page.route` for the token the tab starts with, counts
   refresh-token requests, fakes a refused renewal (`400 invalid_grant`), opens the chat in both
-  languages, and makes the navbar throw by returning a non-text `given_name` from userinfo.
+  languages, walks the main screens in Vietnamese, and makes the navbar throw by returning a
+  non-text `given_name` from userinfo.
 - **Manual** is a browser with DevTools open on the running stack, once per identity provider where
   the provider matters (AC-3, AC-5, AC-16).
 
@@ -31,7 +32,7 @@ Integration coverage.
 | AC-11 |              |             |     x      |        |  x  |
 | AC-12 |              |             |     x      |        |     |
 | AC-13 |              |             |     x      |        |     |
-| AC-14 |              |             |     x      |   x    |     |
+| AC-14 |              |             |     x      |   x    |  x  |
 | AC-15 |              |             |     x      |        |     |
 | AC-16 |              |             |            |        |  x  |
 | AC-17 |              |             |     x      |        |     |
@@ -68,8 +69,11 @@ AC-5's e2e is the existing `auth-logout.spec.ts`; AC-6's is the signed-in specs 
     redirect, back on the SPA signed out; the userinfo `401` during sign-out starts no renewal
     (AC-4, AC-5).
 - Priority 4 (UI):
-  - Manual: Vietnamese across cart, checkout validation, confirmation, orders, product details, the
-    product admin form (all labels, no raw keys) and delete dialog, pagination, chat (AC-14).
+  - e2e, in Vietnamese: the product list and its pagination, product details, the cart, checkout
+    validation (submitted empty, so no order is placed), orders, the product admin list and form
+    (no raw keys) and the chat window (AC-14).
+  - Manual, in Vietnamese: the confirmation page (needs a placed order) and the delete dialog
+    (AC-14).
 
 ## Risks
 - `page.route` on cross-origin calls: the faked responses carry `access-control-allow-origin`, and

@@ -1,6 +1,6 @@
 # SPA code quality: one API client, encoded URLs, app-wide error boundary, complete i18n, no committed `.env`
 
-**Status:** in-review
+**Status:** approved
 **Owner:** Dang Phan
 **Last updated:** 2026-12-06
 

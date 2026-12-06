@@ -1,10 +1,10 @@
 ---
 id: SPA-DEBT-001
 kind: refactor
-status: awaiting_approval
+status: in_progress
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T09:34:31Z
+updatedUtc: 2026-12-06T09:39:17Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -93,13 +93,13 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   test plan).
 
 ## Steps
-- [ ] **Step 1 — Scope and plan**
+- [x] **Step 1 — Scope and plan**
   - [x] Write `specs/spa-code-quality/` (spec, acceptance criteria, test plan, open questions) per `.claude/skills/analyze-requirement/SKILL.md`
   - [x] Run OQ-1 to OQ-4 through `analyze-open-questions` (decided by the lead's pre-authorisation, recorded in each block)
   - [x] Define motivation and the before/after shape
   - [x] Identify risk and rollback strategy
   - [x] Write the plan above
-  - [ ] Plan approved by the user
+  - [x] Plan approved by the user — approved by the lead under the user's 2026-12-06 instruction to orchestrate these tickets end to end
 - [ ] **Step 2 — Execute**
   - [ ] Env: URL constants, `vite-env.d.ts`, `.env.example`, untrack and delete `.env`, Vite proxy fallback
   - [ ] One API client, token getter and shared renewal; chat and userinfo on them; sign-out waits for a running renewal
@@ -120,6 +120,7 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
 ## Links
 - Branch: `refactor/SPA-DEBT-001-spa-code-quality`
 - Commits:
+  - `a5d067f` spec and plan
 - PRs:
 - Files:
   - `src/UI/mango-ui/src/hooks/useApiClient.ts`, `hooks/useApi.ts`, `hooks/index.ts`
@@ -195,3 +196,6 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
   missing keys. Found the AppHost injects only `PORT` and `VITE_IDENTITY_URL` into Vite, and that
   oidc-client-ts 3.5.0 does not de-duplicate `signinSilent`.
 - Wrote the spec and plan; stopped for the lead's approval.
+- The lead approved the plan and OQ-1 to OQ-4, and asked for AC-14 in e2e (Vietnamese on each main
+  screen), for existing e2e selectors to follow the OQ-3 label changes, and for the `UserManager`
+  subclass to stay small and well commented. `.vite/deps/` and the root `.gitignore` are left alone.
