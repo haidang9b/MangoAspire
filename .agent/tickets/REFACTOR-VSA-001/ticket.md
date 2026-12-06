@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: low
 createdUtc: 2026-12-06T09:32:58Z
-updatedUtc: 2026-12-06T10:07:01Z
+updatedUtc: 2026-12-06T10:26:38Z
 completedUtc: null
 tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
 ---
@@ -59,7 +59,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 | `Program.cs` | 7 services subscribe inline (19–30 lines); Orchestrators also registers saga services there | `builder.AddIntegrationEvents()` in a new `Extensions/IntegrationEventsExtensions.cs` per service; Orchestrators' saga services in `AddServices`; every `Program.cs` ≤ 15 lines, no commented-out code |
 | Validators | none for `DeleteProduct`, `RemoveCoupon` | `DeleteProduct.Command.Validator` (`Id` not empty); `RemoveCoupon` gets a `UserId` set by the route from `ICurrentUserContext`, validated not empty (OQ-2) |
 | Ad-hoc failure results | `CancelOrder`, `CompleteOrder`, `ProcessPayment`, `ReserveProductStock` | Kept, each reached only from the bus; reason in a code comment and in `architecture.md` (Decisions) |
-| Orders | own `Behaviours/TransactionBehavior.cs`; `Intergrations/` | shared `TxBehavior`; `Integrations/` (folder and namespace) |
+| Orders | own `Behaviours/TransactionBehavior.cs`; `Intergrations/` | shared `TxBehavior`; `IntegrationHandlers/` (folder and namespace, as in every other service) |
 | Identity.API | 9 bare `throw new Exception` | `ArgumentException` (invalid return URL), `InvalidOperationException` (states that cannot happen); the cited `.GetAwaiter().GetResult()` was already removed by #69 |
 | Memory | `architecture.md`: wrong ServiceDefaults path, lists ServiceBus, no `Mango.Orchestrators.Tests`, one exception | fixed; exceptions list adds `ChatHistoryRepository`, `ProcessedMessageRepository`, saga-step failure results; `backend.md` rule points at the list |
 
@@ -83,7 +83,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 2. Front-end libraries per OQ-1, SRI hashes computed from two CDNs that agree byte for byte.
 3. `IntegrationEventsExtensions.cs` per service, thin `Program.cs`, registration tests.
 4. Validators (`DeleteProduct`, `RemoveCoupon`) with tests.
-5. Orders: `TxBehavior`, `Integrations/`, tests moved to `TxBehavior`.
+5. Orders: `TxBehavior`, `IntegrationHandlers/`, tests moved to `TxBehavior`.
 6. Saga-step verdict comments; Identity.API exception types.
 7. Memory (`architecture.md`, `stack.md`, `checkout-saga.md`, `ui-web.md`), `backend.md` rule,
    add-feature-slice references, `/docs`.
@@ -114,15 +114,16 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [x] Front-end libraries per OQ-1 (plus Mango.Web's wrong Bootstrap bundle hash, AC-16)
   - [x] `AddIntegrationEvents()` per service, thin `Program.cs`, registration tests
   - [x] `DeleteProduct` and `RemoveCoupon` validators with tests (OQ-2)
-  - [x] Orders: shared `TxBehavior`, `Integrations/` rename
+  - [x] Orders: shared `TxBehavior`, `IntegrationHandlers/` rename
   - [x] Saga-step failure results: verdict comments
   - [x] Playwright `tests/e2e/tests/identity-pages.spec.ts` (AC-6, lead note 2), typecheck, README table
+  - [x] Code-review fixes (lead, 2026-12-06): harness wording, AC-8 evidence, CancelOrder and TxBehavior comments, add-feature-slice folder name, Orders `IntegrationHandlers/`, `[FromServices]`, stale test comment, `mango-web.spec.ts` (AC-17)
   - [x] Identity.API exception types
   - [x] Memory `architecture.md` fixes and exceptions; `backend.md` rule; harness sync
 - [ ] **Step 3 — Verification**
   - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln`: 919 passed, 0 failed
   - [x] No new compiler warnings against the baseline (fix-warnings) — 106 before and after, identical by file and code
-  - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean — `-Check` OK; whole-solution format reports 20 findings, all pre-existing on `origin/master` in files this branch does not touch (see Gotchas); `--include` the 40 changed `.cs` files -> exit 0
+  - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean — `-Check` OK; whole-solution format reports 20 findings, all pre-existing on `origin/master` in files this branch does not touch (see Gotchas); `--include` the 43 changed `.cs` files -> exit 0
   - [x] ACs ticked with evidence; e2e-only ACs marked `lead e2e` — AC-6 waits on the lead's e2e
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure — `a7c53b3`
@@ -147,7 +148,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `src/Services/ShoppingCart.API/Routes/CartEndpoints.cs`,
   `src/Services/Orders.API/Behaviours/TransactionBehavior.cs`,
   `src/Services/Orders.API/Extensions/IServiceCollectionExtensions.cs`,
-  `src/Services/Orders.API/Intergrations/` → `Integrations/`,
+  `src/Services/Orders.API/Intergrations/` → `IntegrationHandlers/`,
   `src/Services/Orders.API/Features/Orders/{CancelOrder,CompleteOrder}.cs`,
   `src/Services/Identity.API/MainModule/Account/{AccountController,ExternalController}.cs`,
   `src/Services/Identity.API/MainModule/TestUsers.cs`,
@@ -155,7 +156,8 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   `src/UI/Mango.Web/Views/Shared/{_Layout,_ValidationScriptsPartial}.cshtml`,
   `src/Services/{Identity.API,OpenIdentity.App}/Views/Shared/_ValidationScriptsPartial.cshtml`,
   `.gitignore`, tests under `tests/Services/*/Extensions/`, `Features/` and `ShoppingCart.API.Tests/Routes/`,
-  `tests/e2e/tests/identity-pages.spec.ts` (new), `tests/e2e/README.md`
+  `tests/e2e/tests/identity-pages.spec.ts` and `tests/e2e/tests/mango-web.spec.ts` (new),
+  `tests/e2e/README.md`, `AGENTS.md`, `.claude/skills/{code-review,implement-ticket,add-feature-slice}/`
 - Docs: `specs/vsa-cleanup/`; `docs/EVENT_BUS.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`,
   `docs/ARCHITECTURE.md`, `docs/architecture/overview.md`, `docs/OBSERVABILITY.md`,
   `docs/PACKAGE_MANAGEMENT.md`, `README.md`, `tests/e2e/README.md`
@@ -185,7 +187,8 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
     that should dead-letter (a repeat with different details) already throws
     `DataVerificationException`.
   - `CancelOrder` — keep. "Order not found" on a compensation means there is nothing to cancel;
-    acknowledging is right, a throw would retry and dead-letter a no-op.
+    acknowledging is right; a throw would only dead-letter a no-op (the consumer dead-letters on the
+    first exception, `RabbitMQEventBus`, and never retries).
   - `CompleteOrder` — keep. A throw would only dead-letter; the saga's timeout sweeper already logs
     the order that never completed as an error for an operator (`CheckoutSagaOrchestrator`).
 - **Extension method:** `builder.AddIntegrationEvents()` on `IHostApplicationBuilder`, not
@@ -216,6 +219,11 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
 - **`dotnet format` findings not fixed:** 20 CHARSET/FINALNEWLINE findings sit in files this branch
   does not touch (some, such as `Mango.Core/Options/OpenIdConnectOptions.cs`, are likely in
   REFACTOR-CONFIG-001's way); fixing them here would only cause merge conflicts.
+- **Code review, lead decisions (2026-12-06):** Orders' handlers move to `IntegrationHandlers/`
+  (namespace `Orders.API.IntegrationHandlers`) like every other service, and AC-13 is amended, not
+  renumbered; Mango.Web gets e2e coverage (`mango-web.spec.ts`, new AC-17); `AGENTS.md`, the
+  code-review rules and implement-ticket name `AddIntegrationEvents()` so a review does not flag
+  the seven `Program.cs` as Critical. Orders' lost TransactionId log lines stay as recorded.
 - **AC-6 by a read-only e2e spec** (lead, 2026-12-06): `identity-pages.spec.ts` opens the login and
   register pages signed out and checks their fields and that no request to the provider's own origin
   failed; it submits nothing, so no account is created per run.
@@ -285,3 +293,13 @@ pre-authorisation, to be confirmed at plan approval.
   (AC-16). Build: 106 warnings before and after, identical by file and code. Tests: 919 passed.
   `-Check` OK. Format: 20 pre-existing findings, none in a changed file. e2e spec typechecked, not
   run (lead). Status left `awaiting_approval` for lead review and e2e.
+- Code review (approve, one important finding) addressed per the lead: `AddIntegrationEvents()`
+  named in `AGENTS.md`, the code-review rules and implement-ticket (harness synced, `-Check` OK);
+  AC-8 evidence states that the `Program.cs` call rests on the AC-7 grep and e2e; CancelOrder
+  comment and Decisions say a throw only dead-letters (the consumer never retries); add-feature-slice
+  names `IntegrationHandlers/`; Orders' handlers moved there (AC-13 amended); `[FromServices]` on
+  the coupon route; stale comments in `ConsumerHealthCheckRegistrationTests` and `TxBehavior`;
+  new `mango-web.spec.ts` (AC-17, typechecked, lead e2e). The skill edits (code-review rules,
+  implement-ticket, add-feature-slice) are one-line wording fixes, so no eval re-run. Re-verified:
+  106 warnings, identical by file and code; 919 tests passed; format on the 43 changed `.cs` files
+  clean; e2e typecheck exit 0.

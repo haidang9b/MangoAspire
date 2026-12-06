@@ -26,6 +26,7 @@ rendering is covered by the lead's e2e run (Manual column) and by greps over the
 | AC-14 |              |             |      x     |        |
 | AC-15 |              |             |      x     |        |
 | AC-16 |              |             |      x     |   x    |
+| AC-17 |              |             |            |   x    |
 
 ## Scenarios
 - Priority 1 (main flow / required fields):
@@ -48,7 +49,9 @@ rendering is covered by the lead's e2e run (Manual column) and by greps over the
     unchanged (AC-11 behaviour); greps confirm the verdict comments.
   - Lead e2e: delete a product as admin; apply and remove a coupon.
 - Priority 4 (UI / rare):
-  - Mango.Web product create/edit forms show client-side validation messages (lead, manual).
+  - Mango.Web: `mango-web.spec.ts` (lead e2e, AC-17) signs in as admin, loads home, product list
+    and the create form without page, console or script errors, and checks that the empty create
+    form is stopped in the browser.
   - SRI hashes: computed from the jsDelivr file and compared byte for byte with unpkg's copy;
     re-checked for every CDN script in Mango.Web's views, which found the wrong Bootstrap bundle
     hash (AC-16).

@@ -87,13 +87,15 @@ OpenIdentity.App (57 files each, 171 in all). What each app actually loads:
 6. Keep the four saga-step failure results, with the reason in each handler and in
    `architecture.md`.
 7. Orders: use the shared `TxBehavior`, delete `Behaviours/TransactionBehavior.cs`, rename
-   `Intergrations/` to `Integrations/` (folder and namespace).
+   `Intergrations/` to `IntegrationHandlers/` (folder and namespace `Orders.API.IntegrationHandlers`,
+   like every other service; amended after code review, lead decision 2026-12-06).
 8. Identity.API: fitting exception types instead of `System.Exception`.
 9. Mango.Web's Bootstrap 5.3.3 bundle `integrity` value, which did not match the served file
    (found while verifying SRI; appended as AC-16). The identity layouts carry the same wrong value
    and stay unchanged here (follow-up).
-10. A read-only Playwright spec, `tests/e2e/tests/identity-pages.spec.ts`, that opens the identity
-   provider's login and register pages signed out (lead, 2026-12-06).
+10. Read-only Playwright specs: `tests/e2e/tests/identity-pages.spec.ts` opens the identity
+   provider's login and register pages signed out (lead, 2026-12-06); `tests/e2e/tests/mango-web.spec.ts`
+   checks that Mango.Web's scripts run and its client validation blocks (after code review).
 11. `architecture.md`: correct path, drop ServiceBus, add `Mango.Orchestrators.Tests`, list the
    deliberate exceptions (`ChatHistoryRepository`, `ProcessedMessageRepository`, saga-step failure
    results); `backend.md` points at that list instead of naming one exception.
@@ -119,7 +121,7 @@ OpenIdentity.App (57 files each, 171 in all). What each app actually loads:
     `DELETE /api/carts/coupon` route from `ICurrentUserContext`; validator `UserId` not empty;
     the handler reads `request.UserId` instead of injecting `ICurrentUserContext`.
   - *Orders.API:* pipeline Logging → Validation → `TxBehavior` → Identified; namespace
-    `Orders.API.Integrations.Handlers`. No persistence change.
+    `Orders.API.IntegrationHandlers`. No persistence change.
   - *All seven bus services:* `AddIntegrationEvents()` registers the same subscriptions to the same
     exchanges and streams as master; no event, queue or exchange changes.
   - *Identity.API:* exception types only; the error page still handles them.
