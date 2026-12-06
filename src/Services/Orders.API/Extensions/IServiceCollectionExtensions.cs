@@ -7,7 +7,6 @@ using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Extensions;
 using Microsoft.EntityFrameworkCore;
-using Orders.API.Behaviours;
 
 namespace Orders.API.Extensions;
 
@@ -33,7 +32,7 @@ public static class IServiceCollectionExtensions
         services.AddMediator(typeof(Program).Assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
-        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TransactionBehavior<,>));
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(TxBehavior<,>));
         // Inside the transaction, so the processed-message row commits with the command's changes.
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(IdentifiedBehavior<,>));
 

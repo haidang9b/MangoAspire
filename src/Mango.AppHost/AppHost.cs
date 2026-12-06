@@ -68,24 +68,6 @@ if (!useOpenIddict && !identityType.Equals("Duende", StringComparison.OrdinalIgn
         $"Invalid IdentityType '{identityType}'. Allowed values are 'Duende' or 'OpenIddict'.");
 }
 
-//var serviceBus = builder.AddAzureServiceBus("mango")
-//    .RunAsEmulator();
-
-//var checkedOutEventTopic = serviceBus
-//    .AddServiceBusTopic("checked-out-events")
-//    .AddServiceBusSubscription("checked-out-events-ordersapi");
-
-//var createPaymentRequestQueue = serviceBus
-//    .AddServiceBusQueue("create-payment-command");
-
-//var orderPaymentFailedEventTopic = serviceBus
-//    .AddServiceBusTopic("order-payment-failed-events")
-//    .AddServiceBusSubscription("order-payment-failed-events-paymentsapi");
-
-//var orderPaymentSucceededEventTopic = serviceBus
-//    .AddServiceBusTopic("order-payment-succeeded-events")
-//    .AddServiceBusSubscription("order-payment-succeeded-events-ordersapi");
-
 // Only the selected identity provider is registered/started; every
 // consumer resolves the authority through identityRef below.
 var identityRef = useOpenIddict
@@ -119,9 +101,7 @@ var coupon = builder.AddProject<Projects.Coupons_API>(ResourceNames.Services.Cou
 var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>(ResourceNames.Services.ShoppingCartApi)
     .WaitFor(rabbitMq).WithReference(rabbitMq)
     .WaitFor(shoppingcartdb)
-    //.WaitFor(serviceBus)
     .WithReference(shoppingcartdb)
-    //.WithReference(serviceBus)
     .WithReference(identityRef)
     .WithReference(coupon)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
@@ -129,21 +109,15 @@ var shoppingcart = builder.AddProject<Projects.ShoppingCart_API>(ResourceNames.S
 var orders = builder.AddProject<Projects.Orders_API>(ResourceNames.Services.OrdersApi)
     .WaitFor(orderdb)
     .WaitFor(rabbitMq)
-    //.WaitFor(serviceBus)
     .WithReference(orderdb)
     .WithReference(rabbitMq)
     .WithReference(identityRef)
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint);
-//.WithReference(serviceBus);
-
 
 var payments = builder.AddProject<Projects.Payments_API>(ResourceNames.Services.PaymentsApi)
     .WaitFor(paymentdb).WithReference(paymentdb)
     .WaitFor(rabbitMq)
     .WithReference(rabbitMq);
-//.WaitFor(serviceBus)
-//.WithReference(serviceBus);
-
 
 // Products and categories are replicated into chatagentdb over Debezium CDC rather
 // than fetched from products-api per chat turn, so the only reference needed here is

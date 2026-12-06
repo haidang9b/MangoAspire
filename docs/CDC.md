@@ -147,7 +147,7 @@ public record ProductCdcEvent : CdcIntegrationEvent
 }
 ```
 
-**Handler registration (`Program.cs`)** — `AddStreamSubscription`, not `AddSubscription`:
+**Handler registration (`AddIntegrationEvents()` in `Extensions/IntegrationEventsExtensions.cs`)** — `AddStreamSubscription`, not `AddSubscription`:
 
 ```csharp
 builder.AddRabbitMQEventBus("eventbus")
@@ -220,7 +220,7 @@ Debezium sends data in specific formats that require custom JSON converters:
 3.  **Bind the routing key to the stream**: add a binding for `mango.public.<table>` in `init-configs/rabbitmq/definitions.json`. Without it the direct exchange drops those records.
 4.  **Create the event record**: inherit `CdcIntegrationEvent` with `[EventName("mango.public.<table>")]`.
 5.  **Create the handler**: implement `IIntegrationEventHandler<T>`, fencing on `IsStaleAgainst` and tombstoning deletes.
-6.  **Register the subscription**: `.AddStreamSubscription<T, H>("mango.cdc.stream")` in `Program.cs`.
+6.  **Register the subscription**: `.AddStreamSubscription<T, H>("mango.cdc.stream")` in the service's `AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`), and in its `IntegrationEventsExtensionsTests`.
 7.  **Backfill the existing rows**: `POST /api/products/cdc-snapshots` with the new table. `snapshot.mode=initial` means Debezium only snapshots on its first run, so a table added later captures future changes but not existing rows.
 
 ## Why the topology is declared at broker boot

@@ -31,7 +31,6 @@ public class AccountController : Controller
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly RoleManager<IdentityRole> _roleManager;
-    //private readonly TestUserStore _users;
     private readonly IIdentityServerInteractionService _interaction;
     private readonly IClientStore _clientStore;
     private readonly IAuthenticationSchemeProvider _schemeProvider;
@@ -49,10 +48,6 @@ public class AccountController : Controller
         UserManager<ApplicationUser> userManager,
         IAuthenticationHandlerProvider handlerProvider)
     {
-        // if the TestUserStore is not in DI, then we'll just use the global users collection
-        // this is where you would plug in your own custom identity management library (e.g. ASP.NET Identity)
-        //_users = users ?? new TestUserStore(TestUsers.Users);
-
         _interaction = interaction;
         _clientStore = clientStore;
         _schemeProvider = schemeProvider;
@@ -126,8 +121,9 @@ public class AccountController : Controller
             var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
             if (result.Succeeded)
             {
+                // Cannot happen after a successful password sign-in.
                 var user = await _userManager.FindByNameAsync(model.Username)
-                    ?? throw new Exception("User not found");
+                    ?? throw new InvalidOperationException("User not found");
                 await _events.RaiseAsync
                     (new UserLoginSuccessEvent(user.UserName, user.Id, user.UserName,
                     clientId: context?.Client.ClientId));
@@ -157,7 +153,7 @@ public class AccountController : Controller
                 else
                 {
                     // user might have clicked on a malicious link - should be logged
-                    throw new Exception("invalid return URL");
+                    throw new ArgumentException("invalid return URL", nameof(model.ReturnUrl));
                 }
             }
 
@@ -315,7 +311,7 @@ public class AccountController : Controller
                     else
                     {
                         // user might have clicked on a malicious link - should be logged
-                        throw new Exception("invalid return URL");
+                        throw new ArgumentException("invalid return URL", nameof(model.ReturnUrl));
                     }
                 }
 

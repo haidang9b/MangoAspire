@@ -41,6 +41,9 @@ public class CancelOrder
 
             if (order == null)
             {
+                // Returned, not thrown (a deliberate exception to the DataVerificationException rule):
+                // only the saga sends this command, over the bus. A missing order leaves nothing to
+                // cancel, so acknowledging is right; a throw would only dead-letter a no-op.
                 return ResultModel<bool>.Create(false, true, $"Order {request.OrderId} not found");
             }
 

@@ -47,8 +47,8 @@
   throws "needs the reflection request builder" on resolution. ShoppingCart.API (every checkout
   500'd) and Mango.Web (home page 500'd) shipped like that until CHECKOUT-HEALTH-001; guards:
   `RefitClientRegistrationTests` in the ChatAgent and ShoppingCart test projects, plus the e2e suite.
-- Messaging: **RabbitMQ** via `EventBus.RabbitMQ` (abstraction `IEventBus`; an Azure Service Bus
-  alternative lives in `EventBus.ServiceBus`). **Debezium** for CDC — now on a replayable RabbitMQ
+- Messaging: **RabbitMQ** via `EventBus.RabbitMQ` (abstraction `IEventBus`; the unused Azure Service
+  Bus implementation was deleted in REFACTOR-VSA-001). **Debezium** for CDC — now on a replayable RabbitMQ
   stream log (`docs/CDC.md`).
 - Identity: **Duende IdentityServer** (`Identity.API`) and **OpenIddict** (`OpenIdentity.App`, plus
   `OpenIddict.Quartz` and `Quartz`).

@@ -4,7 +4,7 @@ Moved from the former API-project-structure convention doc and corrected against
 
 ## Event-Driven Architecture
 
-The solution uses an abstracted Event Bus (RabbitMQ / Azure Service Bus) for asynchronous service-to-service communication.
+The solution uses an abstracted Event Bus (on RabbitMQ) for asynchronous service-to-service communication.
 
 ### 1. Publishing Events
 Inject `IEventBus` into your mediator handlers to publish integration events.
@@ -22,12 +22,20 @@ internal class CreateOrderHandler(IEventBus eventBus, MyDbContext db) : IRequest
 ```
 
 ### 2. Handling Events
-Event subscriptions are configured in `Program.cs` and handlers are implemented in the `IntegrationEvents/Handlers` folder.
+Event subscriptions are configured in the service's `AddIntegrationEvents()` extension
+(`Extensions/IntegrationEventsExtensions.cs`, called from `Program.cs`) and handlers are implemented
+in the `IntegrationHandlers/` folder. Add the subscription to the service's
+`IntegrationEventsExtensionsTests` too.
 
 ```csharp
-// Program.cs
-builder.AddRabbitMQEventBus("eventbus")
-    .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders.events");
+// Extensions/IntegrationEventsExtensions.cs
+public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplicationBuilder builder)
+{
+    builder.AddRabbitMQEventBus("eventbus")
+        .AddSubscription<OrderCreatedEvent, OrderCreatedHandler>("orders.events");
+
+    return builder;
+}
 ```
 
 See [Event Bus Documentation](../../../../docs/EVENT_BUS.md) for detailed configuration and switching instructions.

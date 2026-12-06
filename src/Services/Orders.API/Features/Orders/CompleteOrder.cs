@@ -41,6 +41,9 @@ public class CompleteOrder
             if (order == null)
             {
                 logger.LogWarning("Order not found: {OrderId}", request.OrderId);
+                // Returned, not thrown (a deliberate exception to the DataVerificationException rule):
+                // only the saga sends this command, over the bus. A throw would only dead-letter it;
+                // the saga's timeout sweeper already reports an order that never completed.
                 return ResultModel<bool>.Create(false, true, $"Order {request.OrderId} not found");
             }
 

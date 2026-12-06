@@ -2,7 +2,6 @@
 using Mediator.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Orders.API.Behaviours;
 using Orders.API.Extensions;
 
 namespace Orders.API.Tests.Extensions;
@@ -12,7 +11,7 @@ public class PipelineRegistrationTests
     [Fact]
     public void AddServices_When_Registered_Then_IdentifiedBehaviorRunsInsideTheTransaction()
     {
-        // Arrange - first registered = outermost. Registered ahead of TransactionBehavior,
+        // Arrange - first registered = outermost. Registered ahead of TxBehavior,
         // IdentifiedBehavior saved processed_messages after the commit, so a crash in between
         // re-ran the command and published a second event under a new Id.
         var configuration = new ConfigurationBuilder()
@@ -29,6 +28,6 @@ public class PipelineRegistrationTests
         // Assert
         services.Where(d => d.ServiceType == typeof(IPipelineBehavior<,>))
             .Select(d => d.ImplementationType)
-            .ShouldBe([typeof(LoggingBehavior<,>), typeof(ValidationBehavior<,>), typeof(TransactionBehavior<,>), typeof(IdentifiedBehavior<,>)]);
+            .ShouldBe([typeof(LoggingBehavior<,>), typeof(ValidationBehavior<,>), typeof(TxBehavior<,>), typeof(IdentifiedBehavior<,>)]);
     }
 }

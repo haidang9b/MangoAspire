@@ -37,6 +37,10 @@ public static class IServiceCollectionExtensions
             // state and published after commit.
             services.AddOutbox<SagaDbContext>();
 
+            // The saga: used by the integration event handlers and by the timeout sweeper below.
+            services.AddScoped<ISagaRepository, SagaRepository>();
+            services.AddScoped<ICheckoutSagaOrchestrator, CheckoutSagaOrchestrator>();
+
             // Compensates sagas stuck waiting for a reply (REL-SAGA-002). Settings: SagaTimeout section.
             services.AddOptions<SagaTimeoutOptions>()
                 .BindConfiguration(SagaTimeoutOptions.SectionName)

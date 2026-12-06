@@ -21,7 +21,8 @@ PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scrip
 - Vertical Slice Architecture by feature (`Features/` + `Routes/`). No Clean/Onion/N-tier layers.
 - No repository layer: `DbContext` directly in handlers. Only `Mango.Orchestrators` keeps one, for its saga.
 - No cross-slice calls; share infrastructure only.
-- Thin `Program.cs`: `AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()`.
+- Thin `Program.cs`: `AddApiDefaults()` / `AddIntegrationEvents()` (services that consume events) /
+  `UseApiPipeline()` / `MigrateDatabaseAsync()`.
 - Handlers return `ResultModel<T>`. Business errors throw `DataVerificationException`, which
   `GlobalExceptionHandler` turns into ProblemDetails.
 - Every command has a FluentValidation validator. The in-house mediator (`src/Shared/Mediator`)

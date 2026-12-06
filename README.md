@@ -32,7 +32,7 @@ The project follows a microservices architecture, leveraging .NET Aspire to simp
 - **Frontend**: [React 18](https://reactjs.org/) (Vite) / [ASP.NET Core MVC](https://learn.microsoft.com/en-us/aspnet/core/mvc/overview)
 - **Database**: [PostgreSQL](https://www.postgresql.org/) with [Entity Framework Core](https://learn.microsoft.com/en-us/ef/core/)
 - **Identity**: [Duende IdentityServer](https://duendesoftware.com/products/identityserver)
-- **Messaging**: [RabbitMQ](https://www.rabbitmq.com/) (Default) / [Azure Service Bus](https://azure.microsoft.com/en-us/services/service-bus/)
+- **Messaging**: [RabbitMQ](https://www.rabbitmq.com/)
 - **AI Integration**: [Semantic Kernel](https://github.com/microsoft/semantic-kernel) (ChatAgent) with OpenAI support.
 - **Gateway**: [YARP Reverse Proxy](https://microsoft.github.io/reverse-proxy/)
 - **Patterns**: MediatR (CQRS), FluentValidation, Result Pattern, Vertical Slice Architecture
@@ -48,7 +48,6 @@ The project follows a microservices architecture, leveraging .NET Aspire to simp
 MangoAspire/
 ├── src/
 │   ├── Mango.AppHost/           # .NET Aspire Orchestrator
-│   ├── Mango.ServiceDefaults/   # Common service configurations (Resilience, OTEL, etc.)
 │   ├── Gateway/
 │   │   └── Mango.Gateway        # YARP Reverse Proxy Gateway
 │   ├── Services/                # Microservices
@@ -61,6 +60,7 @@ MangoAspire/
 │   │   ├── ChatAgent.App        # AI Assistant Service (Semantic Kernel)
 │   │   └── Mango.Orchestrators  # Saga Orchestrators
 │   ├── Shared/                  # Shared libraries (Mango.Core, Mango.Infrastructure)
+│   │   └── Mango.ServiceDefaults/ # Common service configurations (Resilience, OTEL, etc.)
 │   ├── EventBus/                # Message Bus abstraction
 │   ├── UI/                      # Frontend applications
 │   │   ├── Mango.Web            # MVC Web App (Classic)

@@ -9,6 +9,14 @@ public class DeleteProduct
     {
         public Guid Id { get; set; }
 
+        public class Validator : AbstractValidator<Command>
+        {
+            public Validator()
+            {
+                RuleFor(x => x.Id).NotEmpty();
+            }
+        }
+
         internal class Handler(ProductDbContext dbContext) : IRequestHandler<Command, ResultModel<bool>>
         {
             public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)

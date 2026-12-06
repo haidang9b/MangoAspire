@@ -147,7 +147,9 @@ Located in `Mango.Orchestrators/IntegrationHandlers/`:
 
 ## Configuration
 
-### RabbitMQ Subscriptions (Program.cs)
+### RabbitMQ Subscriptions (`Extensions/IntegrationEventsExtensions.cs`)
+
+`Program.cs` calls `builder.AddIntegrationEvents()`, which registers:
 
 ```csharp
 builder.AddRabbitMQEventBus("eventbus")
