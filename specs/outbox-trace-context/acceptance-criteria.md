@@ -81,11 +81,17 @@ sub-item, with each test or command in backticks:
     `dotnet ef migrations script <previous> AddOutboxTraceContext` for each of the five prints only
     `ALTER TABLE outbox_messages ADD trace_parent character varying(55);`,
     `ALTER TABLE outbox_messages ADD trace_state character varying(512);` and the history insert.
-- [ ] AC-12: (lead e2e) Given the stack running with the Grafana stack on, when a customer checks
+- [x] AC-12: (lead e2e) Given the stack running with the Grafana stack on, when a customer checks
   out through the gateway with a known `traceparent` and the saga completes, then Loki holds log
   lines with that `trace_id` from `shoppingcart-api`, `mango-saga-orchestrators`, `orders-api`,
   `products-api` and `payments-api` (on `master`, from `shoppingcart-api` only, plus the gateway if
   it logs).
+  - Evidence: lead e2e 2026-12-06 at `6904c24`, Duende and OpenIddict `pnpm --dir tests/e2e test` ->
+    79/79 each. The test plan's Lead verification script, `traceparent` trace id
+    `0c7cc099c71194907ee74fd560a012dc`: Loki `query_range` with `| trace_id="0c7cc099c71194907ee74fd560a012dc"`
+    -> `shoppingcart-api` 9, `mango-saga-orchestrators` 33, `orders-api` 29, `products-api` 17,
+    `payments-api` 14 lines. Before the fix (the BUG-ORDER-001 branch, outbox code equal to
+    `master`), trace id `a5769ef1b171bae9c4cfae0896b4f2a4` -> `shoppingcart-api` 9 lines only.
 - [x] AC-13: Given a due row whose stored context was not sampled (no Recorded flag) and
   OpenTelemetry's default parent-based sampler, when the relay publishes it, then
   `IEventBus.PublishAsync` runs inside an unrecorded relay span with the stored trace id and parent

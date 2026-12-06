@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:06:00Z
-updatedUtc: 2026-12-06T16:00:00Z
+updatedUtc: 2026-12-06T16:18:00Z
 completedUtc: null
 tags: [observability, tracing, outbox, eventbus, rabbitmq, checkout-saga]
 ---
@@ -20,6 +20,9 @@ struck through as skipped. Do not maintain progress anywhere else.
 
 ## Plan
 *Approved by the user before Step 2 starts.*
+
+### PR summary
+Fix: the transactional outbox now stores each event's W3C trace context and the relay publishes in that trace, so a checkout is one trace across ShoppingCart, Orchestrators, Orders, Products and Payments (BUG-TRACE-001); publish/receive spans become Producer/Consumer. Deploy: migration `AddOutboxTraceContext` (five services) only adds two nullable columns to `outbox_messages`, applied on start; rows already in an outbox publish under a new trace, once.
 
 ### Requirement
 Spec: `specs/outbox-trace-context/` — the failure, the acceptance criteria for the fix and the test plan live there.
@@ -104,7 +107,9 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
     no SPA change
   - [x] Zero compiler warnings (fix-warnings) — no new ones: 106 before and after (`--no-incremental`),
     the sorted warning lists identical; `dotnet format --verify-no-changes --include <28 changed .cs>` clean
-  - [ ] AC-12 (`lead e2e`): Loki by `trace_id` after a checkout; plus the lead's full e2e run (Duende and OpenIddict)
+  - [x] AC-12 (`lead e2e`): Loki by `trace_id` after a checkout; plus the lead's full e2e run (Duende and OpenIddict)
+    — lead e2e 2026-12-06 at `6904c24`: 79/79 under Duende and under OpenIddict; trace
+    `0c7cc099c71194907ee74fd560a012dc` has log lines from all five services (9/33/29/17/14)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the fix, if applicable — `docs/EVENT_BUS.md`, `docs/OBSERVABILITY.md`
   - [x] Conventional commit created
@@ -232,3 +237,9 @@ Payments.API. `DbContextOutbox.Add` is the only production caller of `OutboxMess
   under the real sampler); AC-13 now proven on both halves, AC-14 appended. Red checks: each new
   test failed with its fix removed. Build 106 → 106 warnings; `dotnet test` 1058 passed (default and
   `Testing`); format clean; `-Check` OK.
+- Lead e2e at `6904c24` (AppHost from this worktree): full suite 79/79 under Duende and 79/79 under
+  OpenIddict. AC-12 ticked: trace `0c7cc099c71194907ee74fd560a012dc` → shoppingcart-api 9,
+  mango-saga-orchestrators 33, orders-api 29, products-api 17, payments-api 14 Loki lines; without
+  the fix (BUG-ORDER-001 branch, master's outbox) trace `a5769ef1b171bae9c4cfae0896b4f2a4` →
+  shoppingcart-api 9 only. PR summary added under Plan. Status stays `awaiting_approval` (PR, merge,
+  ship).
