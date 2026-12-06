@@ -60,12 +60,17 @@ public class CreateOrder
                 Status = Enums.OrderStatus.Processing
             };
 
+            // A message from before BUG-ORDER-001 has no name or price: its lines keep null and 0,
+            // which the clients show as "details unavailable". No rule refuses them, because a
+            // validation failure would dead-letter the command and strand the saga.
             foreach (var detail in @event.CartDetails)
             {
                 orderHeader.OrderDetails.Add(new OrderDetails
                 {
                     ProductId = detail.ProductId,
                     Count = detail.Count,
+                    ProductName = detail.ProductName,
+                    Price = detail.Price,
                 });
             }
 

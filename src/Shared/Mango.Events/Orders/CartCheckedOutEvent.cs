@@ -48,5 +48,18 @@ public record CartCheckedOutEvent : IntegrationEvent
         public int Count { get; set; }
 
         public Guid ProductId { get; set; }
+
+        /// <summary>The product's name at checkout, from ShoppingCart's replicated catalogue.</summary>
+        /// <remarks>
+        /// Not <c>required</c>: a message sent before BUG-ORDER-001 has none and still deserialises,
+        /// with null here, and Orders stores a line without a name.
+        /// </remarks>
+        public string? ProductName { get; set; }
+
+        /// <summary>
+        /// The unit price at checkout: the price the cart's subtotal was computed from. 0 on a message
+        /// sent before BUG-ORDER-001.
+        /// </summary>
+        public decimal Price { get; set; }
     }
 }

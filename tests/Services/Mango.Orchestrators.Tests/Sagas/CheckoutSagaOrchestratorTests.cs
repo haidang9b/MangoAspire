@@ -178,6 +178,53 @@ public class CheckoutSagaOrchestratorTests
     }
 
     [Fact]
+    public async Task StartAsync_When_LinesCarryProductNameAndPrice_Then_CreateOrderCommandAndContextKeepThem()
+    {
+        // Arrange - BUG-ORDER-001: Orders stores each line's product name and unit price from the
+        // event the saga nests in CreateOrderCommand, so the saga must not drop them.
+        CheckoutSagaState? saved = null;
+        _sagaRepositoryMock
+            .Setup(r => r.TryStartAsync(It.IsAny<CheckoutSagaState>(), It.IsAny<CancellationToken>()))
+            .Callback<CheckoutSagaState, CancellationToken>((saga, _) => saved = saga)
+            .ReturnsAsync(true);
+        var enqueued = new List<IntegrationEvent>();
+        _outboxMock
+            .Setup(o => o.EnqueueAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<IntegrationEvent, CancellationToken>((command, _) => enqueued.Add(command))
+            .Returns(Task.CompletedTask);
+
+        var productId = Guid.NewGuid();
+        var checkedOut = CreateCheckedOutEvent(Guid.NewGuid());
+        checkedOut.CartDetails =
+        [
+            new CartCheckedOutEvent.CartDetailsDto { ProductId = productId, Count = 2, ProductName = "Mango Smoothie", Price = 12.50m }
+        ];
+
+        // Act
+        await _orchestrator.StartAsync(checkedOut, CancellationToken.None);
+
+        // Assert - the outbox stores the command serialised by its runtime type, and the event bus
+        // reads it back with its own options.
+        var command = enqueued.ShouldHaveSingleItem();
+        var delivered = JsonSerializer.Deserialize<CreateOrderCommand>(
+            JsonSerializer.Serialize(command, command.GetType()), new EventBusSubscriptionInfo().JsonSerializerOptions);
+        delivered.ShouldNotBeNull();
+        var line = delivered.Event.CartDetails.ShouldHaveSingleItem();
+        line.ProductId.ShouldBe(productId);
+        line.ProductName.ShouldBe("Mango Smoothie");
+        line.Price.ShouldBe(12.50m);
+
+        // Later steps read the line back from the saga's stored context.
+        saved.ShouldNotBeNull();
+        var context = JsonSerializer.Deserialize<CartCheckedOutEvent>(
+            saved.ContextData, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        context.ShouldNotBeNull();
+        var contextLine = context.CartDetails.ShouldHaveSingleItem();
+        contextLine.ProductName.ShouldBe("Mango Smoothie");
+        contextLine.Price.ShouldBe(12.50m);
+    }
+
+    [Fact]
     public async Task OnStockReservedAsync_When_StockReserved_Then_PublishesPaymentCommandWithTokenAndLast4()
     {
         // Arrange

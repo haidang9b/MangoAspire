@@ -277,6 +277,45 @@ public class CheckoutHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_CheckoutSucceeds_Then_PublishesEachLinesProductNameAndUnitPrice()
+    {
+        // Arrange - Orders shows these on the order's lines (BUG-ORDER-001: they never reached it).
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        var smoothieId = await SeedProductAsync(12.50m, "Mango Smoothie");
+        var pieId = await SeedProductAsync(4.25m, "Apple Pie");
+
+        var cartHeaderId = Guid.NewGuid();
+        _dbContext.CartHeaders.Add(new CartHeader { Id = cartHeaderId, UserId = userId, CouponCode = "" });
+        _dbContext.CartDetails.AddRange(
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = smoothieId, Count = 2 },
+            new CartDetails { Id = Guid.NewGuid(), CartHeaderId = cartHeaderId, ProductId = pieId, Count = 3 });
+        await _dbContext.SaveChangesAsync();
+
+        var published = CaptureEnqueuedEvents();
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        await handler.HandleAsync(CreateCheckout("4111111111111111", "123"), CancellationToken.None);
+
+        // Assert
+        var checkedOut = published.ShouldHaveSingleItem();
+        var lines = checkedOut.CartDetails.ToList();
+        lines.Count.ShouldBe(2);
+
+        var smoothie = lines.Single(l => l.ProductId == smoothieId);
+        smoothie.ProductName.ShouldBe("Mango Smoothie");
+        smoothie.Price.ShouldBe(12.50m);
+        var pie = lines.Single(l => l.ProductId == pieId);
+        pie.ProductName.ShouldBe("Apple Pie");
+        pie.Price.ShouldBe(4.25m);
+
+        // The unit prices are the ones the published total was computed from.
+        lines.Sum(l => l.Price * l.Count).ShouldBe(checkedOut.OrderTotal + checkedOut.DiscountTotal);
+    }
+
+    [Fact]
     public async Task HandleAsync_When_SameCardChecksOutTwice_Then_PublishesDifferentTokens()
     {
         // Arrange - a token derived from the card (e.g. a hash) would repeat; a random one must not.
@@ -679,14 +718,14 @@ public class CheckoutHandlerTests
     /// Seeds a replicated product. Totals are now computed from these prices rather than taken
     /// from the request, so a cart line without one is not a scenario that can reach the handler.
     /// </summary>
-    private async Task<Guid> SeedProductAsync(decimal price)
+    private async Task<Guid> SeedProductAsync(decimal price, string name = "Test Product")
     {
         var id = Guid.NewGuid();
 
         _dbContext.Products.Add(new Product
         {
             Id = id,
-            Name = "Test Product",
+            Name = name,
             Price = price,
             Description = "Test Description",
             CategoryName = "Test Category",
