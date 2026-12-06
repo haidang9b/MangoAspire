@@ -110,6 +110,10 @@ what keep a security refresh from also shipping unrelated upgrades:
 - `react`, `react-dom`, `@types/react`, `@types/react-dom ~19.2.x` — React 19.3 grows the JS
   bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk was ~494 kB on 19.2) (SEC-DEPS-002).
   The admin-page split above may leave room now; re-measure before lifting the hold.
+- `oidc-client-ts ~3.5.0` — `auth/authConfig.ts` overrides `signinSilent` and relies on
+  `SilentRenewService` calling the public `userManager.signinSilent()` (and on nothing internal
+  calling `stopSilentRenew`). Re-check both in the new version's `dist/esm` before lifting the hold
+  (SPA-DEBT-001).
 
 `pnpm add pkg@~x.y.z` saves the range with `^` (default save-prefix) — set `~` by hand, then
 `pnpm install`.
