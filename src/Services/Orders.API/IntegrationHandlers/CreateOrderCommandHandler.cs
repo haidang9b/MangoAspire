@@ -1,6 +1,6 @@
 ﻿using Orders.API.Features.Orders;
 
-namespace Orders.API.Integrations.Handlers;
+namespace Orders.API.IntegrationHandlers;
 
 public class CreateOrderCommandHandler(
     ISender mediator,
