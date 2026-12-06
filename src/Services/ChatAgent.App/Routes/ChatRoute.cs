@@ -20,11 +20,12 @@ public static class ChatRoute
         // the response has started rather than a clean 401.
         // Rate limited, unlike the history read below: one turn costs several model calls, so
         // authentication alone still leaves a valid token able to run up an unbounded bill.
+        // One policy only: the middleware applies a single one per endpoint, and the chat policy
+        // brings the in-flight bound with it (see RateLimitingExtensions.ChatPolicyName).
         group.MapPost("/chat", HandleChatPrompt)
         .WithName("ChatPrompt")
         .RequireAuthorization("ApiScope")
-        .RequireRateLimiting(RateLimitingExtensions.ChatPolicyName)
-        .RequireRateLimiting(RateLimitingExtensions.ChatConcurrencyPolicyName);
+        .RequireRateLimiting(RateLimitingExtensions.ChatPolicyName);
 
         group.MapGet("/chat-histories", GetChatHistory)
         .WithName("GetChatHistory")

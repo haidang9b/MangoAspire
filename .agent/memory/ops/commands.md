@@ -24,7 +24,9 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
   `dotnet build src/Services/Products.API/Products.API.csproj`
 - Run the Aspire host: `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj`
 - Format: `dotnet format MangoAspire.sln` · verify:
-  `dotnet format --verify-no-changes MangoAspire.sln`
+  `dotnet format --verify-no-changes MangoAspire.sln`. The whole-solution verify already fails on
+  master (about 25 findings: `CHARSET` on files saved without a BOM, `ASP0019` in Identity.API), so
+  verify a change with `--include <changed files>`. New `.cs` files need a UTF-8 BOM.
 - Test all: `dotnet test MangoAspire.sln`
 - One project: `dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj`
 - One method: `dotnet test <proj> --filter "FullyQualifiedName~ClassName.MethodName"`

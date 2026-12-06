@@ -231,6 +231,46 @@ public class ResponseGuardTests
         result.Kind.ShouldBe(ReviewVerdictKind.Approved);
     }
 
+    [Theory]
+    [InlineData("""{"verdict":"looks_great","content":"","reason":"fine"}""")]
+    [InlineData("""{"verdict":"revised","content":"","reason":"oops"}""")]
+    [InlineData("""{"content":"no verdict at all"}""")]
+    [InlineData("I approve this answer.")]
+    public async Task ReviewAsync_When_ReviewerReplyHasNoUsableVerdictAndFailOpenIsTrue_Then_RejectsTheDraft(string reply)
+    {
+        // Arrange
+        // The reviewer answered, so this is not the outage FailOpen exists for. Retrieved text
+        // that derails the reviewer must not get the draft shipped unreviewed.
+        var options = new GuardOptions { FailOpen = true, UnverifiedMessage = "fallback" };
+        var guard = CreateGuard(CreateChatClient(reply), options);
+
+        // Act
+        var result = await guard.ReviewAsync("how much is pho?", Draft, Grounding());
+
+        // Assert
+        result.Kind.ShouldBe(ReviewVerdictKind.Rejected);
+        result.Content.ShouldBe("fallback");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ReviewAsync_When_ReviewerReplyIsEmptyAndFailOpenIsTrue_Then_RejectsTheDraft(string reply)
+    {
+        // Arrange
+        // An empty reply came from a reviewer that answered; only a failed or timed-out call
+        // (null) is the outage FailOpen covers.
+        var options = new GuardOptions { FailOpen = true, UnverifiedMessage = "fallback" };
+        var guard = CreateGuard(CreateChatClient(reply), options);
+
+        // Act
+        var result = await guard.ReviewAsync("how much is pho?", Draft, Grounding());
+
+        // Assert
+        result.Kind.ShouldBe(ReviewVerdictKind.Rejected);
+        result.Content.ShouldBe("fallback");
+    }
+
 }
 
 public class GroundingContextTests
