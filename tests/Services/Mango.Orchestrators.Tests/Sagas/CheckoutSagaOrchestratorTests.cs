@@ -88,7 +88,7 @@ public class CheckoutSagaOrchestratorTests
         _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
-        _calls.ShouldBe(["enqueue CancelOrderCommand", "save"]);
+        _calls.ShouldBe(["enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent", "save"]);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class CheckoutSagaOrchestratorTests
             c.CorrelationId == saga.Id), It.IsAny<CancellationToken>()), Times.Once);
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<CancelOrderCommand>(c =>
             c.CorrelationId == saga.Id && c.OrderId == saga.OrderId), It.IsAny<CancellationToken>()), Times.Once);
-        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
+        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent", "save"]);
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class CheckoutSagaOrchestratorTests
 
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
-        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
+        _calls.ShouldBe(["enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent", "save"]);
         _outboxMock.Verify(o => o.EnqueueAsync(It.IsAny<CreatePaymentCommand>(), It.IsAny<CancellationToken>()), Times.Never);
         _outboxMock.Verify(o => o.EnqueueAsync(It.Is<ReleaseProductStockCommand>(c =>
             c.CorrelationId == saga.Id && c.Items.Single().ProductId == productId && c.Items.Single().Quantity == 2), It.IsAny<CancellationToken>()), Times.Once);
@@ -291,8 +291,8 @@ public class CheckoutSagaOrchestratorTests
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
         _calls.ShouldBe([
-            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand",
-            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "save"]);
+            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent",
+            "enqueue ReleaseProductStockCommand", "enqueue CancelOrderCommand", "enqueue CheckoutFailedEvent", "save"]);
         var cancelId = SagaCommandId.For(stale.Id, SagaCommandId.CancelOrder);
         Enqueued<CancelOrderCommand>().Select(c => c.Id).ShouldBe([cancelId, cancelId]);
         Enqueued<CreatePaymentCommand>().ShouldBeEmpty();
@@ -534,7 +534,7 @@ public class CheckoutSagaOrchestratorTests
         await _orchestrator.OnPaymentSucceededAsync(paymentSucceeded);
 
         // Assert
-        _savedStatuses.ShouldBe([OrderStatus.Completed]);
+        _savedStatuses.ShouldBe([OrderStatus.CompletingOrder]);
         AssertEnqueuedOnceWithStepId<CompleteOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CompleteOrder);
         _outboxMock.Invocations.Count.ShouldBe(1);
     }
@@ -553,7 +553,8 @@ public class CheckoutSagaOrchestratorTests
         // Assert
         _savedStatuses.ShouldBe([OrderStatus.StockReservedFailed]);
         AssertEnqueuedOnceWithStepId<CancelOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CancelOrder);
-        _outboxMock.Invocations.Count.ShouldBe(1);
+        AssertEnqueuedOnceWithStepId<CheckoutFailedEvent>(e => e.Id, saga.Id, SagaCommandId.CheckoutFailed);
+        _outboxMock.Invocations.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -571,13 +572,14 @@ public class CheckoutSagaOrchestratorTests
         _savedStatuses.ShouldBe([OrderStatus.PaymentFailed]);
         AssertEnqueuedOnceWithStepId<ReleaseProductStockCommand>(c => c.Id, saga.Id, SagaCommandId.ReleaseStock);
         AssertEnqueuedOnceWithStepId<CancelOrderCommand>(c => c.Id, saga.Id, SagaCommandId.CancelOrder);
-        _outboxMock.Invocations.Count.ShouldBe(2);
+        AssertEnqueuedOnceWithStepId<CheckoutFailedEvent>(e => e.Id, saga.Id, SagaCommandId.CheckoutFailed);
+        _outboxMock.Invocations.Count.ShouldBe(3);
     }
 
     [Fact]
     public async Task OnPaymentSucceededAsync_When_SagaAlreadyCompleted_Then_EnqueuesNothingAndSavesNothing()
     {
-        // Arrange - its CompleteOrderCommand was committed with the Completed status.
+        // Arrange - its CompleteOrderCommand was committed with CompletingOrder, which led here.
         var saga = CreateSaga(OrderStatus.Completed);
 
         // Act
@@ -745,7 +747,7 @@ public class CheckoutSagaOrchestratorTests
         // Arrange: the first read is stale; after the conflict the reload shows the other delivery's
         // transition, whose CompleteOrderCommand is already committed.
         var stale = CreateSaga(OrderStatus.StockReserved);
-        var current = CopyOf(stale, OrderStatus.Completed);
+        var current = CopyOf(stale, OrderStatus.CompletingOrder);
         _sagaRepositoryMock.SetupSequence(r => r.GetAsync(stale.Id))
             .ReturnsAsync(stale)
             .ReturnsAsync(current);

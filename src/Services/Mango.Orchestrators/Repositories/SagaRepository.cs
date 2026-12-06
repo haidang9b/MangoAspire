@@ -87,6 +87,45 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
         }
     }
 
+    public async Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default)
+    {
+        return await dbContext.CheckoutSagaStates
+            .AsNoTracking()
+            .Where(s => CheckoutSagaState.TimeoutStatuses.Contains(s.StatusId) && s.UpdatedDate < stuckSince)
+            .OrderBy(s => s.UpdatedDate)
+            .Select(s => s.Id)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId)
+    {
+        return await dbContext.Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(m => m.Id == commandId)
+            .Select(m => (OutboxMessageState?)m.State)
+            .FirstOrDefaultAsync();
+    }
+
+    public async Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId)
+    {
+        var row = await dbContext.Set<OutboxMessage>().FirstOrDefaultAsync(m => m.Id == commandId);
+
+        switch (row?.State)
+        {
+            case OutboxMessageState.Pending or OutboxMessageState.Failed:
+                // Deleted by the caller's SaveAsync, in the same transaction as the compensation.
+                dbContext.Remove(row);
+                return row.Attempts > 0
+                    ? new UnsentCommandResult(UnsentCommand.DiscardedAfterAttempts, row.Attempts, row.LastError)
+                    : new UnsentCommandResult(UnsentCommand.Discarded);
+            case OutboxMessageState.InProgress:
+                return new UnsentCommandResult(UnsentCommand.BeingPublished, row.Attempts, row.LastError);
+            default:
+                return new UnsentCommandResult(UnsentCommand.AlreadySent);
+        }
+    }
+
     /// <summary>The outbox's primary key constraint, as PostgreSQL names it in a unique violation.</summary>
     internal static string? OutboxPrimaryKeyName(IModel model)
         => model.FindEntityType(typeof(OutboxMessage))?.FindPrimaryKey()?.GetName();

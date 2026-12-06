@@ -12,4 +12,6 @@ export interface CheckoutHealthDto {
     failedAtPayment: number;
     /** Failed before the saga recorded the failure step. */
     failedAtUnknownStep: number;
+    /** Stuck waiting for a service, then compensated by the timeout sweeper. */
+    failedByTimeout: number;
 }

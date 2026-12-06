@@ -58,21 +58,29 @@ stateDiagram-v2
     state "Payment Service" as PaymentService
     CreatePaymentCommand --> PaymentService
     
-    PaymentService --> PaymentSucceeded : PaymentSucceededEvent (OnPaymentSucceededAsync)
+    PaymentService --> CompletingOrder : PaymentSucceededEvent (OnPaymentSucceededAsync)
     PaymentService --> PaymentFailed : PaymentFailedEvent (OnPaymentFailedAsync)
     
-    PaymentSucceeded --> CompleteOrderCommand
+    CompletingOrder --> CompleteOrderCommand
     CompleteOrderCommand --> OrderService
-    OrderService --> Completed : Order Status = Completed
+    OrderService --> Completed : OrderCompletedEvent (OnOrderCompletedAsync)
     
     PaymentFailed --> ReleaseProductStockCommand
     PaymentFailed --> CancelOrderCommand
+    PaymentFailed --> CheckoutFailedEvent
     
     StockReserveFailed --> CancelOrderCommand
+    StockReserveFailed --> CheckoutFailedEvent
+
+    Started --> TimedOut : timeout (SagaTimeoutSweeper)
+    OrderCreated --> TimedOut : timeout
+    StockReserved --> TimedOut : timeout
+    TimedOut --> CheckoutFailedEvent
     
     Completed --> [*]
     PaymentFailed --> [*] : Status = PaymentFailed
     StockReserveFailed --> [*] : Status = StockReservedFailed
+    TimedOut --> [*] : Status = TimedOut
 ```
 
 ## Flow Description
@@ -81,10 +89,13 @@ stateDiagram-v2
 2. **Order Creation**: The Order Service creates the order and publishes `OrderCreatedEvent`.
 3. **Stock Reservation**: The Saga requests stock reservation via `ReserveProductStockCommand`.
    - **Success**: `StockReservedEvent` triggers payment creation.
-   - **Failure**: `StockReservationFailedEvent` triggers `CancelOrderCommand` and ends the saga as `StockReservedFailed`.
+   - **Failure**: `StockReservationFailedEvent` triggers `CancelOrderCommand` and `CheckoutFailedEvent`, and ends the saga as `StockReservedFailed`.
 4. **Payment**: The Saga requests payment via `CreatePaymentCommand`.
-   - **Success**: `PaymentSucceededEvent` triggers `CompleteOrderCommand` to finalize the order, then marks the saga as `Completed`.
-   - **Failure**: `PaymentFailedEvent` triggers `ReleaseProductStockCommand` and `CancelOrderCommand`, ending the saga as `PaymentFailed`.
+   - **Success**: `PaymentSucceededEvent` triggers `CompleteOrderCommand` and moves the saga to `CompletingOrder`.
+   - **Failure**: `PaymentFailedEvent` triggers `ReleaseProductStockCommand`, `CancelOrderCommand` and `CheckoutFailedEvent`, ending the saga as `PaymentFailed`.
+5. **Completion**: Orders.API completes the order and publishes `OrderCompletedEvent` (through its outbox); only then is the saga `Completed`.
+6. **Cart restore**: `CheckoutFailedEvent` makes ShoppingCart.API give the customer back the cart that checkout deleted (see [Cart restore](#cart-restore)).
+7. **Timeout**: a saga that waits too long for a reply is compensated by `SagaTimeoutSweeper` and ends as `TimedOut` (see [Timeouts](#timeouts)).
 
 ## Events & Commands
 
@@ -93,18 +104,20 @@ stateDiagram-v2
 | Command | Target Service | Exchange | Description |
 |---------|---------------|----------|-------------|
 | `CreateOrderCommand` | Orders.API | `orders-domain.events` | Create a new order |
-| `ReserveProductStockCommand` | Products.API | `catalog.events` | Reserve stock for items |
-| `CreatePaymentCommand` | Payments.API | `payments.events` | Process payment |
+| `ReserveProductStockCommand` | Products.API | `orders-domain.events` | Reserve stock for items |
+| `CreatePaymentCommand` | Payments.API | `orders-domain.events` | Process payment |
 | `CompleteOrderCommand` | Orders.API | `orders-domain.events` | Mark order as completed |
 | `CancelOrderCommand` | Orders.API | `orders-domain.events` | Cancel the order |
-| `ReleaseProductStockCommand` | Products.API | `catalog.events` | Release reserved stock |
+| `ReleaseProductStockCommand` | Products.API | `orders-domain.events` | Release reserved stock |
+| `CheckoutFailedEvent` | ShoppingCart.API | `orders-domain.events` | Restore the cart after a failure or timeout |
 
 ### Events (Received by Orchestrator)
 
 | Event | Source Service | Exchange | Handled By |
 |-------|---------------|----------|------------|
 | `CartCheckedOutEvent` | ShoppingCart.API | `carts.events` | `CartCheckedOutEventHandler` |
-| `OrderCreatedEvent` | Orders.API | `orders-domain.events` | `OrderCreatedEventHandler` |
+| `OrderCreatedEvent` | Orders.API | `orders.events` | `OrderCreatedEventHandler` |
+| `OrderCompletedEvent` | Orders.API | `orders.events` | `OrderCompletedEventHandler` |
 | `StockReservedEvent` | Products.API | `catalog.events` | `StockReservedEventHandler` |
 | `StockReservationFailedEvent` | Products.API | `catalog.events` | `StockReservationFailedEventHandler` |
 | `PaymentSucceededEvent` | Payments.API | `payments.events` | `PaymentSucceededEventHandler` |
@@ -126,6 +139,7 @@ Located in `Mango.Orchestrators/IntegrationHandlers/`:
 |---------|---------------|
 | `CartCheckedOutEventHandler` | `CartCheckedOutEvent` |
 | `OrderCreatedEventHandler` | `OrderCreatedEvent` |
+| `OrderCompletedEventHandler` | `OrderCompletedEvent` |
 | `StockReservedEventHandler` | `StockReservedEvent` |
 | `StockReservationFailedEventHandler` | `StockReservationFailedEvent` |
 | `PaymentSucceededEventHandler` | `PaymentSucceededEvent` |
@@ -138,7 +152,8 @@ Located in `Mango.Orchestrators/IntegrationHandlers/`:
 ```csharp
 builder.AddRabbitMQEventBus("eventbus")
     .AddSubscription<CartCheckedOutEvent, CartCheckedOutEventHandler>("carts.events")
-    .AddSubscription<OrderCreatedEvent, OrderCreatedEventHandler>("orders-domain.events")
+    .AddSubscription<OrderCreatedEvent, OrderCreatedEventHandler>("orders.events")
+    .AddSubscription<OrderCompletedEvent, OrderCompletedEventHandler>("orders.events")
     .AddSubscription<StockReservedEvent, StockReservedEventHandler>("catalog.events")
     .AddSubscription<StockReservationFailedEvent, StockReservationFailedEventHandler>("catalog.events")
     .AddSubscription<PaymentSucceededEvent, PaymentSucceededEventHandler>("payments.events")
@@ -151,11 +166,121 @@ The saga implements compensating transactions for failures:
 
 | Failure Point | Compensation Actions | Final saga status |
 |--------------|---------------------|-------------------|
-| Stock Reservation Failed | Cancel Order | `StockReservedFailed` |
-| Payment Failed | Release Stock + Cancel Order | `PaymentFailed` |
+| Stock Reservation Failed | Cancel Order + Restore Cart | `StockReservedFailed` |
+| Payment Failed (or no payment token) | Release Stock + Cancel Order + Restore Cart | `PaymentFailed` |
+| Timed out (see [Timeouts](#timeouts)) | By the state it waited in | `TimedOut` |
 
-Sagas that failed before these two statuses were introduced keep the generic `Failed` status,
-so where they stopped is unknown.
+"Restore Cart" is `CheckoutFailedEvent`, enqueued in the same save as the status and the other
+commands. Sagas that failed before `StockReservedFailed` and `PaymentFailed` were introduced keep
+the generic `Failed` status, so where they stopped is unknown.
+
+### Cart restore
+
+`CheckoutHandler` deletes the cart when the checkout starts. Every failure transition, timeouts
+included, publishes `CheckoutFailedEvent` (correlation id, cart id, user id, coupon code, the cart
+lines, reason, and `CheckedOutAt`: when the customer checked out) through the orchestrator's
+outbox, with the deterministic id `SagaCommandId.For(sagaId, "checkout-failed")`. It carries no card
+data or payment token.
+
+ShoppingCart.API subscribes to it on `orders-domain.events` and sends the `RestoreCart` command
+(`Features/Carts/RestoreCart.cs`):
+
+| Situation | Result |
+|-----------|--------|
+| The checkout is more than 1 hour old (`RestoreCart.MaxRestoreAge`) | Nothing restored; logged at Warning. A long-stuck saga, or an old one swept on first deploy, must not bring back items the customer has moved on from |
+| The customer has no cart | A new cart (new id) with the event's lines and coupon |
+| The customer already started a new cart | Lines merged into it: a matching line's count is added, other products are added; the cart keeps its own coupon, or takes the restored one when it has none |
+| A line's product is unknown or delisted in the cart's product replica | Skipped (as `UpsertCart` refuses it) |
+| A count over 100, or under 1 | Capped at 100 (`CartDetails.MaxCount`, the cart's line limit), or dropped |
+| Nothing left to restore | No cart is created |
+
+`RestoreCart` is an identified command: ShoppingCart.API runs `IdentifiedBehavior` inside
+`TxBehavior`'s transaction and records the event id in `processed_messages`, so a redelivered
+`CheckoutFailedEvent` restores nothing twice. A restore that races the customer's very first
+add-to-cart hits the one-cart-per-user index; like `UpsertCart`, it rolls back to a savepoint and
+merges into the cart that won.
+
+### Timeouts
+
+`SagaTimeoutSweeper` (`Sagas/SagaTimeoutSweeper.cs`, a `BackgroundService` in the orchestrator)
+looks every `SweepInterval` for sagas that have waited in `Started`, `OrderCreated`,
+`StockReserved` or `CompletingOrder` for longer than `Timeout` (by `updated_date`, oldest first, at
+most `BatchSize` per sweep) and hands each to `ICheckoutSagaOrchestrator.TimeOutAsync` in its own
+DI scope. Typical causes are a command that was dead-lettered (a zero-total coupon rejected by
+Payments' validation, a NUL character in a checkout name that breaks the Orders insert) or an outbox
+row that ended `Failed`.
+
+**It sweeps only after the orchestrator's consumer has been consuming without a break for a whole
+`Timeout`** (`IEventBusConsumerStatus.ConsumingSince`, reset whenever the consumer channel closes).
+After an orchestrator restart or a broker outage, the replies a saga waits for may still sit in the
+orchestrator's queue or in another service's outbox; they get a full timeout to arrive before any
+saga is compensated. The sweeper logs once when it pauses and once when it resumes. So the first
+sweep after any start comes at least `Timeout` later.
+
+Before compensating, `TimeOutAsync` looks up the command the saga is waiting on (`create-order` in
+`Started`, `reserve-stock` in `OrderCreated`, `create-payment` in `StockReserved`) in the outbox:
+
+| Its outbox row | Action |
+|----------------|--------|
+| `Pending`, never attempted | Deleted in the same save as the compensation, so it is never sent: the relay publishes oldest first and would otherwise charge, say, a saga already compensated. A relay claim in between changes the row's concurrency stamp, so the save fails and the saga is checked again |
+| `Pending` after failed attempts, or `Failed` | Deleted the same way, so it is not sent again; its attempts and last error are logged at Warning, because an attempt may already have reached the consumer (e.g. the broker took it and the confirm was lost). Treated like a published command below |
+| `InProgress` (a relay is publishing it) | The saga is left for the next sweep |
+| `Published`, or not stored | Compensated as below; its reply may still come (see late replies) |
+
+| Waiting in | Status after | Enqueues | Why |
+|------------|--------------|----------|-----|
+| `Started` | `TimedOut` | `CheckoutFailedEvent` | No order is known yet and nothing was reserved |
+| `OrderCreated` | `TimedOut` | `CancelOrderCommand`, `CheckoutFailedEvent` | Stock is **not** released: the reservation may never have happened, and a release would invent stock |
+| `StockReserved` | `TimedOut` | `ReleaseProductStockCommand`, `CancelOrderCommand`, `CheckoutFailedEvent` | Stock was reserved; payment never answered. If `CreatePaymentCommand` was published or attempted, logged at **Error**: "payment outcome unknown; check Payments for correlation id …" (Payments may have charged and lost its reply) |
+| `CompletingOrder` | unchanged | nothing | The payment was taken. Logged at **Error** ("finish the order by hand"); the save refreshes `updated_date`, so it is reported again one timeout later |
+
+A reply that arrives after the saga timed out undoes what it brought; the status stays `TimedOut`:
+
+| Late event | Action |
+|------------|--------|
+| `OrderCreatedEvent`, saga without an order (timed out in `Started`) | Records the order id and enqueues `CancelOrderCommand` for it |
+| `StockReservedEvent` | Enqueues `ReleaseProductStockCommand` (the saga's `release-stock` id, so a repeat is dropped by Products.API) |
+| `PaymentSucceededEvent` | Logged at **Error**: the customer was charged for a cancelled order. Payments.API has no refund operation, so refund by hand |
+| Any other | Ignored, as a stale event |
+
+`TimeOutAsync` re-reads the saga on every attempt and acts only while it is still in one of those
+statuses and its `updated_date` is older than the sweep's cut-off; the save is guarded by `xmin`
+and the outbox primary key like every other step. Two orchestrator instances sweeping together, or
+a reply racing the sweep, therefore compensate a saga at most once. `TimedOut` is one of
+`CheckoutSagaState.FailedStatuses`, so the cart can check out again.
+
+Configuration (`appsettings.json` of Mango.Orchestrators, optional — defaults shown; validated at
+start-up, every value must be positive):
+
+```json
+"SagaTimeout": {
+  "Timeout": "00:15:00",
+  "SweepInterval": "00:01:00",
+  "BatchSize": 50
+}
+```
+
+Paid sagas that still wait for Orders (each report refreshes `updated_date`, which is the time of
+the last save, so filter on the status only):
+
+```sql
+-- sagaorchestratorsdb: CompletingOrder (9); normally there for seconds
+SELECT id, order_id, updated_date FROM checkout_saga_states
+WHERE status_id = 9;
+```
+
+Finish such an order in Orders.API (or retry the Failed outbox row, see
+[EVENT_BUS.md](EVENT_BUS.md#operating-it)); the saga completes when `OrderCompletedEvent` arrives.
+
+Known limits:
+
+- A payment that succeeds after its saga timed out (Payments was down for longer than the timeout,
+  or its reply was lost) charges a cancelled order. Both ends log at Error; refund by hand. The
+  sweep gate covers only the orchestrator's restarts and broker outages, not a downstream service
+  that is down.
+- A timeout in `OrderCreated` releases no stock. If Products reserved but its `StockReservedEvent`
+  outbox row ended `Failed`, the stock stays reserved: retry that row in Products.API's
+  `outbox_messages` (see [EVENT_BUS.md](EVENT_BUS.md#operating-it)) and the late event releases it.
 
 ## Reliable Publishing
 
@@ -198,11 +323,12 @@ its commands at least once. A replayed event finds its step done and changes not
 | Rule | Covers | Enforced by |
 |------|--------|-------------|
 | One saga per `CartCheckedOutEvent` id (`source_event_id`) | Redelivery, even after the first saga finished | Unique index `ix_checkout_saga_states_source_event_id` |
-| One running or completed saga per `cart_id` | Double-submitted checkout, including a late replay of the refused second event | Partial unique index `ix_checkout_saga_states_cart_id`, `WHERE status_id NOT IN (4, 6, 8) AND source_event_id IS NOT NULL` |
+| One running or completed saga per `cart_id` | Double-submitted checkout, including a late replay of the refused second event | Partial unique index `ix_checkout_saga_states_cart_id`, `WHERE status_id NOT IN (4, 6, 8, 10) AND source_event_id IS NOT NULL` |
 
-Only a failed saga (`StockReservedFailed` (4), `Failed` (6) or `PaymentFailed` (8), listed once in
-`CheckoutSagaState.FailedStatuses`) lets the same cart check out again. A completed checkout
-deletes its cart, so a later checkout always has a new `CartId`. Both rules are checked before the
+Only a failed saga (`StockReservedFailed` (4), `Failed` (6), `PaymentFailed` (8) or `TimedOut`
+(10), listed once in `CheckoutSagaState.FailedStatuses`) lets the same cart check out again. A
+completed checkout deletes its cart, so a later checkout always has a new `CartId`; a restored cart
+is a new cart too (see [Cart restore](#cart-restore)). Both rules are checked before the
 insert; the indexes settle a race between two orchestrator instances. The cart index leaves out rows
 created before REL-SAGA-001 (no `source_event_id`), so old duplicates never stop it from building.
 
@@ -214,10 +340,15 @@ Each handler compares the saga's status with its step:
 |-------|-----------------|------------|----------|
 | `OrderCreatedEvent` | `Started` | `OrderCreated` | `ReserveProductStockCommand` |
 | `StockReservedEvent` | `OrderCreated` | `StockReserved` | `CreatePaymentCommand` |
-| `StockReservedEvent`, saga without a payment token (see Payment Data) | `OrderCreated` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
-| `StockReservationFailedEvent` | `OrderCreated` | `StockReservedFailed` | `CancelOrderCommand` |
-| `PaymentSucceededEvent` | `StockReserved` | `Completed` | `CompleteOrderCommand` |
-| `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand` |
+| `StockReservedEvent`, saga without a payment token (see Payment Data) | `OrderCreated` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand`, `CheckoutFailedEvent` |
+| `StockReservationFailedEvent` | `OrderCreated` | `StockReservedFailed` | `CancelOrderCommand`, `CheckoutFailedEvent` |
+| `PaymentSucceededEvent` | `StockReserved` | `CompletingOrder` | `CompleteOrderCommand` |
+| `OrderCompletedEvent` | `CompletingOrder` | `Completed` | nothing |
+| `PaymentFailedEvent` | `StockReserved` | `PaymentFailed` | `ReleaseProductStockCommand`, `CancelOrderCommand`, `CheckoutFailedEvent` |
+| Timeout (`TimeOutAsync`) | `Started`, `OrderCreated`, `StockReserved` | `TimedOut` | By state, see [Timeouts](#timeouts) |
+
+A saga already `TimedOut` handles a late `OrderCreatedEvent`, `StockReservedEvent` or
+`PaymentSucceededEvent` as described under [Timeouts](#timeouts) instead of ignoring it.
 
 - **Expected status:** enqueues the step's commands, then saves the new status; both commit in one
   `SaveChangesAsync`. If that fails, neither is written. The consumer dead-letters the message on
@@ -263,6 +394,7 @@ follows. Step names must never change.
 | `CompleteOrderCommand` | Orders.API | The `OrderId` (one completion per order) |
 | `ReserveProductStockCommand`, `ReleaseProductStockCommand` | Products.API | The command id |
 | `CreatePaymentCommand` | Payments.API | The `CorrelationId`, through its `payments` row (see Payments) |
+| `CheckoutFailedEvent` | ShoppingCart.API | The event id (`checkout-failed` step) |
 
 `IdentifiedBehavior` records the processed message inside the command's transaction
 (`INSERT … ON CONFLICT (id) DO NOTHING`), so two copies of a command handled in parallel, or a
@@ -321,6 +453,32 @@ the deploy charges once more. Payments.API applies its `Init` migration (the `pa
   hand (see Before deploying).
 - Payments.API charges while it holds its claim, so a slow provider call there would hold a
   database transaction open (see Payments).
+- A saga left waiting by any of the above is no longer stuck for ever: after `SagaTimeout:Timeout`
+  the sweeper compensates it (see [Timeouts](#timeouts)), except a paid saga in `CompletingOrder`,
+  which is reported for an operator.
+
+### Before deploying REL-SAGA-002 (compensation, timeouts)
+
+- **Deploy Orders.API before, or with, the orchestrator.** The orchestrator now waits in
+  `CompletingOrder` for `OrderCompletedEvent`; an older Orders.API never sends it, so those sagas
+  stay in progress and the sweeper reports them at Error.
+- **Deploy ShoppingCart.API before, or with, the orchestrator.** Until ShoppingCart binds
+  `carts.queue` to `CheckoutFailedEvent`, the orchestrator's outbox keeps those rows `Pending` and
+  retries them (an unroutable publish is never marked Failed).
+- **Migrations:** `AddSagaTimeout` (orchestrator) rebuilds the partial index on `cart_id` with
+  `TimedOut` in its filter; `AddProcessedMessages` (ShoppingCart) adds the `processed_messages`
+  table. Neither adds a column. Both run on start (`MigrateAsync`).
+- **The first sweep compensates every saga already stuck** longer than the timeout, including old
+  ones: their stock is released (from `StockReserved` only) and their orders cancelled; carts are
+  restored only for checkouts less than an hour old. It runs once the consumer has been consuming
+  for a whole timeout. Check what it will touch first:
+
+  ```sql
+  -- sagaorchestratorsdb: Started (0), OrderCreated (2), StockReserved (3), CompletingOrder (9)
+  SELECT status_id, count(*), min(updated_date) FROM checkout_saga_states
+  WHERE status_id IN (0, 2, 3, 9) AND updated_date < now() - interval '15 minutes'
+  GROUP BY status_id;
+  ```
 
 ### Before deploying
 
@@ -509,7 +667,11 @@ Known limits:
 `GET /api/checkout-health` (routed through the gateway; admin role and `mango` scope required)
 counts saga rows by status and returns how many checkouts reached each step — checked out →
 order created → stock reserved → payment succeeded — how many are still in progress, and where
-the failed ones stopped (stock reservation, payment, or unknown for legacy `Failed` rows).
+the failed ones stopped (stock reservation, payment, unknown for legacy `Failed` rows, or timed out:
+`failedByTimeout`). A saga in `CompletingOrder` counts as in progress and as having reached stock
+reserved; it counts as payment succeeded (the "Completed" tile) only once Orders has confirmed the
+order. A timed-out checkout counts as checked out only, because where it stopped is not stored, so
+"order created" and "stock reserved" go down by one when a running saga times out.
 The SPA shows it to admins at `/admin/checkout-health`.
 
 ## Saga State Persistence

@@ -1,5 +1,6 @@
 ﻿using Mango.Infrastructure;
 using Mango.Infrastructure.Outbox;
+using Mango.Infrastructure.ProcessedMessages;
 using Microsoft.EntityFrameworkCore;
 
 namespace ShoppingCart.API.Data;
@@ -22,6 +23,9 @@ public class ShoppingCartDbContext : AppDbContextBase
     /// </summary>
     public DbSet<CdcStreamOffset> CdcStreamOffsets { get; set; }
 
+    /// <summary>Ids of broker messages already handled (RestoreCart), checked by IdentifiedBehavior.</summary>
+    public DbSet<ProcessedMessage> ProcessedMessages { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -41,5 +45,8 @@ public class ShoppingCartDbContext : AppDbContextBase
         });
 
         modelBuilder.ApplyOutboxConfiguration();
+
+        // Commands replayed from the broker (RestoreCart) run once: see IdentifiedBehavior.
+        modelBuilder.ApplyProcessedMessageConfiguration();
     }
 }

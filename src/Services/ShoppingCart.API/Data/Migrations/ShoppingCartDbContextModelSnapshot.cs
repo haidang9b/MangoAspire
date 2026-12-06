@@ -81,6 +81,33 @@ namespace ShoppingCart.API.Data.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("Mango.Infrastructure.ProcessedMessages.ProcessedMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("ProcessedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_processed_messages");
+
+                    b.HasIndex("Id", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_processed_messages_id_name");
+
+                    b.ToTable("processed_messages", (string)null);
+                });
+
             modelBuilder.Entity("ShoppingCart.API.Entities.CartDetails", b =>
                 {
                     b.Property<Guid>("Id")

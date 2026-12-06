@@ -1,4 +1,6 @@
-﻿namespace Mango.Orchestrators.Repositories;
+﻿using Mango.Infrastructure.Outbox;
+
+namespace Mango.Orchestrators.Repositories;
 
 public interface ISagaRepository
 {
@@ -24,4 +26,46 @@ public interface ISagaRepository
     /// are never saved.
     /// </summary>
     Task<bool> TryStartAsync(CheckoutSagaState saga);
+
+    /// <summary>
+    /// Ids of sagas in one of <see cref="CheckoutSagaState.TimeoutStatuses"/> whose last update is
+    /// older than <paramref name="stuckSince"/>, longest-waiting first, at most <paramref name="max"/>.
+    /// Read without tracking: each saga is then timed out in its own scope.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindStuckAsync(DateTime stuckSince, int max, CancellationToken cancellationToken = default);
+
+    /// <summary>The outbox state of a command the saga enqueued, or <c>null</c> when it is not (or no longer) stored.</summary>
+    Task<OutboxMessageState?> FindCommandStateAsync(Guid commandId);
+
+    /// <summary>
+    /// For a saga timing out: if the command it waits on is not confirmed published (Pending or
+    /// Failed), marks the row for deletion, so the next <see cref="SaveAsync"/> removes it together
+    /// with the compensation and it is never published from now on. Its concurrency stamp turns a
+    /// relay claim in between into a lost race (<c>DbUpdateConcurrencyException</c>). A row with
+    /// publish attempts may already have reached its consumer (a lost confirm, an abandoned claim):
+    /// the result says so, with the attempts and the last error.
+    /// </summary>
+    Task<UnsentCommandResult> DiscardUnsentCommandAsync(Guid commandId);
 }
+
+/// <summary>What <see cref="ISagaRepository.DiscardUnsentCommandAsync"/> found for a timed-out step's command.</summary>
+public enum UnsentCommand
+{
+    /// <summary>Published, or not stored: it went out, so its reply may still come.</summary>
+    AlreadySent = 0,
+
+    /// <summary>Pending and never attempted: deleted by the next save, so it was never sent.</summary>
+    Discarded,
+
+    /// <summary>
+    /// Pending after failed attempts, or Failed: deleted by the next save, but an attempt may have
+    /// reached the consumer (e.g. the broker took it and the confirm was lost).
+    /// </summary>
+    DiscardedAfterAttempts,
+
+    /// <summary>Claimed by a relay that is publishing it now: leave the saga for the next sweep.</summary>
+    BeingPublished
+}
+
+/// <summary>The outcome, with the row's publish attempts and last error when it had any.</summary>
+public readonly record struct UnsentCommandResult(UnsentCommand Outcome, int Attempts = 0, string? LastError = null);

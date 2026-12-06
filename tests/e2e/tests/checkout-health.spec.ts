@@ -2,7 +2,9 @@ import { test, expect } from '../support/fixtures';
 import { storageStatePath } from '../support/env';
 import {
     checkOutThroughCart,
+    emptyCart,
     findProductInStock,
+    getCartLines,
     getCheckoutHealth,
     publishCartCheckedOut,
     type CheckoutHealth,
@@ -10,6 +12,19 @@ import {
 } from '../support/api';
 
 // CHECKOUT-HEALTH-001: specs/checkout-health-dashboard/acceptance-criteria.md
+
+type StepCount = 'orderCreated' | 'stockReserved';
+
+/**
+ * A step count after this test's own checkout: `expected` more than before, less one for every saga
+ * the timeout sweeper moved to TimedOut meanwhile, since a timed-out saga counts as checked out only
+ * (REL-SAGA-002). Checked out, payment succeeded and the failure buckets never go down.
+ */
+function expectStepDelta(before: CheckoutHealth, after: CheckoutHealth, step: StepCount, expected: number): void {
+    const timedOutMeanwhile = after.failedByTimeout - before.failedByTimeout;
+    expect(after[step]).toBeLessThanOrEqual(before[step] + expected);
+    expect(after[step]).toBeGreaterThanOrEqual(before[step] + expected - timedOutMeanwhile);
+}
 
 test.describe('GET /api/checkout-health through the gateway', () => {
     test('rejects an anonymous caller with 401', async ({ gateway }) => {
@@ -30,7 +45,7 @@ test.describe('GET /api/checkout-health through the gateway', () => {
         expect(body.isError).toBe(false);
         expect(Object.keys(body.data).sort()).toEqual([
             'checkedOut', 'failedAtPayment', 'failedAtStockReservation', 'failedAtUnknownStep',
-            'inProgress', 'orderCreated', 'paymentSucceeded', 'stockReserved',
+            'failedByTimeout', 'inProgress', 'orderCreated', 'paymentSucceeded', 'stockReserved',
         ]);
     });
 });
@@ -49,26 +64,35 @@ test.describe('the saga records how far each checkout got', () => {
             .toBe(before.paymentSucceeded + 1);
         const after = await getCheckoutHealth(admin);
         expect(after.checkedOut).toBe(before.checkedOut + 1);
-        expect(after.orderCreated).toBe(before.orderCreated + 1);
-        expect(after.stockReserved).toBe(before.stockReserved + 1);
+        expectStepDelta(before, after, 'orderCreated', 1);
+        expectStepDelta(before, after, 'stockReserved', 1);
     });
 
-    test('a checkout for more than the stock stops at stock reservation', async ({ gateway }) => {
+    test('a checkout for more than the stock stops at stock reservation and gives the cart back', async ({ gateway }) => {
         const admin = await gateway('admin');
         const customer = await gateway('customer');
         const before = await getCheckoutHealth(admin);
         const product = await findProductInStock(customer);
+        await emptyCart(customer, 'customer');
 
         // The cart refuses more than the stock, so send the event it would have published.
-        await publishCartCheckedOut('customer', product, product.stock + 1000);
+        const count = product.stock + 1000;
+        await publishCartCheckedOut('customer', product, count);
 
         await expect.poll(async () => (await getCheckoutHealth(admin)).failedAtStockReservation, { timeout: 90_000 })
             .toBe(before.failedAtStockReservation + 1);
         const after = await getCheckoutHealth(admin);
         expect(after.checkedOut).toBe(before.checkedOut + 1);
-        expect(after.orderCreated).toBe(before.orderCreated + 1);
-        expect(after.stockReserved).toBe(before.stockReserved);
+        expectStepDelta(before, after, 'orderCreated', 1);
+        expectStepDelta(before, after, 'stockReserved', 0);
         expect(after.failedAtUnknownStep).toBe(before.failedAtUnknownStep);
+
+        // REL-SAGA-002: the failed saga publishes CheckoutFailedEvent and ShoppingCart restores the
+        // cart, each line capped at the cart's 100-item limit (specs/saga-compensation AC-10).
+        await expect.poll(async () => (await getCartLines(customer, 'customer'))
+            .find(line => line.productId === product.id)?.count, { timeout: 90_000 })
+            .toBe(Math.min(count, 100));
+        await emptyCart(customer, 'customer');
     });
 });
 
@@ -91,7 +115,7 @@ test.describe('the dashboard as an admin', () => {
             health.checkedOut,
             health.paymentSucceeded,
             health.inProgress,
-            health.failedAtStockReservation + health.failedAtPayment + health.failedAtUnknownStep,
+            health.failedAtStockReservation + health.failedAtPayment + health.failedAtUnknownStep + health.failedByTimeout,
         ].map(n => n.toLocaleString('en')));
 
         const steps = page.locator('.health-chart--step .health-bars__row');

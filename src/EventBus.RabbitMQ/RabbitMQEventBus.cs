@@ -26,9 +26,11 @@ public sealed class RabbitMQEventBus(
     IOptions<EventBusOptions> options,
     IOptions<EventBusSubscriptionInfo> subscriptionOptions,
     IOptions<RabbitMQInfo> rabbitMQoptions,
-    RabbitMQTelemetry rabbitMQTelemetry)
-    : IEventBus, IDisposable, IHostedService
+    RabbitMQTelemetry rabbitMQTelemetry,
+    TimeProvider? timeProvider = null)
+    : IEventBus, IEventBusConsumerStatus, IDisposable, IHostedService
 {
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private IConnection? _rabbitMQConnection;
     private readonly EventBusSubscriptionInfo _eventBusSubscriptionInfo = subscriptionOptions.Value;
     private readonly ActivitySource _activitySource = rabbitMQTelemetry.ActivitySource;
@@ -39,6 +41,7 @@ public sealed class RabbitMQEventBus(
 
     private readonly RabbitMQInfo _rabbitMQInfo = rabbitMQoptions.Value;
     private IChannel? _consumerChannel;
+    private AsyncEventingBasicConsumer? _consumer;
     private IChannel? _publishChannel;
     private readonly SemaphoreSlim _publishSemaphore = new(1, 1);
     private readonly string _queueName = options.Value.SubscriptionClientName;
@@ -50,6 +53,16 @@ public sealed class RabbitMQEventBus(
     private static readonly CreateChannelOptions PublishChannelOptions = new(
         publisherConfirmationsEnabled: true,
         publisherConfirmationTrackingEnabled: true);
+
+    // The consumer's start-up runs in the background (see StartAsync); these record how it went for
+    // the rabbitmq-consumer health check. The error is written before the state.
+    private readonly CancellationTokenSource _stopping = new();
+    private Task _consumerStartup = Task.CompletedTask;
+    private volatile ConsumerStartupState _consumerState = ConsumerStartupState.Starting;
+    private Exception? _consumerError;
+
+    // UTC ticks of ConsumingSince; 0 while not consuming. Reset when the consumer channel shuts down.
+    private long _consumingSinceTicks;
 
     private bool _disposed;
 
@@ -71,6 +84,7 @@ public sealed class RabbitMQEventBus(
             _consumerChannel?.Dispose();
             _publishChannel?.Dispose();
             _publishSemaphore.Dispose();
+            _stopping.Dispose();
         }
 
         _disposed = true;
@@ -212,131 +226,288 @@ public sealed class RabbitMQEventBus(
         }
     }
 
+    /// <summary>Where the consumer's start-up stands, and why it failed; read by the health check.</summary>
+    internal (ConsumerStartupState State, Exception? Error) ConsumerStartup => (_consumerState, _consumerError);
+
+    /// <summary>
+    /// True while the consumer channel is open and the broker has the consumer registered: false before
+    /// they exist, while the channel is closed (e.g. the broker restarted) and after the broker cancelled
+    /// the consumer (e.g. its queue was deleted).
+    /// </summary>
+    internal bool IsConsuming => _consumerChannel?.IsOpen == true && _consumer?.IsRunning == true;
+
+    internal string QueueName => _queueName;
+
+    /// <summary>The consumer's start-up; it never faults (a failure is recorded in <see cref="ConsumerStartup"/>).</summary>
+    internal Task ConsumerStartupTask => _consumerStartup;
+
+    /// <summary>A set-up attempt that fails for a transient reason waits this long before the next one.</summary>
+    private static TimeSpan SetupRetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt - 1), 30));
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Read lazily: while the consumer is not consuming (see <see cref="IsConsuming"/>) it reports
+    /// <see langword="null"/> and forgets its period; the first read once it consumes again starts a
+    /// new one. The channel's shutdown and the consumer's unregistration or shutdown also reset it, so
+    /// a break between two reads is not missed.
+    /// </remarks>
+    public DateTimeOffset? ConsumingSince
+    {
+        get
+        {
+            if (_consumerState != ConsumerStartupState.Consuming || !IsConsuming)
+            {
+                ResetConsumingSince();
+                return null;
+            }
+
+            var ticks = Interlocked.Read(ref _consumingSinceTicks);
+            if (ticks == 0)
+            {
+                var now = _timeProvider.GetUtcNow().UtcTicks;
+                var previous = Interlocked.CompareExchange(ref _consumingSinceTicks, now, 0);
+                ticks = previous == 0 ? now : previous;
+
+                // The consumer may have stopped while the period was being started.
+                if (!IsConsuming)
+                {
+                    ResetConsumingSince();
+                    return null;
+                }
+            }
+
+            return new DateTimeOffset(ticks, TimeSpan.Zero);
+        }
+    }
+
+    private void ResetConsumingSince() => Interlocked.Exchange(ref _consumingSinceTicks, 0);
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Messaging is async so we don't need to wait for it to complete.
-        Task.Factory.StartNew(async () =>
-        {
-            try
-            {
-                logger.LogInformation("Starting RabbitMQ connection on a background thread");
-
-                _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
-
-                // Retry until connection is open using ResiliencePipeline
-                var pipeline = new ResiliencePipelineBuilder()
-                    .AddRetry(new RetryStrategyOptions
-                    {
-                        ShouldHandle = new PredicateBuilder().Handle<Exception>().Handle<SocketException>(),
-                        MaxRetryAttempts = int.MaxValue,
-                        DelayGenerator = context => ValueTask.FromResult((TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, context.AttemptNumber), 30))),
-                        OnRetry = args =>
-                        {
-                            logger.LogWarning(args.Outcome.Exception, "Could not connect to RabbitMQ, retrying in {TimeOut}s", args.RetryDelay.TotalSeconds);
-                            return ValueTask.CompletedTask;
-                        }
-                    })
-                    .Build();
-
-                await pipeline.ExecuteAsync(async ct =>
-                {
-                    if (!_rabbitMQConnection.IsOpen)
-                    {
-                        throw new SocketException((int)SocketError.NotConnected);
-                    }
-                    await Task.CompletedTask;
-                }, cancellationToken);
-
-                if (logger.IsEnabled(LogLevel.Trace))
-                {
-                    logger.LogTrace("Creating RabbitMQ consumer channel");
-                }
-
-                _consumerChannel = await _rabbitMQConnection.CreateChannelAsync();
-
-                _consumerChannel.CallbackExceptionAsync += (sender, ea) =>
-                {
-                    logger.LogWarning(ea.Exception, "Error with RabbitMQ consumer channel");
-                    return Task.CompletedTask;
-                };
-
-                // Declare Dead Letter Exchange and Queue
-                await CreateDeadLetterExchangeAndQueue();
-                await _consumerChannel.ExchangeDeclareAsync(
-                    exchange: _exchangeName,
-                    type: "direct");
-
-                var queueArgs = new Dictionary<string, object?>
-                {
-                    { "x-dead-letter-exchange", _dlxExchangeName }
-                };
-
-                await _consumerChannel.QueueDeclareAsync(
-                    queue: _queueName,
-                    durable: true,
-                    exclusive: false,
-                    autoDelete: false,
-                    arguments: queueArgs);
-
-                if (logger.IsEnabled(LogLevel.Trace))
-                {
-                    logger.LogTrace("Starting RabbitMQ basic consume");
-                }
-
-                var consumer = new AsyncEventingBasicConsumer(_consumerChannel);
-
-                consumer.ReceivedAsync += OnMessageReceived;
-
-                await _consumerChannel.BasicConsumeAsync(
-                    queue: _queueName,
-                    autoAck: false,
-                    consumer: consumer);
-
-                foreach (var (exchangeName, eventType) in _rabbitMQInfo.EventTypes)
-                {
-                    // Make sure the exchange is created
-                    await _consumerChannel.ExchangeDeclareAsync(exchange: exchangeName, type: ExchangeType.Direct);
-
-                    var routingKey = EventRoutingKey.For(eventType);
-
-                    await _consumerChannel.QueueBindAsync(
-                        queue: _queueName,
-                        exchange: exchangeName,
-                        routingKey: routingKey);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Error starting RabbitMQ connection");
-            }
-        },
-        TaskCreationOptions.LongRunning);
+        // Not awaited: the connection wait retries for as long as the broker is unreachable, and host
+        // start-up (HTTP, /health) must not wait for it. Unlike the fire-and-forget task this
+        // replaces, the outcome is kept and reported by the rabbitmq-consumer health check.
+        _consumerStartup = Task.Run(() => StartConsumingAsync(_stopping.Token), CancellationToken.None);
 
         return Task.CompletedTask;
     }
 
-    private async Task CreateDeadLetterExchangeAndQueue()
+    private async Task StartConsumingAsync(CancellationToken cancellationToken)
     {
-        if (_consumerChannel == null)
+        try
+        {
+            logger.LogInformation("Starting RabbitMQ connection on a background thread");
+
+            _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
+
+            for (var attempt = 1; ; attempt++)
+            {
+                await WaitForConnectionAsync(_rabbitMQConnection, cancellationToken);
+                try
+                {
+                    await DeclareAndConsumeAsync(_rabbitMQConnection, cancellationToken);
+                    break;
+                }
+                catch (Exception ex) when (IsTransientSetupFailure(ex) && !cancellationToken.IsCancellationRequested)
+                {
+                    // The connection dropped between the wait and the declares: not a configuration
+                    // error, so wait for the connection again instead of giving up for good.
+                    var delay = SetupRetryDelay(attempt);
+                    logger.LogWarning(ex, "RabbitMQ connection lost while starting the consumer for queue {QueueName}; retrying in {Delay}s",
+                        _queueName, delay.TotalSeconds);
+                    await DiscardConsumerChannelAsync();
+                    await Task.Delay(delay, _timeProvider, cancellationToken);
+                }
+            }
+
+            Interlocked.Exchange(ref _consumingSinceTicks, _timeProvider.GetUtcNow().UtcTicks);
+            _consumerState = ConsumerStartupState.Consuming;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The host stopped before the consumer started.
+        }
+        catch (Exception ex)
+        {
+            // A configuration error (access refused, a queue declared with other arguments) or
+            // anything unexpected: retrying would not help, so the service keeps serving and reports it.
+            _consumerError = ex;
+            _consumerState = ConsumerStartupState.Failed;
+            logger.LogError(ex, "Error starting RabbitMQ consumer for queue {QueueName}; the rabbitmq-consumer health check reports Unhealthy", _queueName);
+        }
+    }
+
+    /// <summary>
+    /// True when a set-up attempt failed because the connection went away, so it is worth waiting for
+    /// the connection and trying again: a close with 320 (connection forced) or 541 (internal error), a
+    /// close the client library itself initiated (missed heartbeats, a broken socket), a socket or I/O
+    /// error, an unreachable broker, or an RPC continuation timeout. Anything else is a configuration
+    /// error or unexpected (403/404/405/406 channel refusals, 503/530/540 connection errors, …), and the
+    /// consumer is reported as Failed instead of retrying for ever.
+    /// </summary>
+    internal static bool IsTransientSetupFailure(Exception ex) => ex switch
+    {
+        OperationInterruptedException { ShutdownReason: { } reason } =>
+            reason.ReplyCode is 320 or 541 || reason.Initiator == ShutdownInitiator.Library,
+        BrokerUnreachableException or SocketException or IOException or TimeoutException => true,
+        _ => false,
+    };
+
+    private async Task WaitForConnectionAsync(IConnection connection, CancellationToken cancellationToken)
+    {
+        // Retry until connection is open using ResiliencePipeline
+        var pipeline = new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
+            {
+                ShouldHandle = new PredicateBuilder().Handle<Exception>().Handle<SocketException>(),
+                MaxRetryAttempts = int.MaxValue,
+                DelayGenerator = context => ValueTask.FromResult((TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, context.AttemptNumber), 30))),
+                OnRetry = args =>
+                {
+                    logger.LogWarning(args.Outcome.Exception, "Could not connect to RabbitMQ, retrying in {TimeOut}s", args.RetryDelay.TotalSeconds);
+                    return ValueTask.CompletedTask;
+                }
+            })
+            .Build();
+
+        await pipeline.ExecuteAsync(async ct =>
+        {
+            if (!connection.IsOpen)
+            {
+                throw new SocketException((int)SocketError.NotConnected);
+            }
+            await Task.CompletedTask;
+        }, cancellationToken);
+    }
+
+    private async Task DeclareAndConsumeAsync(IConnection connection, CancellationToken cancellationToken)
+    {
+        if (logger.IsEnabled(LogLevel.Trace))
+        {
+            logger.LogTrace("Creating RabbitMQ consumer channel");
+        }
+
+        var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        _consumerChannel = channel;
+
+        channel.CallbackExceptionAsync += (sender, ea) =>
+        {
+            logger.LogWarning(ea.Exception, "Error with RabbitMQ consumer channel");
+            return Task.CompletedTask;
+        };
+
+        // A break in consuming starts a new ConsumingSince period once it consumes again.
+        channel.ChannelShutdownAsync += (sender, ea) =>
+        {
+            ResetConsumingSince();
+            return Task.CompletedTask;
+        };
+
+        // Declare Dead Letter Exchange and Queue
+        await CreateDeadLetterExchangeAndQueue(channel, cancellationToken);
+        await channel.ExchangeDeclareAsync(
+            exchange: _exchangeName,
+            type: "direct",
+            cancellationToken: cancellationToken);
+
+        var queueArgs = new Dictionary<string, object?>
+        {
+            { "x-dead-letter-exchange", _dlxExchangeName }
+        };
+
+        await channel.QueueDeclareAsync(
+            queue: _queueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            arguments: queueArgs,
+            cancellationToken: cancellationToken);
+
+        foreach (var (exchangeName, eventType) in _rabbitMQInfo.EventTypes)
+        {
+            // Make sure the exchange is created
+            await channel.ExchangeDeclareAsync(exchange: exchangeName, type: ExchangeType.Direct, cancellationToken: cancellationToken);
+
+            var routingKey = EventRoutingKey.For(eventType);
+
+            await channel.QueueBindAsync(
+                queue: _queueName,
+                exchange: exchangeName,
+                routingKey: routingKey,
+                cancellationToken: cancellationToken);
+        }
+
+        if (logger.IsEnabled(LogLevel.Trace))
+        {
+            logger.LogTrace("Starting RabbitMQ basic consume");
+        }
+
+        // Consume last, once every binding is in place: a set-up that fails part way has received
+        // nothing that a retry on a new channel would have to account for.
+        var consumer = new AsyncEventingBasicConsumer(channel);
+        consumer.ReceivedAsync += OnMessageReceived;
+        consumer.UnregisteredAsync += (sender, ea) =>
+        {
+            ResetConsumingSince();
+            return Task.CompletedTask;
+        };
+        consumer.ShutdownAsync += (sender, ea) =>
+        {
+            ResetConsumingSince();
+            return Task.CompletedTask;
+        };
+        _consumer = consumer;
+
+        await channel.BasicConsumeAsync(
+            queue: _queueName,
+            autoAck: false,
+            consumer: consumer,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Drops a consumer channel left half set up by a lost connection, before a retry.</summary>
+    private async Task DiscardConsumerChannelAsync()
+    {
+        var channel = _consumerChannel;
+        _consumerChannel = null;
+        _consumer = null;
+
+        if (channel is null)
         {
             return;
         }
 
-        await _consumerChannel.ExchangeDeclareAsync(
-                exchange: _dlxExchangeName,
-                type: ExchangeType.Fanout);
+        try
+        {
+            await channel.AbortAsync();
+            await channel.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Error disposing the RabbitMQ consumer channel");
+        }
+    }
 
-        await _consumerChannel.QueueDeclareAsync(
+    private async Task CreateDeadLetterExchangeAndQueue(IChannel channel, CancellationToken cancellationToken)
+    {
+        await channel.ExchangeDeclareAsync(
+                exchange: _dlxExchangeName,
+                type: ExchangeType.Fanout,
+                cancellationToken: cancellationToken);
+
+        await channel.QueueDeclareAsync(
             queue: _dlqQueueName,
             durable: true,
             exclusive: false,
             autoDelete: false,
-            arguments: null);
+            arguments: null,
+            cancellationToken: cancellationToken);
 
-        await _consumerChannel.QueueBindAsync(
+        await channel.QueueBindAsync(
             queue: _dlqQueueName,
             exchange: _dlxExchangeName,
-            routingKey: string.Empty);
+            routingKey: string.Empty,
+            cancellationToken: cancellationToken);
     }
 
     internal async Task OnMessageReceived(object sender, BasicDeliverEventArgs eventArgs)
@@ -374,13 +545,16 @@ public sealed class RabbitMQEventBus(
         // data. A failed message is kept in full in the durable dead-letter queue. Since
         // SEC-PCI-001 events carry a payment token, not the card; messages dead-lettered before
         // that change may still hold card numbers and CVVs and must be purged by an operator.
+        // Ack (or dead-letter) on the channel that delivered the message: a delivery tag means nothing
+        // on any other channel, e.g. one a set-up retry created after this delivery started.
+        var channel = (sender as IAsyncBasicConsumer)?.Channel;
         try
         {
             await ProcessEventAsync(eventName, message);
 
-            if (_consumerChannel != null)
+            if (channel != null)
             {
-                await _consumerChannel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false);
+                await channel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false);
             }
         }
         catch (Exception ex)
@@ -389,13 +563,13 @@ public sealed class RabbitMQEventBus(
 
             activity?.SetExceptionTags(ex);
 
-            await HandleDeadLetterMessageAsync(eventArgs, ex);
+            await HandleDeadLetterMessageAsync(channel, eventArgs, ex);
         }
     }
 
-    private async Task HandleDeadLetterMessageAsync(BasicDeliverEventArgs eventArgs, Exception ex)
+    private async Task HandleDeadLetterMessageAsync(IChannel? channel, BasicDeliverEventArgs eventArgs, Exception ex)
     {
-        if (_consumerChannel != null)
+        if (channel != null)
         {
             var properties = new BasicProperties
             {
@@ -440,7 +614,7 @@ public sealed class RabbitMQEventBus(
             properties.Headers["x-last-death-reason"] = $"rejected: {ex.Message}";
 
             // Publish to DLX
-            await _consumerChannel.BasicPublishAsync(
+            await channel.BasicPublishAsync(
                 exchange: $"{_exchangeName}.dlx",
                 routingKey: eventArgs.RoutingKey,
                 mandatory: true,
@@ -448,7 +622,7 @@ public sealed class RabbitMQEventBus(
                 body: eventArgs.Body);
 
             // Ack the original message
-            await _consumerChannel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false);
+            await channel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false);
         }
     }
 
@@ -533,6 +707,17 @@ public sealed class RabbitMQEventBus(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        // Ends a start-up still waiting for the broker, so it cannot open a channel after this.
+        await _stopping.CancelAsync();
+        try
+        {
+            await _consumerStartup.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // The host's stop timeout ran out first.
+        }
+
         if (_consumerChannel != null)
         {
             await _consumerChannel.CloseAsync(cancellationToken);

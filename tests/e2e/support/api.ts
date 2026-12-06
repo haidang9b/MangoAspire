@@ -18,6 +18,7 @@ export interface CheckoutHealth {
     failedAtStockReservation: number;
     failedAtPayment: number;
     failedAtUnknownStep: number;
+    failedByTimeout: number;
 }
 
 export interface Product {
@@ -33,6 +34,8 @@ interface PagedProducts {
 
 interface CartDetail {
     id: string;
+    productId: string;
+    count: number;
 }
 
 interface Cart {
@@ -73,6 +76,14 @@ export async function findProductInStock(api: APIRequestContext, minStock = 1): 
     const product = result.data.data.find(p => p.stock >= minStock);
     if (!product) throw new Error('No product in stock to check out.');
     return product;
+}
+
+/** The customer's cart lines; empty when they have no cart. */
+export async function getCartLines(customer: APIRequestContext, role: Role): Promise<CartDetail[]> {
+    const cart = await customer.get(`/api/carts/${oidcUser(role).profile.sub}`);
+    if (!cart.ok()) return [];
+    const body = (await cart.json()) as ResultModel<Cart | null>;
+    return body.data?.cartDetails ?? [];
 }
 
 /** `GET /api/products/{id}`: every field `PUT /api/products` needs back. */

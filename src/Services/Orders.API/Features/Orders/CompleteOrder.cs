@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Infrastructure.Outbox;
+using Microsoft.EntityFrameworkCore;
 
 namespace Orders.API.Features.Orders;
 
@@ -26,6 +27,7 @@ public class CompleteOrder
 
     internal class Handler(
         OrdersDbContext dbContext,
+        IOutbox outbox,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
@@ -44,6 +46,10 @@ public class CompleteOrder
 
             order.PaymentStatus = true;
             order.Status = OrderStatus.Completed;
+
+            // The saga marks the checkout Completed only when this arrives, so it commits with the
+            // order's new status. IdentifiedBehavior runs this handler once per order.
+            await outbox.EnqueueAsync(new OrderCompletedEvent(request.CorrelationId, order.Id), cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation("Order {OrderId} completed successfully", request.OrderId);
