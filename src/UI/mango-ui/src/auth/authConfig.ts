@@ -1,6 +1,5 @@
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts';
-
-const IDENTITY_URL = import.meta.env.VITE_IDENTITY_URL ?? 'https://localhost:8080'; // identity server
+import { IDENTITY_URL } from '@/constants/urls';
 
 // Earlier versions kept the user (with its refresh token) and the sign-in state in localStorage.
 // Nothing of oidc-client-ts belongs there any more, so drop every `oidc.` entry they left behind.

@@ -1,13 +1,12 @@
 import axios, { type AxiosInstance } from 'axios';
 import { useMemo } from 'react';
 import { userManager } from '@/auth/authConfig';
-
-const BASE_URL = import.meta.env.VITE_GATEWAY_URL ?? 'https://localhost:7000';
+import { GATEWAY_URL } from '@/constants/urls';
 
 export function useApiClient(): AxiosInstance {
     const apiClient = useMemo(() => {
         const instance = axios.create({
-            baseURL: BASE_URL,
+            baseURL: GATEWAY_URL,
             headers: { 'Content-Type': 'application/json' },
         });
 

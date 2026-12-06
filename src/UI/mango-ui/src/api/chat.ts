@@ -1,6 +1,7 @@
 import type { AxiosInstance } from 'axios';
 import type { ResultModel, ChatMessage, ChatMessageRole, PromptRequest, PaginatedItems } from '@/types';
 import { userManager } from '@/auth';
+import { CHAT_URL } from '@/constants/urls';
 
 const mapRole = (role: string | number): ChatMessageRole => {
     if (typeof role === 'number') {
@@ -67,11 +68,10 @@ export const createChatApi = (instance: AxiosInstance) => ({
 
     sendMessage: async (prompt: PromptRequest, onChunk: (chunk: string) => void): Promise<ResultModel<void>> => {
         try {
-            const chatBaseUrl = import.meta.env.VITE_CHAT_URL ?? `${instance.defaults.baseURL}/api`;
             const user = await userManager.getUser();
             const token = user?.access_token;
 
-            const response = await fetch(`${chatBaseUrl}/chat`, {
+            const response = await fetch(`${CHAT_URL}/chat`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

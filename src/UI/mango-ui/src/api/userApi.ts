@@ -1,7 +1,6 @@
 import axios from 'axios';
 import type { UserInfo } from '@/types';
-
-const IDENTITY_URL = import.meta.env.VITE_IDENTITY_URL ?? 'https://localhost:8080';
+import { IDENTITY_URL } from '@/constants/urls';
 
 export const userApi = {
     async getUserInfo(accessToken: string): Promise<UserInfo> {
