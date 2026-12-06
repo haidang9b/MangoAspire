@@ -24,7 +24,7 @@ internal class CreateOrderHandler(IEventBus eventBus, MyDbContext db) : IRequest
 ### 2. Handling Events
 Event subscriptions are configured in the service's `AddIntegrationEvents()` extension
 (`Extensions/IntegrationEventsExtensions.cs`, called from `Program.cs`) and handlers are implemented
-in the `IntegrationEvents/Handlers` folder. Add the subscription to the service's
+in the `IntegrationHandlers/` folder. Add the subscription to the service's
 `IntegrationEventsExtensionsTests` too.
 
 ```csharp

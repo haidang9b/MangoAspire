@@ -49,7 +49,8 @@ Follow `## Steps` → Step 2 and the spec's ACs. Check each task's box as you go
   handlers; no cross-slice calls. Templates are in the `add-feature-slice` skill.
 - **Pipeline:** Logging → Validation → Tx behaviours. Throw `DataVerificationException` for
   business errors (handled by `GlobalExceptionHandler`).
-- Keep `Program.cs` thin (`AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()`).
+- Keep `Program.cs` thin (`AddApiDefaults()` / `AddIntegrationEvents()` (services that consume
+  events) / `UseApiPipeline()` / `MigrateDatabaseAsync()`).
 - **Open questions:** never build a recommended option in place of a decision. Tag work that needs
   an open OQ `waits on OQ-n`; a new undecided point goes through `analyze-open-questions` first.
 

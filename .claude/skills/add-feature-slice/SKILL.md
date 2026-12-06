@@ -24,7 +24,7 @@ reference. The request pipeline runs through the in-house mediator (`src/Shared/
    and map the new group in `WebApplicationExtensions`. A new API project copies the three
    `Extensions/` files. → `references/program-wiring.md`
 5. **Events** (cross-service only): publish through `IEventBus` (`PublishAsync`); handle with an
-   `IIntegrationEventHandler<T>` in `IntegrationEvents/Handlers/` and register it with
+   `IIntegrationEventHandler<T>` in `IntegrationHandlers/` and register it with
    `.AddSubscription<TEvent, THandler>(...)` in the service's `AddIntegrationEvents()`
    (`Extensions/IntegrationEventsExtensions.cs`). → `references/integration-events.md`
 6. **Verify:** `dotnet build` on the project, then add tests with the `create-unit-test` skill.

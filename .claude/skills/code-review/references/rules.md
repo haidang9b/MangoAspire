@@ -21,7 +21,7 @@ When performing a code review, analyze the provided C#/.NET backend and Frontend
 - Clean, Onion or N-tier layers instead of Vertical Slice folders (`Features/` + `Routes/`);
 - one slice calling another slice's handler;
 - a command without a FluentValidation validator;
-- business logic or wiring beyond `AddApiDefaults()` / `UseApiPipeline()` / `MigrateDatabaseAsync()` in `Program.cs`.
+- business logic or wiring beyond `AddApiDefaults()` / `AddIntegrationEvents()` (services that consume events) / `UseApiPipeline()` / `MigrateDatabaseAsync()` in `Program.cs`.
 
 **Backend design (Warning):**
 - **Separation of Concerns**: Business logic belongs in the feature slice's handler, not in Minimal API endpoints, `Program.cs` or UI components.
