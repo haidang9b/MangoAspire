@@ -53,6 +53,8 @@
     <!-- ValidateDataAnnotations for EventBus.RabbitMQ, a plain library; services get it from the
          ASP.NET Core shared framework. -->
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="11.0.0" />
+    <!-- EventBus.RabbitMQ.Tests builds a real host to check the event bus's startup validation. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.0.0" />
     <!-- OpenTelemetry -->
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.17.0" />

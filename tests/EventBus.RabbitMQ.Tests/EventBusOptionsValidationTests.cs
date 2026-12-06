@@ -1,15 +1,11 @@
-﻿using EventBus.RabbitMQ;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 
-namespace Mango.Orchestrators.Tests.Extensions;
+namespace EventBus.RabbitMQ.Tests;
 
 /// <summary>
 /// REFACTOR-CONFIG-001: <c>AddRabbitMQEventBus</c> validates the <c>EventBus</c> and
-/// <c>EventBus:Stream</c> settings when the host starts. Lives here, next to
-/// <see cref="ConsumerHealthCheckRegistrationTests"/>, because this project has the host builder.
+/// <c>EventBus:Stream</c> settings when the host starts.
 /// </summary>
 public class EventBusOptionsValidationTests
 {
