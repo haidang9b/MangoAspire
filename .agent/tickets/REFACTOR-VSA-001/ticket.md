@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: low
 createdUtc: 2026-12-06T09:32:58Z
-updatedUtc: 2026-12-06T10:26:38Z
+updatedUtc: 2026-12-06T10:43:05Z
 completedUtc: null
 tags: [cleanup, vertical-slice, eventbus, validators, orders, identity, mango-web, static-assets]
 ---
@@ -124,7 +124,7 @@ deleted), and `ChatHistoryRepository.cs` (documented, not edited).
   - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln`: 919 passed, 0 failed
   - [x] No new compiler warnings against the baseline (fix-warnings) — 106 before and after, identical by file and code
   - [ ] `dotnet format --verify-no-changes` and `sync-agent-harness.ps1 -Check` clean — `-Check` OK; whole-solution format reports 20 findings, all pre-existing on `origin/master` in files this branch does not touch (see Gotchas); `--include` the 43 changed `.cs` files -> exit 0
-  - [x] ACs ticked with evidence; e2e-only ACs marked `lead e2e` — AC-6 waits on the lead's e2e
+  - [x] ACs ticked with evidence; e2e-only ACs marked `lead e2e` — AC-6 and AC-17 ticked from the lead's e2e at `2e4d84f`
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure — `a7c53b3`
   - [x] Conventional commit created — see Commits
@@ -303,3 +303,11 @@ pre-authorisation, to be confirmed at plan approval.
   implement-ticket, add-feature-slice) are one-line wording fixes, so no eval re-run. Re-verified:
   106 warnings, identical by file and code; 919 tests passed; format on the 43 changed `.cs` files
   clean; e2e typecheck exit 0.
+- Lead e2e at `2e4d84f`, AppHost started from this worktree: Duende 63/64 and OpenIddict 63/64
+  (authority `https://localhost:7101`). Both new specs (`identity-pages.spec.ts`,
+  `mango-web.spec.ts`) passed under both providers, and every checkout, saga, coupon, low-stock and
+  token-audience spec passed, so the moved subscriptions work on the real broker. The one failure,
+  `coupon-limits.spec.ts:57` (403 from the admin-only stock levels since SEC-AUTH-002), is on master
+  and is fixed on the lead's `fix/e2e-coupon-limits-admin-stock`, not here. AC-6 and AC-17 ticked.
+  Agent B merged this branch at `2e4d84f`; only ticket and spec files change after that. Status
+  stays `awaiting_approval` until the PR merges.
