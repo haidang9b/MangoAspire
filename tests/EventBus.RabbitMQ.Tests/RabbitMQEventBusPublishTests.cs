@@ -1,5 +1,8 @@
-﻿using RabbitMQ.Client;
+﻿using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
+using System.Diagnostics;
 
 namespace EventBus.RabbitMQ.Tests;
 
@@ -158,6 +161,59 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
         await Should.ThrowAsync<OperationCanceledException>(
             () => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()), cancellation.Token).WaitAsync(TimeSpan.FromSeconds(10)));
         VerifyPublishAttempts(Times.Once());
+    }
+
+    [Fact]
+    public async Task PublishAsync_When_AnActivityIsCurrent_Then_PublishesAProducerChildAndInjectsItsTraceIntoTheHeaders()
+    {
+        // Arrange - BUG-TRACE-001: the outbox relay's span is current here, and the consumer continues
+        // whatever trace the traceparent header names. Unit tests build no OpenTelemetry SDK, so
+        // install the propagator its static constructor sets in every service.
+        Sdk.SetDefaultTextMapPropagator(new CompositeTextMapPropagator([new TraceContextPropagator(), new BaggagePropagator()]));
+        BasicProperties? sent = null;
+        SetupPublish()
+            .Callback<string, string, bool, BasicProperties, ReadOnlyMemory<byte>, CancellationToken>(
+                (_, _, _, properties, _, _) => sent = properties)
+            .Returns(ValueTask.CompletedTask);
+        List<Activity> spans = [];
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == RabbitMQTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (spans)
+                {
+                    spans.Add(activity);
+                }
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+        using var bus = CreateBus();
+        using var relay = new Activity(nameof(StockReservedTestEvent) + " outbox relay").SetIdFormat(ActivityIdFormat.W3C);
+        relay.ActivityTraceFlags = ActivityTraceFlags.Recorded;
+        relay.Start();
+
+        // Act
+        await bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid()));
+
+        // Assert - listeners are process-wide, so only this trace's spans count.
+        Activity publish;
+        lock (spans)
+        {
+            publish = spans.Where(s => s.TraceId == relay.TraceId).ShouldHaveSingleItem();
+        }
+
+        publish.OperationName.ShouldBe(nameof(StockReservedTestEvent) + " publish");
+        publish.Kind.ShouldBe(ActivityKind.Producer);
+        publish.ParentSpanId.ShouldBe(relay.SpanId);
+        sent.ShouldNotBeNull();
+        sent.Headers.ShouldNotBeNull();
+        // The flags byte also carries W3C level 2's random-trace-id bit on .NET 11: compare fields.
+        var injected = ActivityContext.Parse(sent.Headers["traceparent"].ShouldBeOfType<string>(), null);
+        injected.TraceId.ShouldBe(relay.TraceId);
+        injected.SpanId.ShouldBe(publish.SpanId);
+        injected.TraceFlags.HasFlag(ActivityTraceFlags.Recorded).ShouldBeTrue();
     }
 
     private void VerifyPublishAttempts(Times times)

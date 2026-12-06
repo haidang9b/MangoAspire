@@ -25,6 +25,9 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
   (`xmin`) →
   `.agent/memory/domains/checkout-saga.md`
+- Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
+  span kinds, unit-testing spans and the propagator, finding one trace in Loki →
+  `.agent/memory/domains/observability.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`
 - `Mango.Web` cart/checkout controller, coupons, `PickupDateTime` →

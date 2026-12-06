@@ -1,4 +1,6 @@
-﻿namespace Mango.Infrastructure.Tests.Outbox;
+﻿using System.Diagnostics;
+
+namespace Mango.Infrastructure.Tests.Outbox;
 
 public class DbContextOutboxTests
 {
@@ -30,6 +32,29 @@ public class DbContextOutboxTests
         row.NextAttemptAt.ShouldBe(now.UtcDateTime);
         row.Attempts.ShouldBe(0);
         row.Deserialize().ShouldBe(@event);
+    }
+
+    [Fact]
+    public async Task Enqueue_When_AnActivityIsCurrent_Then_StoresItsTraceContextWithTheRow()
+    {
+        // Arrange - BUG-TRACE-001: the request (or consumed message) the handler runs in.
+        var @event = new OrderPlacedTestEvent(Guid.NewGuid(), "Ada");
+        await using var context = CreateContext();
+        var outbox = new DbContextOutbox(context);
+        using var request = new Activity("POST /api/carts/checkout").SetIdFormat(ActivityIdFormat.W3C);
+        request.TraceStateString = "mango=checkout";
+        request.Start();
+
+        // Act
+        outbox.Enqueue(@event);
+        await context.SaveChangesAsync();
+
+        // Assert
+        await using var check = CreateContext();
+        var row = await check.OutboxMessages.SingleAsync();
+        row.TraceParent.ShouldNotBeNull();
+        row.TraceParent.ShouldBe(request.Id);
+        row.TraceState.ShouldBe("mango=checkout");
     }
 
     [Fact]

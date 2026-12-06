@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenTelemetry.Trace;
 
 namespace Mango.Infrastructure.Outbox;
 
@@ -32,6 +33,11 @@ public static class OutboxExtensions
 
         services.AddScoped<OutboxProcessor<TDbContext>>();
         services.AddHostedService<OutboxRelay<TDbContext>>();
+
+        // The relay's span carries the enqueuing trace into the publish. With no listener on its
+        // source it is never created, and every publish starts a new trace. Configure rather than
+        // AddOpenTelemetry: the host (ServiceDefaults) decides whether the SDK runs at all.
+        services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddSource(OutboxTelemetry.ActivitySourceName));
 
         return services;
     }

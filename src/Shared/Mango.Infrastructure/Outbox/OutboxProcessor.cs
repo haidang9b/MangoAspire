@@ -1,4 +1,5 @@
 ﻿using EventBus.Abstractions;
+using Mango.Core.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -64,6 +65,10 @@ public sealed class OutboxProcessor<TDbContext>(
             }
 
             await PublishAsync(message, cancellationToken);
+
+            // Not cancellable: once the broker has the event, recording that matters more than a fast
+            // shutdown. A lost outcome only means the row is published again after its claim expires.
+            await TrySaveAsync(message, CancellationToken.None);
         }
 
         return due.Count;
@@ -144,8 +149,15 @@ public sealed class OutboxProcessor<TDbContext>(
         return total;
     }
 
+    /// <summary>
+    /// Publishes the row and records the outcome on it, without saving. Runs in the trace that
+    /// enqueued the event (<see cref="OutboxTelemetry"/>), so the publish and a failed attempt's log
+    /// line belong to it; the save that follows does not.
+    /// </summary>
     private async Task PublishAsync(OutboxMessage message, CancellationToken stoppingToken)
     {
+        using var activity = OutboxTelemetry.StartRelayActivity(message);
+
         try
         {
             // Bounded, so a broker that never confirms cannot keep the row past its claim.
@@ -157,6 +169,8 @@ public sealed class OutboxProcessor<TDbContext>(
         }
         catch (UnroutableEventException ex)
         {
+            activity?.SetExceptionTags(ex);
+
             // No consumer has bound its queue yet. Never Failed: retry at the longest delay, and
             // warn every time so a missing consumer is visible.
             message.MarkUnroutable(UtcNow(), $"{nameof(UnroutableEventException)}: {ex.Message}", _options.RetryMaxDelay);
@@ -165,6 +179,12 @@ public sealed class OutboxProcessor<TDbContext>(
         }
         catch (Exception ex)
         {
+            // A shutdown is not a failed publish, so it does not mark the checkout's trace Error.
+            if (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            {
+                activity?.SetExceptionTags(ex);
+            }
+
             var error = ex is OperationCanceledException && !stoppingToken.IsCancellationRequested
                 ? $"Publish timed out after {_options.PublishTimeout}"
                 : $"{ex.GetType().Name}: {ex.Message}";
@@ -182,10 +202,6 @@ public sealed class OutboxProcessor<TDbContext>(
                     message.Id, message.EventType, message.Attempts, message.NextAttemptAt);
             }
         }
-
-        // Not cancellable: once the broker has the event, recording that matters more than a fast
-        // shutdown. A lost outcome only means the row is published again after its claim expires.
-        await TrySaveAsync(message, CancellationToken.None);
     }
 
     private async Task<bool> TrySaveAsync(OutboxMessage message, CancellationToken cancellationToken)

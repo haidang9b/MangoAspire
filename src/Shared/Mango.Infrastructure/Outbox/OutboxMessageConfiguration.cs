@@ -25,6 +25,14 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(x => x.ConcurrencyStamp)
             .IsConcurrencyToken();
 
+        // The enqueuing span's W3C trace context, so the relay publishes in its trace. Null on rows
+        // written without one, or before BUG-TRACE-001.
+        builder.Property(x => x.TraceParent)
+            .HasMaxLength(OutboxMessage.TraceParentMaxLength);
+
+        builder.Property(x => x.TraceState)
+            .HasMaxLength(OutboxMessage.TraceStateMaxLength);
+
         // The relay's claim, prune and redaction queries filter on state and read oldest first.
         // transaction_id is for reading by hand; nothing queries it, so it has no index.
         builder.HasIndex(x => new { x.State, x.CreatedAt });

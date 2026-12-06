@@ -1,4 +1,6 @@
-﻿using RabbitMQ.Client;
+﻿using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using System.Diagnostics;
 using System.Text;
@@ -201,6 +203,38 @@ public sealed class RabbitMQEventBusTests : IDisposable
         deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task OnMessageReceived_When_TraceparentHeaderPresent_Then_ReceiveSpanIsAConsumerInThatTrace()
+    {
+        // Arrange - BUG-TRACE-001: the header as the publisher injects it on .NET 11 (flags 03: sampled
+        // plus W3C level 2's random trace id), in bytes, the way RabbitMQ delivers it. Unit tests build
+        // no OpenTelemetry SDK, so install the propagator its static constructor sets in every service
+        // before the bus reads it.
+        Sdk.SetDefaultTextMapPropagator(new CompositeTextMapPropagator([new TraceContextPropagator(), new BaggagePropagator()]));
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var traceId = ActivityTraceId.CreateRandom();
+        var publishSpanId = ActivitySpanId.CreateRandom();
+        var properties = new BasicProperties
+        {
+            Headers = new Dictionary<string, object?> { ["traceparent"] = Encoding.UTF8.GetBytes($"00-{traceId}-{publishSpanId}-03") }
+        };
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada"), properties));
+
+        // Assert
+        Activity span;
+        lock (_spans)
+        {
+            span = _spans.ShouldHaveSingleItem();
+        }
+
+        span.Kind.ShouldBe(ActivityKind.Consumer);
+        span.TraceId.ShouldBe(traceId);
+        span.ParentSpanId.ShouldBe(publishSpanId);
+    }
+
     private RabbitMQEventBus CreateBus()
     {
         var rabbitMQInfo = new RabbitMQInfo();
@@ -223,13 +257,13 @@ public sealed class RabbitMQEventBusTests : IDisposable
         FirstName = firstName
     };
 
-    private static BasicDeliverEventArgs Deliver(CardPaymentRequestedTestEvent @event) => new(
+    private static BasicDeliverEventArgs Deliver(CardPaymentRequestedTestEvent @event, BasicProperties? properties = null) => new(
         consumerTag: "payments-tests",
         deliveryTag: 1,
         redelivered: false,
         exchange: "mango",
         routingKey: nameof(CardPaymentRequestedTestEvent),
-        properties: new BasicProperties(),
+        properties: properties ?? new BasicProperties(),
         body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(@event)));
 }
 
