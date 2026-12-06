@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T11:20:00Z
+updatedUtc: 2026-12-06T11:45:00Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -109,7 +109,7 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - [x] e2e spec for the new behaviour, including AC-14 in Vietnamese (typecheck only) (`28eaff8`); no existing spec depended on the changed text (searched `tests/e2e/tests` and `tests/e2e/support`)
 - [x] **Step 3 — Verification**
   - [x] Lint and build green; e2e typecheck green (`pnpm --dir src/UI/mango-ui lint` exit 0, `build` exit 0, `pnpm --dir tests/e2e typecheck` exit 0)
-  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: AC-1, AC-6, AC-7, AC-9, AC-10, AC-11, AC-12, AC-13, AC-15, AC-16, AC-17, AC-18, AC-20 and the three non-functional items, the e2e ones from the lead run at `450be01`; open, lead e2e on the cases added after it: AC-2, AC-3 (protected page), AC-4, AC-8, AC-14 (confirmation, delete dialog), AC-19, AC-21; manual: AC-5 (revocation order with a renewal running), AC-9 (the `A/B?C` request))
+  - [x] ACs ticked with evidence; lead-e2e and manual ACs listed (ticked: every AC but AC-5, the e2e ones from the lead run at `4270e62`, Duende and OpenIddict, 76/77 each; still manual, not covered by e2e: AC-5 (revocation order when signing out with a renewal running, unticked) and AC-9's runtime `A/B?C` request (AC-9 ticked on the source search))
   - [x] Zero compiler warnings (fix-warnings): no new lint or build warning; the build's only warning (`__dirname` in `vite.config.ts:11`) predates this branch
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure (`8186652`)
@@ -307,3 +307,9 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
   navigations (test fix); the chat case's renewal was right (401, one refresh, retry 200 with the new
   token), but `ChatPopup` replaced the sent message and its reply with the chat history that arrived
   later (product fix in `3f8384e`, and the test now finds the reply by text).
+- Lead e2e at `4270e62`, no `.env`: 76/77 under Duende and 76/77 under OpenIddict (authority
+  `https://localhost:7101`); every case in `spa-code-quality.spec.ts` passed, the one failure being
+  the pre-existing `coupon-limits` 403. Recorded on AC-1, 2, 3, 4, 6, 8, 10, 11, 14, 16, 18, 19 and
+  21, all ticked. Left open as plain manual checks for the PR reviewer: AC-5 (revocation order when
+  signing out with a renewal running) and AC-9's runtime `A/B?C` request. Status stays
+  `awaiting_approval`.

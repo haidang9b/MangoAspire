@@ -15,9 +15,9 @@ Integration coverage.
   (aborted, `503`, `server_error`, `temporarily_unavailable`) and a delay that keeps the timer's
   renewal running, a `401` then a canned streamed reply for the chat, an aborted orders call, and a
   non-text `given_name` from userinfo. It counts refresh-token requests, walks the main screens in
-  Vietnamese, and checks the chat placeholder. Lead run at `450be01`: 68/69 passed under Duende and
-  OpenIddict, the one failure being the pre-existing `coupon-limits` 403 (fixed on master's side); the
-  cases added after it are not yet run.
+  Vietnamese, and checks the chat placeholder. Lead e2e 2026-12-06 at `4270e62`, Duende and
+  OpenIddict: 76/77 each, every case of this spec passing; the one failure is the pre-existing
+  `coupon-limits` 403, fixed on `fix/e2e-coupon-limits-admin-stock`.
 - **Manual** is what no fake reaches: the coupon `A/B?C` request (AC-9) and the revocation order at
   sign-out with a renewal running (AC-5).
 
