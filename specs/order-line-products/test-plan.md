@@ -30,14 +30,16 @@ which stores a real line without details, and opens that order in Mango.Web as t
 
 ## Scenarios
 - **Priority 1 (main flow):**
-  - A cart with two products at different prices and counts is checked out. Each event line
-    carries its own product's name and unit price, and the lines' price × count equals the subtotal
-    (`CheckoutHandlerTests`).
+  - A cart with three products at different prices and counts, one of them delisted, is checked
+    out. Each event line carries its own product's name and unit price, and the lines' price × count
+    equals the subtotal. With a 2.00 coupon, the lines keep their undiscounted unit prices and add
+    up to the order total plus the discount (`CheckoutHandlerTests`).
   - Orders stores those values (`CreateOrderTests`), and `GetOrderById` returns them
     (`GetOrderByIdTests`).
   - E2E, `tests/e2e/tests/order-details.spec.ts`: a real checkout of 2 units through the cart. Its
-    new order is found through `GET /api/orders`, then `GET /api/orders/{id}` is checked once Orders
-    has completed it, so counter-based specs see no stray checkout. Then
+    new order is found through `GET /api/orders`, then `GET /api/orders/{id}` is checked once the
+    saga is Completed (payment succeeded rises by one), so counter-based specs see no stray
+    checkout. Then
     `/orders/{id}` is opened in the SPA, in English and in Vietnamese.
 - **Priority 2 (functional):**
   - The saga's `CreateOrderCommand` and its `ContextData` keep the name and price, after
@@ -49,7 +51,9 @@ which stores a real line without details, and opens that order in Mango.Web as t
     and a price of 0.
   - `GetOrderById` returns `null` for a line without a name, never "Unknown".
   - E2E, same spec: a `CartCheckedOutEvent` published to the broker in the pre-fix shape (no name
-    or price on its line) still creates and completes its order. The API returns
+    or price on its line) still creates and completes its order. The new orchestrator forwards it
+    with an explicit null and 0, so an old-shape `CreateOrderCommand` is covered only by the unit
+    test above. The API returns
     `productName: null` and a price of 0. The SPA shows the placeholder and "N/A" in English, then
     the Vietnamese text after a language switch, and no raw `orders.` or `common.` key appears.
 - **Priority 4 (UI, rare):**
@@ -61,11 +65,13 @@ which stores a real line without details, and opens that order in Mango.Web as t
 - **Deploy order.** Deploy Orders.API and Mango.Orchestrators with or before ShoppingCart.API. An
   orchestrator older than this change re-serialises the event without the new fields, and an older
   ShoppingCart sends none; either way that order's lines are stored without details and show the
-  placeholder. Sagas already past order creation are unaffected. The xUnit tests and the e2e cover
+  placeholder. Ship the SPA and Mango.Web with Orders.API: a client built before the change shows an
+  older line's null name as a blank and $0.00 instead of "Unknown", but nothing fails. Sagas
+  already past order creation are unaffected. The xUnit tests and the e2e cover
   an old message reaching new code, not an old service between new ones; `docs/CHECKOUT_SAGA.md`
   carries the note.
 - **The e2e places two real orders** (stock −3) and moves the checkout-health counters. Playwright
-  runs one worker, each test waits until Orders has completed its order, and the counter-based
-  specs run before this file, so they are not disturbed.
+  runs one worker, and each test waits until its saga is Completed (checkout health's payment
+  succeeded rises by one), so the counter-based specs are not disturbed in any order.
 - **Mango.Web's sign-in** in the e2e goes through the identity provider's form, as
   `mango-web.spec.ts` does for the admin; a change to that form breaks both.

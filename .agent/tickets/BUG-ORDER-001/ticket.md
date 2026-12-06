@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T15:14:21Z
-updatedUtc: 2026-12-06T15:30:18Z
+updatedUtc: 2026-12-06T15:54:12Z
 completedUtc: null
 tags: [orders, checkout, saga, events, spa, mango-web, i18n]
 ---
@@ -106,7 +106,9 @@ replica, the saga forwards them unchanged, and Orders stores them. `GET /api/ord
 `productName: null` instead of "Unknown" for older lines, which the SPA (EN/VI) and Mango.Web show as
 "Product details unavailable" with N/A instead of a line total. No migration, no backfill.
 **Deploy order:** Orders.API and Mango.Orchestrators with or before ShoppingCart.API; otherwise those
-checkouts' lines are stored without details. Spec: `specs/order-line-products/`.
+checkouts' lines are stored without details. Ship the SPA and Mango.Web with Orders.API: an older
+client shows an old line's null name as a blank and $0.00 instead of "Unknown", but nothing fails.
+Spec: `specs/order-line-products/`.
 
 ## Steps
 - [x] **Step 1 — Reproduce and diagnose**
@@ -209,3 +211,12 @@ See `specs/order-line-products/open-questions.md` (OQ-1 to OQ-3, decided as D6 t
   `build` pass; `pnpm --dir tests/e2e typecheck` passes; `-Check` OK. AC-1 to AC-6 and the three
   non-functional items ticked; AC-7 to AC-10 wait for the lead's e2e. No outbox, event-bus or
   migration file touched.
+- Code review (lead): approve; six follow-ups fixed. (1) e2e waits until each saga is Completed
+  (checkout health's payment succeeded +1), not only until the order leaves Processing. (2) Unit
+  test with a 2.00 coupon: lines keep undiscounted unit prices, sum = total + discount. (3) A
+  delisted (`IsDeleted`) product in the checkout test keeps its name and price. (4) AC-4 evidence
+  reworded: the new orchestrator forwards an explicit null/0, so only the unit test covers an
+  old-shape `CreateOrderCommand`. (5) SPA: one `hasDetails` (`!= null`) for name and line total.
+  (6) Deploy order now says the SPA and Mango.Web ship with Orders.API (docs, spec, test plan, PR
+  summary, memory). Re-verified: build 106 warnings (identical list); `dotnet test` 1041 passed,
+  0 failed; format clean; SPA lint and build; e2e typecheck; `-Check` OK.

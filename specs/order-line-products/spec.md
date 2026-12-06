@@ -72,8 +72,9 @@ and the order details page shows them.
   validation failure dead-letters `CreateOrderCommand` and strands the saga.
 - **Deploy order:** an orchestrator older than this change re-serialises the event without the new
   fields, and a ShoppingCart older than it sends none; either way that order's lines get the
-  placeholder. Deploy Orders and the orchestrator with or before ShoppingCart. Orders created
-  before the deploy keep their empty lines.
+  placeholder. Deploy Orders and the orchestrator with or before ShoppingCart, and ship the SPA and
+  Mango.Web with Orders: an older client shows a null name as a blank and $0.00 rather than
+  "Unknown", without failing. Orders created before the deploy keep their empty lines.
 - **A snapshot, not a link:** a later rename or price change in Products does not change a past
   order. That is what an order history should show.
 - **Payload size:** the saga's `ContextData` and the outbox rows grow by one name and one price per
