@@ -104,4 +104,31 @@ public class DeleteProductTests
         // Act && Assert
         var act = await Assert.ThrowsAsync<DataVerificationException>(() => handler.HandleAsync(command, CancellationToken.None));
     }
+
+    [Fact]
+    public void Validate_When_IdIsEmpty_Then_IsInvalid()
+    {
+        // Arrange - DELETE /api/products/00000000-0000-0000-0000-000000000000 matches the {id:guid} route.
+        var validator = new DeleteProduct.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new DeleteProduct.Command { Id = Guid.Empty });
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(e => e.PropertyName == nameof(DeleteProduct.Command.Id));
+    }
+
+    [Fact]
+    public void Validate_When_IdIsSet_Then_IsValid()
+    {
+        // Arrange
+        var validator = new DeleteProduct.Command.Validator();
+
+        // Act
+        var result = validator.Validate(new DeleteProduct.Command { Id = Guid.NewGuid() });
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
 }
