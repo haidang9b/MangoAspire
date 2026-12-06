@@ -121,8 +121,9 @@ public class AccountController : Controller
             var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
             if (result.Succeeded)
             {
+                // Cannot happen after a successful password sign-in.
                 var user = await _userManager.FindByNameAsync(model.Username)
-                    ?? throw new Exception("User not found");
+                    ?? throw new InvalidOperationException("User not found");
                 await _events.RaiseAsync
                     (new UserLoginSuccessEvent(user.UserName, user.Id, user.UserName,
                     clientId: context?.Client.ClientId));
@@ -152,7 +153,7 @@ public class AccountController : Controller
                 else
                 {
                     // user might have clicked on a malicious link - should be logged
-                    throw new Exception("invalid return URL");
+                    throw new ArgumentException("invalid return URL", nameof(model.ReturnUrl));
                 }
             }
 
@@ -310,7 +311,7 @@ public class AccountController : Controller
                     else
                     {
                         // user might have clicked on a malicious link - should be logged
-                        throw new Exception("invalid return URL");
+                        throw new ArgumentException("invalid return URL", nameof(model.ReturnUrl));
                     }
                 }
 
