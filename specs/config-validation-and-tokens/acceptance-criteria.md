@@ -107,9 +107,10 @@ sub-item, with each test or command in backticks:
 
 ## Behaviour unchanged
 
-- [ ] AC-20: Given the dev stack started by the AppHost (Duende), when every service starts, then
+- [x] AC-20: Given the dev stack started by the AppHost (Duende), when every service starts, then
   each starts without an options validation error, chat still answers with its fallback, and the e2e
   suite passes. (lead e2e)
+  - Evidence: lead e2e 2026-12-06 at `6eb6958`, AppHost from this worktree, Duende and OpenIddict: `pnpm --dir tests/e2e test` -> 63/64 passed under each provider; the one failure is the pre-existing master bug `coupon-limits.spec.ts:57` (`getStockLevels(customer)` is 403 since SEC-AUTH-002, fixed separately in `fix/e2e-coupon-limits-admin-stock`), and with that one-word fix applied temporarily it passed on this Duende stack (3 passed), exercising the payment-failure saga path. All services stayed running (Products, ShoppingCart, Orders, Payments, Coupons, ChatAgent, Orchestrators, Gateway, Mango.Web, plus Identity.API or OpenIdentity.App); RabbitMQ `.dlx` queue counts were unchanged across the run.
 
 ## Added at plan approval (lead, 2026-12-06)
 

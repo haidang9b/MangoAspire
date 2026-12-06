@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:00:00Z
-updatedUtc: 2026-12-06T23:00:00Z
+updatedUtc: 2026-12-06T23:45:00Z
 completedUtc: null
 tags: [config, options, cancellation, eventbus, aspire, migrations]
 ---
@@ -107,7 +107,7 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
   - [x] Zero compiler warnings (fix-warnings) — no new warning: `--no-incremental` build `106 Warning(s)`, same set as the baseline
   - [x] `dotnet format --verify-no-changes` clean on every changed file (`--include`); `sync-agent-harness.ps1 -Check` → `harness check: OK`. The whole-solution verify still fails on 18 untouched files, as on master
   - [x] `dotnet test` without user secrets (`DOTNET_ENVIRONMENT=Testing`, `ASPNETCORE_ENVIRONMENT=Testing`) (AC-25) — exit 0, all passed
-  - [x] ACs ticked with evidence; `lead e2e` ones left open — AC-20 open (lead e2e)
+  - [x] ACs ticked with evidence; `lead e2e` ones left open — AC-20 ticked from the lead e2e at `6eb6958`
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if the refactor changes documented structure — `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`
   - [x] Conventional commit created — see Links
@@ -260,3 +260,9 @@ amended by the lead at plan approval: routes and outbound calls in scope).
   tests go through Semantic Kernel; nits (D12/AC-22 wording, stale paths, stricter OpenIddict
   validation documented, design-time comment D18, test tidy-ups, event-bus options tests moved to
   EventBus.RabbitMQ.Tests with a `Microsoft.Extensions.Hosting` test reference).
+- Lead e2e at `6eb6958` (AppHost from this worktree): Duende 63/64 and OpenIddict 63/64 (authority
+  `https://localhost:7101`); the one failure is master's `coupon-limits.spec.ts:57` 403 (fixed in
+  `fix/e2e-coupon-limits-admin-stock`; with that fix applied temporarily it passed here, covering the
+  payment-failure saga path). All services stayed up under the start-up validation; RabbitMQ `.dlx`
+  counts unchanged across the run (the 21 messages there are old ones on the shared volume). AC-20
+  ticked; status stays `awaiting_approval`.
