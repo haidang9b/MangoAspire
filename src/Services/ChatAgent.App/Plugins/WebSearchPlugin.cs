@@ -23,7 +23,8 @@ public class WebSearchPlugin : IWebSearchPlugin
     [KernelFunction]
     [Description("Search the web for information about dishes, ingredients, recipes, cooking methods, or food-related topics. Use this ONLY when the information is NOT available in the menu (e.g., nutritional facts, recipe details, cooking tips, food origins, or general culinary knowledge).")]
     public async Task<string> SearchWebAsync(
-        [Description("Search query about food, dish, ingredient, recipe, or culinary topic (e.g., 'carbonara recipe', 'is pho healthy', 'origin of tiramisu')")] string query)
+        [Description("Search query about food, dish, ingredient, recipe, or culinary topic (e.g., 'carbonara recipe', 'is pho healthy', 'origin of tiramisu')")] string query,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(_searchApiKey))
             return "Web search is not configured.";
@@ -34,10 +35,10 @@ public class WebSearchPlugin : IWebSearchPlugin
                 $"https://api.bing.microsoft.com/v7.0/search?q={Uri.EscapeDataString(query)}&count=3");
             request.Headers.Add("Ocp-Apim-Subscription-Key", _searchApiKey);
 
-            var response = await _httpClient.SendAsync(request);
+            var response = await _httpClient.SendAsync(request, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var result = await response.Content.ReadFromJsonAsync<BingSearchResponse>();
+            var result = await response.Content.ReadFromJsonAsync<BingSearchResponse>(cancellationToken);
 
             if (result?.WebPages?.Value == null || result.WebPages.Value.Count == 0)
                 return $"No results found for: {query}";

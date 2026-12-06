@@ -11,9 +11,9 @@ public class CouponsPlugin : ICouponsPlugin
 
     [KernelFunction]
     [Description("Validate and retrieve coupon details including discount amount and type. Use this when the user asks about a coupon code, wants to check if a code is valid, or needs to know the discount value before applying it.")]
-    public async Task<CouponResponseDto?> GetCouponAsync([Description("The coupon code to validate and retrieve details for")] string code)
+    public async Task<CouponResponseDto?> GetCouponAsync([Description("The coupon code to validate and retrieve details for")] string code, CancellationToken cancellationToken = default)
     {
-        var result = await _couponsApi.GetCouponAsync(code);
+        var result = await _couponsApi.GetCouponAsync(code, cancellationToken);
 
         return result.Data;
     }

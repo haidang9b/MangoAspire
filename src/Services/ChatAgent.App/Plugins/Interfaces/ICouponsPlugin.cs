@@ -2,5 +2,5 @@
 
 public interface ICouponsPlugin
 {
-    Task<CouponResponseDto?> GetCouponAsync([Description("Coupon code")] string code);
+    Task<CouponResponseDto?> GetCouponAsync([Description("Coupon code")] string code, CancellationToken cancellationToken = default);
 }

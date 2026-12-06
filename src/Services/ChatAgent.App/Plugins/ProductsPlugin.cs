@@ -33,7 +33,7 @@ public class ProductsPlugin : IProductsPlugin
 
     [KernelFunction]
     [Description("Get the complete menu of all available products. Use this when the user asks to see the full menu, all dishes, or wants to browse everything available.")]
-    public async Task<IEnumerable<ProductSummaryDto>> GetAllProductsAsync()
+    public async Task<IEnumerable<ProductSummaryDto>> GetAllProductsAsync(CancellationToken cancellationToken = default)
     {
         return await _dbContext.Products
             .AsNoTracking()
@@ -51,23 +51,25 @@ public class ProductsPlugin : IProductsPlugin
                 ImageUrl = p.ImageUrl,
                 AvailableStock = p.AvailableStock,
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
     [KernelFunction]
     [Description("Search for dishes by meaning, not just keywords. Use this when the user describes what they want (e.g. 'something spicy and vegetarian', 'a light lunch', 'pasta'), asks about ingredients, or looks for a particular item.")]
     public async Task<IEnumerable<ProductSummaryDto>> SearchProductsAsync(
-        [Description("What the user is looking for, in their own words")] string searchTerm)
+        [Description("What the user is looking for, in their own words")] string searchTerm,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(searchTerm))
         {
-            return await GetAllProductsAsync();
+            return await GetAllProductsAsync(cancellationToken);
         }
 
         var hits = await _searchService.SearchAsync(
             searchTerm,
             [VectorSourceType.Product],
-            SearchResultLimit);
+            SearchResultLimit,
+            cancellationToken);
 
         if (hits.Count == 0)
         {
@@ -96,7 +98,7 @@ public class ProductsPlugin : IProductsPlugin
                 ImageUrl = p.ImageUrl,
                 AvailableStock = p.AvailableStock,
             })
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // Preserve relevance order, which the IN-clause query does not guarantee.
         var ranking = ids.Select((id, index) => (id, index)).ToDictionary(x => x.id, x => x.index);
@@ -106,7 +108,8 @@ public class ProductsPlugin : IProductsPlugin
     [KernelFunction]
     [Description("Get detailed information about one specific dish using its unique ID. Use this when you already have a product ID from a previous search.")]
     public async Task<ProductSummaryDto?> GetProductByIdAsync(
-        [Description("The unique identifier (GUID) of the product")] Guid productId)
+        [Description("The unique identifier (GUID) of the product")] Guid productId,
+        CancellationToken cancellationToken = default)
     {
         return await _dbContext.Products
             .AsNoTracking()
@@ -123,29 +126,31 @@ public class ProductsPlugin : IProductsPlugin
                 ImageUrl = p.ImageUrl,
                 AvailableStock = p.AvailableStock,
             })
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     [KernelFunction]
     [Description("List the menu categories available at the restaurant. Use this when the user asks what kinds of food are served or wants to narrow down the menu.")]
-    public async Task<IEnumerable<string>> GetCategoriesAsync()
+    public async Task<IEnumerable<string>> GetCategoriesAsync(CancellationToken cancellationToken = default)
     {
         return await _dbContext.ProductCategories
             .AsNoTracking()
             .OrderBy(c => c.Name)
             .Select(c => c.Name)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
     }
 
     [KernelFunction]
     [Description("Look up facts about the restaurant itself: opening hours, address and directions, phone and email, delivery and pickup, reservations, payment methods, refunds and cancellations, allergens, loyalty points and coupon rules, catering, and privacy. ALWAYS use this instead of guessing store details.")]
     public async Task<string> SearchStoreInfoAsync(
-        [Description("The user's question about the store, in their own words")] string question)
+        [Description("The user's question about the store, in their own words")] string question,
+        CancellationToken cancellationToken = default)
     {
         var hits = await _searchService.SearchAsync(
             question,
             [VectorSourceType.KnowledgeChunk],
-            StoreInfoResultLimit);
+            StoreInfoResultLimit,
+            cancellationToken);
 
         if (hits.Count == 0)
         {

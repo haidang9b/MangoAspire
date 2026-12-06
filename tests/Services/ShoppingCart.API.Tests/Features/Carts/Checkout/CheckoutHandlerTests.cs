@@ -482,7 +482,7 @@ public class CheckoutHandlerTests
         sent.Code.ShouldBe("SAVE10");
         sent.CartId.ShouldBe(cartHeaderId);
         sent.Subtotal.ShouldBe(50.00m);
-        _couponsApiMock.Verify(api => api.GetCouponAsync(It.IsAny<string>()), Times.Never);
+        _couponsApiMock.Verify(api => api.GetCouponAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         var checkedOut = published.ShouldHaveSingleItem();
         checkedOut.DiscountTotal.ShouldBe(10m);
         checkedOut.OrderTotal.ShouldBe(40.00m);

@@ -66,14 +66,14 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
         };
     }
 
-    public async Task<ChatHistory> GetChatHistoryAsync(string userId)
+    public async Task<ChatHistory> GetChatHistoryAsync(string userId, CancellationToken cancellationToken)
     {
         // Check if already cached
         if (_chatHistoryCache.TryGetValue(userId, out ChatHistory? cachedHistory) && cachedHistory is not null)
             return cachedHistory;
 
         // Use lock to prevent multiple simultaneous loads for the same user
-        await _loadLock.WaitAsync();
+        await _loadLock.WaitAsync(cancellationToken);
         try
         {
             // Double-check after acquiring lock
@@ -89,7 +89,7 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
             var repository = scope.ServiceProvider.GetRequiredService<IChatHistoryRepository>();
 
             // The same window the cache keeps; nothing older is ever sent to the model.
-            var result = await repository.GetRecentMessagesAsync(userId, _messagesToLoad, 1);
+            var result = await repository.GetRecentMessagesAsync(userId, _messagesToLoad, 1, cancellationToken);
 
             foreach (var message in result.Data)
             {
@@ -117,7 +117,8 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
         string userId,
         ChatMessageRole role,
         string content,
-        ReviewVerdictKind? reviewVerdict = null)
+        ReviewVerdictKind? reviewVerdict,
+        CancellationToken cancellationToken)
     {
         var message = new ChatMessage
         {
@@ -134,15 +135,15 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
         // Create scope to resolve scoped repository
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IChatHistoryRepository>();
-        await repository.AddMessageAsync(message);
+        await repository.AddMessageAsync(message, cancellationToken);
     }
 
-    public async Task ClearHistoryAsync(string userId)
+    public async Task ClearHistoryAsync(string userId, CancellationToken cancellationToken)
     {
         // Create scope to resolve scoped repository
         using var scope = _scopeFactory.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IChatHistoryRepository>();
-        await repository.ClearHistoryAsync(userId);
+        await repository.ClearHistoryAsync(userId, cancellationToken);
         _chatHistoryCache.Remove(userId);
     }
 

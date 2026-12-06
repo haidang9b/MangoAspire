@@ -7,19 +7,19 @@ namespace ChatAgent.App.Services;
 public interface ICartApi
 {
     [Get("/api/carts/{userId}")]
-    Task<ResultModel<CartDto>> GetCartByUserIdAsync(string userId);
+    Task<ResultModel<CartDto>> GetCartByUserIdAsync(string userId, CancellationToken cancellationToken);
 
     [Post("/api/carts")]
-    Task<ResultModel<bool>> AddToCartAsync([Body] AddToCartRequestDto cartDto);
+    Task<ResultModel<bool>> AddToCartAsync([Body] AddToCartRequestDto cartDto, CancellationToken cancellationToken);
 
     [Delete("/api/carts/item/{cartId}")]
-    Task<ResultModel<bool>> RemoveFromCartAsync(Guid cartId);
+    Task<ResultModel<bool>> RemoveFromCartAsync(Guid cartId, CancellationToken cancellationToken);
 
     [Post("/api/carts/coupon")]
-    Task<ResultModel<bool>> ApplyCouponAsync([Body] ApplyCouponRequestDto cartDto);
+    Task<ResultModel<bool>> ApplyCouponAsync([Body] ApplyCouponRequestDto cartDto, CancellationToken cancellationToken);
 
     [Delete("/api/carts/coupon")]
-    Task<ResultModel<bool>> RemoveCouponAsync();
+    Task<ResultModel<bool>> RemoveCouponAsync(CancellationToken cancellationToken);
 }
 
 

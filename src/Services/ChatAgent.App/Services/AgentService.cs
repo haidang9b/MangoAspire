@@ -111,7 +111,7 @@ public class AgentService : IAgentService
         CancellationToken cancellationToken)
     {
         var question = promptRequest.Content ?? string.Empty;
-        var chatHistory = await _chatHistory.GetChatHistoryAsync(userId);
+        var chatHistory = await _chatHistory.GetChatHistoryAsync(userId, cancellationToken);
 
         // The cached history is a plain list shared by every turn of this customer. The
         // per-customer concurrency limit normally keeps those turns apart, but that is
@@ -129,7 +129,7 @@ public class AgentService : IAgentService
         // reflects what the customer actually asked — including questions that were turned away —
         // without an oversized or control-character payload ever reaching the column.
         var storedQuestion = PromptFormatValidator.Truncate(question, _guardOptions.MaxStoredMessageChars);
-        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.User, storedQuestion);
+        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.User, storedQuestion, reviewVerdict: null, cancellationToken);
 
         if (!verdict.Allowed)
         {
@@ -153,7 +153,9 @@ public class AgentService : IAgentService
                 ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
             }
 
-            await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, refusal);
+            // Not cancellable: the refusal is already in the cached history, and the database
+            // must match it even if the customer has gone.
+            await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, refusal, reviewVerdict: null, CancellationToken.None);
 
             return refusal;
         }
@@ -248,7 +250,9 @@ public class AgentService : IAgentService
             ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
         }
 
-        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, storedAnswer, reviewKind);
+        // Not cancellable, for the same reason: the answer is in the cached history already, so a
+        // customer closing the widget now must not leave the database a turn behind the cache.
+        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.Assistant, storedAnswer, reviewKind, CancellationToken.None);
 
         return answer;
     }

@@ -6,7 +6,7 @@ namespace ChatAgent.App.Services.Interfaces;
 
 public interface IChatHistoryMemoryStorage
 {
-    Task<ChatHistory> GetChatHistoryAsync(string userId);
+    Task<ChatHistory> GetChatHistoryAsync(string userId, CancellationToken cancellationToken);
 
     /// <param name="reviewVerdict">
     /// What the response guard decided, for assistant messages that reached it. Optional so
@@ -16,7 +16,8 @@ public interface IChatHistoryMemoryStorage
         string userId,
         ChatMessageRole role,
         string content,
-        ReviewVerdictKind? reviewVerdict = null);
+        ReviewVerdictKind? reviewVerdict,
+        CancellationToken cancellationToken);
 
-    Task ClearHistoryAsync(string userId);
+    Task ClearHistoryAsync(string userId, CancellationToken cancellationToken);
 }
