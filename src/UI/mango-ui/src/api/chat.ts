@@ -84,6 +84,8 @@ export const createChatApi = (instance: AxiosInstance) => ({
             if (response.status === 401) {
                 const renewed = await renewAccessToken(token);
                 if (renewed) {
+                    // Release the refused response's connection before sending again.
+                    await response.body?.cancel();
                     response = await post(renewed);
                 }
             }

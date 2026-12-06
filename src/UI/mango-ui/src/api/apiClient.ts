@@ -1,6 +1,6 @@
 import axios, { isAxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { getAccessToken, renewAccessToken } from '@/auth/accessToken';
-import { GATEWAY_URL } from '@/constants/urls';
+import { GATEWAY_URL, IDENTITY_URL } from '@/constants/urls';
 
 interface AuthRequestConfig extends InternalAxiosRequestConfig {
     /** The access token the request went out with, if any. */
@@ -21,11 +21,22 @@ export const apiClient = axios.create({
     headers: { 'Content-Type': 'application/json' },
 });
 
+// The only origins that get the access token: the gateway, the identity provider, and the SPA's own
+// origin, where a relative URL lands when VITE_GATEWAY_URL is empty (the Vite dev proxy).
+const tokenOrigins = new Set(
+    [GATEWAY_URL, IDENTITY_URL, window.location.origin].map(url => new URL(url, window.location.origin).origin));
+
+const sendsTokenTo = (config: InternalAxiosRequestConfig) =>
+    tokenOrigins.has(new URL(apiClient.getUri(config), window.location.origin).origin);
+
 apiClient.interceptors.request.use(async (config: AuthRequestConfig) => {
-    const token = await getAccessToken();
+    const token = sendsTokenTo(config) ? await getAccessToken() : undefined;
     config.accessToken = token;
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+    } else {
+        // A retry whose user was removed meanwhile must not resend the refused token.
+        config.headers.delete('Authorization');
     }
     return config;
 });
