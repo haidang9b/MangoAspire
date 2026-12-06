@@ -4,7 +4,7 @@ kind: refactor
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-06T09:34:31Z
-updatedUtc: 2026-12-06T10:55:00Z
+updatedUtc: 2026-12-06T11:20:00Z
 completedUtc: null
 tags: [spa, axios, oidc, silent-renew, i18n, error-boundary, env]
 ---
@@ -133,7 +133,8 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   - `0390abf` memory
   - `1eacd58`, `de02900` ticket state and AC evidence
   - Review fixes: `460fa50` renewal loop guard and refused-grant-only session end; `846fb90` token origins, stale header, chat body cancel; `200cd74` `oidc-client-ts ~3.5.0`; `153f7ff` render-time error text; `b95445f` `.env.example` and vi wording; `c503b0e` e2e loop case; `ed704ef` docs and memory; `14f7392` AC-18 to AC-21; `450be01` ticket
-  - After the lead's e2e run: `76a7d29` no retry of a failed renewal for 30 s; `75216c1` e2e cases for AC-2, AC-3, AC-4, AC-8, AC-14, AC-19, AC-21; `7762eaa` renewing cases on their own sign-in; `c1471b7` docs and memory; `766564d` ACs and test plan
+  - After the lead's e2e run: `76a7d29` no retry of a failed renewal for 30 s; `75216c1` e2e cases for AC-2, AC-3, AC-4, AC-8, AC-14, AC-19, AC-21; `7762eaa` renewing cases on their own sign-in; `c1471b7` docs and memory; `766564d` ACs and test plan; `71383fd` ticket
+  - After the `71383fd` rerun: `3f8384e` chat keeps messages sent while the history loads; `6397817` protected-page and chat e2e fixes
 - PRs:
 - Files:
   - New: `src/UI/mango-ui/src/api/apiClient.ts`, `auth/accessToken.ts`, `constants/urls.ts`, `vite-env.d.ts`, `components/ErrorBoundary/`, `components/AppErrorBoundary/`, `src/UI/mango-ui/.env.example`, `tests/e2e/tests/spa-code-quality.spec.ts`
@@ -205,6 +206,10 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
   Reason: OpenIddict rotates refresh tokens and revokes one redeemed twice; several tests redeeming
   the token the setup run saved for every spec could sign later specs out. Refusal and failure cases
   fake the token endpoint and keep the saved session.
+- **Fixed a pre-existing chat race the e2e exposed** (`3f8384e`): `ChatPopup` replaced its messages
+  with the chat history when it arrived, dropping a message sent meanwhile and the reply streaming
+  into it. The history now goes before what is already there. Small and in a file this ticket
+  already changes; the renewal itself was right (trace: 401, one refresh, retry 200).
 - **Confirmation page reached in-app with `history.pushState` + `popstate`** in the Vietnamese walk.
   Reason: it is reachable only after a checkout, and a reload resets the language; placing a real
   order would change stock and orders.
@@ -251,6 +256,9 @@ and follow-up 12 (refresh-token rotation waits for this single renewal).
 - oidc-client-ts' `_revokeInternal` nulls the refresh token but keeps the (revoked) access token in
   the stored user, then raises `userLoaded`; the userinfo `401` that follows must not renew (it
   doesn't: no refresh token).
+- Playwright's navigation waits (`goto` until load, `waitForURL`) reject when a navigation is
+  aborted. The guard's sign-in redirect aborts the page load, and the dev build's StrictMode calls
+  `login()` twice, aborting the first authorize request; wait on the `/callback` request instead.
 - The locale files are CRLF with no trailing newline; a JSON round-trip with `indent=2` and CRLF
   reproduces them byte for byte.
 
@@ -293,3 +301,9 @@ See `specs/spa-code-quality/open-questions.md` (OQ-1 to OQ-4, decided).
   load error, AC-14 confirmation and delete dialog). Making AC-19's "exactly one refresh"
   deterministic needed a code change: a failed renewal is not retried by the 401 path for 30 s.
   Moved the cases that redeem a refresh token onto their own sign-ins. Typechecked; not yet run.
+- Lead rerun at `71383fd`, Duende, no `.env`: 74/77, failures the known `coupon-limits` 403 and two
+  new cases. From the traces: the protected-page case's product flow was right (refused refresh,
+  silent re-sign-in, `/callback`), but its navigation waits rejected on the redirect's aborted
+  navigations (test fix); the chat case's renewal was right (401, one refresh, retry 200 with the new
+  token), but `ChatPopup` replaced the sent message and its reply with the chat history that arrived
+  later (product fix in `3f8384e`, and the test now finds the reply by text).

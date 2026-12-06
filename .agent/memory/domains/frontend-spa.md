@@ -112,7 +112,9 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - e2e faking gateway/IdP responses with `page.route`: fulfilled responses carry
   `access-control-allow-origin: <SPA origin>`; Playwright 1.65 answers intercepted preflights itself
   (204), so handlers never see `OPTIONS`. A spec that really redeems a refresh token signs in on its
-  own: OpenIddict revokes the setup run's shared refresh token if it is redeemed twice.
+  own: OpenIddict revokes the setup run's shared refresh token if it is redeemed twice. Navigation
+  waits reject on an aborted navigation, and a guard's sign-in redirect aborts the page load (twice
+  in dev: StrictMode calls `login()` twice), so wait on the `/callback` request.
 
 ## Deliberate version holds (`~` ranges in `package.json`)
 
