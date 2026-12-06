@@ -4,6 +4,7 @@ import { accounts, env, storageStatePath } from '../support/env';
 import {
     checkOutThroughCart,
     findProductInStock,
+    getCheckoutHealth,
     getOrder,
     listOrderIds,
     publishCartCheckedOut,
@@ -12,8 +13,10 @@ import {
 
 // BUG-ORDER-001: specs/order-line-products/acceptance-criteria.md
 //
-// Each test places one real order for the seed customer and waits until Orders has completed or
-// cancelled it, so the specs that compare checkout counters before and after see no stray checkout.
+// Each test places one real order for the seed customer and waits until its saga is Completed: the
+// saga's last step (CompletingOrder -> OrderCompletedEvent) runs after Orders has completed the
+// order, and only then does checkout health count it as payment succeeded. So the specs that
+// compare checkout counters before and after see no stray checkout, whatever order they run in.
 
 /** The order a checkout just created: the one id that was not listed before it. */
 async function waitForNewOrder(customer: APIRequestContext, before: ReadonlySet<string>): Promise<string> {
@@ -26,10 +29,28 @@ async function waitForNewOrder(customer: APIRequestContext, before: ReadonlySet<
     return created;
 }
 
-/** The order once the saga has completed or cancelled it. */
-async function waitForSettledOrder(customer: APIRequestContext, id: string): Promise<OrderDetails> {
-    await expect.poll(async () => (await getOrder(customer, id)).status, { timeout: 90_000 }).not.toBe('Processing');
-    return getOrder(customer, id);
+/**
+ * Runs `checkOut`, then waits until its saga is Completed and returns the order it created. The
+ * payment-succeeded count is exact here: it never goes down, and Playwright runs one test at a time.
+ */
+async function completedCheckout(
+    customer: APIRequestContext,
+    admin: APIRequestContext,
+    checkOut: () => Promise<void>,
+): Promise<OrderDetails> {
+    const ordersBefore = new Set(await listOrderIds(customer));
+    const healthBefore = await getCheckoutHealth(admin);
+
+    await checkOut();
+    const id = await waitForNewOrder(customer, ordersBefore);
+    await expect.poll(async () => (await getCheckoutHealth(admin)).paymentSucceeded, {
+        timeout: 90_000,
+        message: 'the checkout saga did not complete',
+    }).toBe(healthBefore.paymentSucceeded + 1);
+
+    const order = await getOrder(customer, id);
+    expect(order.status).toBe('Completed');
+    return order;
 }
 
 async function switchToVietnamese(page: Page): Promise<void> {
@@ -44,12 +65,13 @@ test.describe('an order placed through the cart', () => {
 
     test('the API and the order page show each product with its name and line total, in English and Vietnamese', async ({ page, gateway }) => {
         const customer = await gateway('customer');
+        const admin = await gateway('admin');
         const product = await findProductInStock(customer, 2);
-        const before = new Set(await listOrderIds(customer));
 
-        const checkout = await checkOutThroughCart(customer, 'customer', product, 2);
-        expect(checkout.status(), await checkout.text()).toBe(200);
-        const order = await waitForSettledOrder(customer, await waitForNewOrder(customer, before));
+        const order = await completedCheckout(customer, admin, async () => {
+            const checkout = await checkOutThroughCart(customer, 'customer', product, 2);
+            expect(checkout.status(), await checkout.text()).toBe(200);
+        });
 
         // AC-7: the line carries the product's real name and the unit price it was sold at.
         expect(order.items).toHaveLength(1);
@@ -77,14 +99,15 @@ test.describe('an order line stored without product details', () => {
 
     test('a checkout message from before the fix still creates its order, and the API and both clients show a placeholder', async ({ page, gateway, browser }) => {
         const customer = await gateway('customer');
+        const admin = await gateway('admin');
         const product = await findProductInStock(customer);
-        const before = new Set(await listOrderIds(customer));
 
-        // What a ShoppingCart from before BUG-ORDER-001 published: no product name or price on the line.
-        await publishCartCheckedOut('customer', product, 1, undefined, { withProductDetails: false });
-        const order = await waitForSettledOrder(customer, await waitForNewOrder(customer, before));
+        // What a ShoppingCart from before BUG-ORDER-001 published: no product name or price on the
+        // line. The orchestrator built with this fix forwards it with an explicit null and 0.
+        const order = await completedCheckout(customer, admin, () =>
+            publishCartCheckedOut('customer', product, 1, undefined, { withProductDetails: false }));
 
-        // AC-4 and AC-6: the order exists, and its line has no name (not "Unknown") and a price of 0.
+        // AC-6: the order exists, and its line has no name (not "Unknown") and a price of 0.
         expect(order.items).toHaveLength(1);
         expect(order.items[0]).toMatchObject({ productId: product.id, productName: null, price: 0, count: 1 });
 

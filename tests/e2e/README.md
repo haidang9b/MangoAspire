@@ -59,7 +59,7 @@ The tests use the seed **customer** account and change real data:
   cart again afterwards;
 - the order-details tests place two more completed orders: 2 units through the cart, and 1 unit
   from a `CartCheckedOutEvent` published without product names or prices (stock goes down by 3 in
-  all). Each waits until Orders has completed its order;
+  all). Each waits until its saga is Completed (payment succeeded goes up by one);
 - the checkout-health counters for checkouts, payment succeeded and each failure bucket only ever
   grow; "order created" and "stock reserved" can go down when the saga timeout sweeper moves a
   running saga to `TimedOut` (it then counts as checked out only), so the saga tests allow one less
