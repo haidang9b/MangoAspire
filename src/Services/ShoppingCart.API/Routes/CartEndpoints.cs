@@ -1,5 +1,6 @@
 ﻿using Mango.Core.Auth;
 using Mango.RestApis.Requests;
+using Microsoft.AspNetCore.Mvc;
 using ShoppingCart.API.Features.Carts;
 using ShoppingCart.API.Features.Carts.Checkout;
 using ShoppingCart.API.Features.Carts.GetCarts;
@@ -52,7 +53,7 @@ public static class CartEndpoints
                 return Results.Ok(result);
             });
 
-            group.MapDelete("/coupon", async (ISender sender, ICurrentUserContext userContext) =>
+            group.MapDelete("/coupon", async (ISender sender, [FromServices] ICurrentUserContext userContext) =>
             {
                 var result = await sender.SendAsync(new RemoveCoupon.Command { UserId = userContext.UserId ?? string.Empty });
                 return Results.Ok(result);
