@@ -106,7 +106,7 @@ Note the order: the order is created **before** stock is reserved.
   price paid).
 - An orchestrator built before a new event field drops it when it re-serialises the event into
   `ContextData` and `CreateOrderCommand`, so deploy Orders and the orchestrator with or before
-  ShoppingCart.
+  ShoppingCart; the SPA and Mango.Web ship with Orders (an older client renders a null name blank).
 
 ## Compensation
 

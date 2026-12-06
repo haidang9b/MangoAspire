@@ -680,7 +680,9 @@ that was paid.
 
 **Deploy order:** deploy Orders.API and Mango.Orchestrators with or before ShoppingCart.API. An
 orchestrator built before the fields re-serialises the event without them, and an older ShoppingCart
-sends none; either way that checkout's order lines are stored without details.
+sends none; either way that checkout's order lines are stored without details. Ship the SPA and
+Mango.Web with Orders.API: a client built before the change shows an older line's null name as a
+blank and its price as $0.00 instead of "Unknown"; nothing fails.
 
 ## Checkout Health Dashboard
 
