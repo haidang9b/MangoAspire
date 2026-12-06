@@ -7,7 +7,7 @@ public class CreatePaymentCommandHandler(
     ILogger<CreatePaymentCommandHandler> logger
 ) : IIntegrationEventHandler<CreatePaymentCommand>
 {
-    public async Task HandleAsync(CreatePaymentCommand @event)
+    public async Task HandleAsync(CreatePaymentCommand @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CreatePaymentCommand: {CorrelationId}, OrderId: {OrderId}",
             @event.CorrelationId, @event.OrderId);
@@ -20,6 +20,6 @@ public class CreatePaymentCommandHandler(
             PaymentToken = @event.PaymentToken,
             CardLast4 = @event.CardLast4,
             Email = @event.Email
-        });
+        }, cancellationToken);
     }
 }

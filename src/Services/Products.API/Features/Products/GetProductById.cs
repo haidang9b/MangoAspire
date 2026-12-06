@@ -28,7 +28,7 @@ public class GetProductById
                         ImageUrl = x.ImageUrl,
                         Stock = x.AvailableStock,
                         Version = x.Version
-                    }).FirstOrDefaultAsync()
+                    }).FirstOrDefaultAsync(cancellationToken)
 
                     ?? throw new DataVerificationException("Product not found");
 

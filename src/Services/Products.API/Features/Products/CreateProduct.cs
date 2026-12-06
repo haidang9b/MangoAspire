@@ -53,7 +53,7 @@ public class CreateProduct
                     AvailableStock = request.Stock
                 };
 
-                await dbContext.Products.AddAsync(product);
+                await dbContext.Products.AddAsync(product, cancellationToken);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 return ResultModel<Guid>.Create(product.Id);

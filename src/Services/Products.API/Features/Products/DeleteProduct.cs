@@ -13,7 +13,7 @@ public class DeleteProduct
         {
             public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
             {
-                var product = await dbContext.Products.FindAsync(request.Id)
+                var product = await dbContext.Products.FindAsync([request.Id], cancellationToken)
                     ?? throw new DataVerificationException("Product not found");
 
                 dbContext.Remove(product);

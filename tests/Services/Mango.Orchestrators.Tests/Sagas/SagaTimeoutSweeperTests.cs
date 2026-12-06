@@ -140,8 +140,8 @@ public class SagaTimeoutSweeperTests
         repository.Setup(r => r.FindStuckAsync(It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([others[0], failing, others[1]]);
         var orchestrator = new Mock<ICheckoutSagaOrchestrator>();
-        orchestrator.Setup(o => o.TimeOutAsync(It.IsAny<Guid>(), It.IsAny<DateTime>())).ReturnsAsync(true);
-        orchestrator.Setup(o => o.TimeOutAsync(failing, It.IsAny<DateTime>()))
+        orchestrator.Setup(o => o.TimeOutAsync(It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        orchestrator.Setup(o => o.TimeOutAsync(failing, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Context data is null or invalid"));
         await using var provider = BuildProvider(services =>
         {
@@ -156,7 +156,7 @@ public class SagaTimeoutSweeperTests
         compensated.ShouldBe(2);
         foreach (var sagaId in others)
         {
-            orchestrator.Verify(o => o.TimeOutAsync(sagaId, It.IsAny<DateTime>()), Times.Once);
+            orchestrator.Verify(o => o.TimeOutAsync(sagaId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 

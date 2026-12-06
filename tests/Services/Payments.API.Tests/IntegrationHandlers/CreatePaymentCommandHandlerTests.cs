@@ -17,7 +17,7 @@ public class CreatePaymentCommandHandlerTests
             Guid.NewGuid(), Guid.NewGuid(), 42.50m, "tok_test_0001", "1234", "test@test.com");
 
         // Act
-        await handler.HandleAsync(@event);
+        await handler.HandleAsync(@event, CancellationToken.None);
 
         // Assert
         _senderMock.Verify(s => s.SendAsync(
@@ -29,6 +29,22 @@ public class CreatePaymentCommandHandlerTests
                 c.CardLast4 == "1234" &&
                 c.Email == "test@test.com"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_GivenTheConsumerToken_Then_PassesItToTheMediator()
+    {
+        // Arrange - REFACTOR-CONFIG-001: a shutdown cancels the payment command in progress.
+        var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
+        using var consumerStopping = new CancellationTokenSource();
+
+        // Act
+        await handler.HandleAsync(
+            new CreatePaymentCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, "tok_test_0002", "4242", "test@test.com"),
+            consumerStopping.Token);
+
+        // Assert
+        _senderMock.Verify(s => s.SendAsync(It.IsAny<ProcessPayment.Command>(), consumerStopping.Token), Times.Once);
     }
 
     [Theory]
@@ -43,7 +59,7 @@ public class CreatePaymentCommandHandlerTests
         var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
 
         // Act
-        await handler.HandleAsync(@event!);
+        await handler.HandleAsync(@event!, CancellationToken.None);
 
         // Assert - no token reaches ProcessPayment, whose handler then declines the payment.
         _senderMock.Verify(s => s.SendAsync(

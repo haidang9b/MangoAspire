@@ -172,7 +172,7 @@ public sealed class RabbitMqStreamConsumer(
     /// </summary>
     private sealed class StreamReader(string streamName, RabbitMqStreamConsumer parent) : IDisposable
     {
-        private readonly ResiliencePipeline _handlerPipeline = BuildHandlerPipeline(parent._streamOptions.HandlerRetryCount);
+        private readonly ResiliencePipeline _handlerPipeline = BuildHandlerPipeline(parent._streamOptions.HandlerRetryCount, parent._stopping.Token);
 
         // A stream's value is its ordering, so records are processed one at a time regardless of
         // how the client dispatches deliveries.
@@ -304,8 +304,20 @@ public sealed class RabbitMqStreamConsumer(
             try
             {
                 // Retry in process: a stream has no redelivery, so giving up on the first
-                // transient failure would drop the record from the read-model permanently.
-                await _handlerPipeline.ExecuteAsync(async _ => await DispatchAsync(eventName, message));
+                // transient failure would drop the record from the read-model permanently. The
+                // stopping token reaches the handler and ends the retries on shutdown.
+                await _handlerPipeline.ExecuteAsync(
+                    async token => await DispatchAsync(eventName, message, token),
+                    parent._stopping.Token);
+            }
+            catch (OperationCanceledException) when (parent._stopping.IsCancellationRequested)
+            {
+                // Stopped mid-record: neither dead-letter nor count it, so the checkpoint stays before
+                // it and the next start reads it again (the handlers fence on the source LSN).
+                parent._logger.LogInformation(
+                    "Stopping: {EventName} at offset {Offset} on stream {StreamName} will be read again on the next start",
+                    eventName, offset, streamName);
+                return;
             }
             catch (Exception ex)
             {
@@ -327,7 +339,7 @@ public sealed class RabbitMqStreamConsumer(
             }
         }
 
-        private async Task DispatchAsync(string eventName, string message)
+        private async Task DispatchAsync(string eventName, string message, CancellationToken cancellationToken)
         {
             await using var scope = parent._serviceProvider.CreateAsyncScope();
 
@@ -352,7 +364,7 @@ public sealed class RabbitMqStreamConsumer(
             }
 
             var handler = scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventHandler>(eventType);
-            await handler.HandleAsync(integrationEvent);
+            await handler.HandleAsync(integrationEvent, cancellationToken);
         }
 
         /// <summary>
@@ -482,11 +494,13 @@ public sealed class RabbitMqStreamConsumer(
         private static IntegrationEvent? Deserialize(string message, Type eventType, JsonSerializerOptions options)
             => JsonSerializer.Deserialize(message, eventType, options) as IntegrationEvent;
 
-        private static ResiliencePipeline BuildHandlerPipeline(int retryCount)
+        private static ResiliencePipeline BuildHandlerPipeline(int retryCount, CancellationToken stopping)
             => new ResiliencePipelineBuilder()
                 .AddRetry(new RetryStrategyOptions
                 {
-                    ShouldHandle = new PredicateBuilder().Handle<Exception>(),
+                    // Everything but the shutdown itself: a handler's own timeout is transient.
+                    ShouldHandle = new PredicateBuilder().Handle<Exception>(
+                        ex => !(ex is OperationCanceledException && stopping.IsCancellationRequested)),
                     MaxRetryAttempts = retryCount,
                     DelayGenerator = context => ValueTask.FromResult(
                         (TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, context.AttemptNumber), 30)))

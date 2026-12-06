@@ -5,9 +5,9 @@ public class CartCheckedOutEventHandler(
     ILogger<CartCheckedOutEventHandler> logger
 ) : IIntegrationEventHandler<CartCheckedOutEvent>
 {
-    public async Task HandleAsync(CartCheckedOutEvent @event)
+    public async Task HandleAsync(CartCheckedOutEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling CartCheckedOutEvent: {CartId}", @event.CartId);
-        await orchestrator.StartAsync(@event);
+        await orchestrator.StartAsync(@event, cancellationToken);
     }
 }

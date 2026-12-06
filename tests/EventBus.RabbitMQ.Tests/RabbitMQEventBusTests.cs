@@ -55,7 +55,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
     public async Task OnMessageReceived_When_MessageHandled_Then_ReceiveSpanOmitsCardData()
     {
         // Arrange
-        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         using var bus = CreateBus();
 
         // Act
@@ -74,7 +74,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
     public async Task OnMessageReceived_When_HandlerThrows_Then_LogsOmitCardData()
     {
         // Arrange
-        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>()))
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Payment gateway unavailable"));
         using var bus = CreateBus();
 
@@ -92,7 +92,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
     public async Task OnMessageReceived_When_BodyContainsFormerFaultHookText_Then_HandlesMessageNormally()
     {
         // Arrange: the removed test hook dead-lettered any message containing this user-typeable text.
-        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         using var bus = CreateBus();
 
         // Act
@@ -100,7 +100,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
 
         // Assert
         _handler.Verify(h => h.HandleAsync(It.Is<IntegrationEvent>(e =>
-            ((CardPaymentRequestedTestEvent)e).FirstName == "throw-fake-exception")), Times.Once);
+            ((CardPaymentRequestedTestEvent)e).FirstName == "throw-fake-exception"), It.IsAny<CancellationToken>()), Times.Once);
         _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Warning);
     }
 
@@ -109,7 +109,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
     {
         // Arrange (REL-SAGA-002 review M-c): a delivery tag only means something on its own channel,
         // so a set-up retry that replaced the bus's consumer channel must not receive the ack.
-        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).Returns(Task.CompletedTask);
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         var deliveringChannel = new Mock<IChannel>();
         var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
         using var bus = CreateBus();
@@ -125,7 +125,69 @@ public sealed class RabbitMQEventBusTests : IDisposable
     public async Task OnMessageReceived_When_HandlerThrows_Then_DeadLettersAndAcksOnTheChannelThatDeliveredIt()
     {
         // Arrange
-        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>())).ThrowsAsync(new InvalidOperationException("boom"));
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("boom"));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_Delivered_Then_TheHandlerGetsTheStoppingToken()
+    {
+        // Arrange - REFACTOR-CONFIG-001: not CancellationToken.None, so a shutdown can stop it.
+        CancellationToken received = default;
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<IntegrationEvent, CancellationToken>((_, token) => received = token)
+            .Returns(Task.CompletedTask);
+        using var bus = CreateBus();
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+        await bus.StopAsync(CancellationToken.None);
+
+        // Assert
+        received.CanBeCanceled.ShouldBeTrue();
+        received.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_StoppedWhileHandling_Then_NeitherAcksNorDeadLetters()
+    {
+        // Arrange - the unacked message is redelivered when the channel closes; dead-lettering it
+        // would lose it to a restart.
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IntegrationEvent _, CancellationToken token) =>
+            {
+                await bus.StopAsync(CancellationToken.None);
+                token.ThrowIfCancellationRequested();
+            });
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        deliveringChannel.Verify(c => c.BasicAckAsync(It.IsAny<ulong>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        deliveringChannel.Verify(c => c.BasicPublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_TheHandlerTimesOutOnItsOwn_Then_DeadLettersAsBefore()
+    {
+        // Arrange - a cancellation that is not the shutdown is an ordinary failure.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("HTTP timeout"));
         var deliveringChannel = new Mock<IChannel>();
         var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
         using var bus = CreateBus();

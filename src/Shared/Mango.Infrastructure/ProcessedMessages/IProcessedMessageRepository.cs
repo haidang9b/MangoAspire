@@ -7,7 +7,7 @@
 /// </summary>
 public interface IProcessedMessageRepository
 {
-    Task<bool> ExistsAsync(Guid id);
+    Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Records the message as processed, in the current transaction. Returns <see langword="false"/>

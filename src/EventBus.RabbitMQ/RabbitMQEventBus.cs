@@ -550,12 +550,20 @@ public sealed class RabbitMQEventBus(
         var channel = (sender as IAsyncBasicConsumer)?.Channel;
         try
         {
-            await ProcessEventAsync(eventName, message);
+            // The stopping token reaches the handler, so a shutdown stops the work in progress.
+            await ProcessEventAsync(eventName, message, _stopping.Token);
 
             if (channel != null)
             {
                 await channel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false);
             }
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            // Stopped mid-handler: neither ack nor dead-letter. The broker redelivers an unacked
+            // message when its channel closes, and the handlers are idempotent; dead-lettering it here
+            // would turn every restart into lost messages.
+            logger.LogInformation("Stopping: {EventName} was left unacknowledged for redelivery", eventName);
         }
         catch (Exception ex)
         {
@@ -626,7 +634,7 @@ public sealed class RabbitMQEventBus(
         }
     }
 
-    private async Task ProcessEventAsync(string eventName, string message)
+    private async Task ProcessEventAsync(string eventName, string message, CancellationToken cancellationToken)
     {
         if (logger.IsEnabled(LogLevel.Trace))
         {
@@ -653,7 +661,7 @@ public sealed class RabbitMQEventBus(
 
         // Get the handler using the event type as the key
         var handler = scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventHandler>(eventType);
-        await handler.HandleAsync(integrationEvent);
+        await handler.HandleAsync(integrationEvent, cancellationToken);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",

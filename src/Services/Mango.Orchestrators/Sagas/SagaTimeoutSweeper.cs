@@ -84,7 +84,7 @@ public sealed class SagaTimeoutSweeper(
                 // A scope per saga: a lost race clears that scope's change tracker, outbox rows included.
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var orchestrator = scope.ServiceProvider.GetRequiredService<ICheckoutSagaOrchestrator>();
-                if (await orchestrator.TimeOutAsync(sagaId, stuckSince))
+                if (await orchestrator.TimeOutAsync(sagaId, stuckSince, cancellationToken))
                 {
                     compensated++;
                 }

@@ -8,11 +8,11 @@ namespace Mango.Infrastructure.ProcessedMessages;
 public class ProcessedMessageRepository<TDbContext>(TDbContext dbContext) : IProcessedMessageRepository
     where TDbContext : DbContext
 {
-    public async Task<bool> ExistsAsync(Guid id)
+    public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Id only, like the primary key that TryCreateAsync's ON CONFLICT targets.
         return await dbContext.Set<ProcessedMessage>()
-            .AnyAsync(m => m.Id == id);
+            .AnyAsync(m => m.Id == id, cancellationToken);
     }
 
     public async Task<bool> TryCreateAsync(Guid id, string typeName, CancellationToken cancellationToken = default)

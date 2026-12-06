@@ -36,12 +36,12 @@ public class CheckoutSagaOrchestrator(
 
     #region Saga Entry Point
 
-    public async Task StartAsync(CartCheckedOutEvent @event)
+    public async Task StartAsync(CartCheckedOutEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Starting checkout saga for Cart: {CartId}, User: {UserId}",
             @event.CartId, @event.UserId);
 
-        var existing = await sagaRepository.FindBySourceEventIdAsync(@event.Id);
+        var existing = await sagaRepository.FindBySourceEventIdAsync(@event.Id, cancellationToken);
         if (existing is not null)
         {
             // Its CreateOrderCommand was committed with it, so the outbox delivers it.
@@ -64,10 +64,10 @@ public class CheckoutSagaOrchestrator(
         await outbox.EnqueueAsync(new CreateOrderCommand(saga.Id, saga.CartId, @event)
         {
             Id = SagaCommandId.For(saga.Id, SagaCommandId.CreateOrder)
-        });
+        }, cancellationToken);
 
         // A refused start discards the command enqueued above along with the saga.
-        if (!await sagaRepository.TryStartAsync(saga))
+        if (!await sagaRepository.TryStartAsync(saga, cancellationToken))
         {
             logger.LogInformation(
                 "Ignoring duplicate checkout for Cart: {CartId}, Event: {EventId}: a saga already exists for this event, or a running or completed one for this cart",
@@ -82,7 +82,7 @@ public class CheckoutSagaOrchestrator(
 
     #region Happy Path Handlers
 
-    public async Task OnOrderCreatedAsync(OrderCreatedEvent @event)
+    public async Task OnOrderCreatedAsync(OrderCreatedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Order created for Saga: {SagaId}, Order: {OrderId}",
             @event.CorrelationId, @event.OrderId);
@@ -105,7 +105,7 @@ public class CheckoutSagaOrchestrator(
                     Id = SagaCommandId.For(saga.Id, SagaCommandId.ReserveStock),
                     CorrelationId = saga.Id,
                     Items = stockItems
-                });
+                }, cancellationToken);
             },
             afterTimeout: async saga =>
             {
@@ -119,12 +119,13 @@ public class CheckoutSagaOrchestrator(
                 saga.OrderId = @event.OrderId;
                 logger.LogWarning("Saga {SagaId}: order {OrderId} was created after the saga timed out; cancelling it",
                     saga.Id, @event.OrderId);
-                await EnqueueCancelOrderAsync(saga, LateOrderReason);
+                await EnqueueCancelOrderAsync(saga, LateOrderReason, cancellationToken);
                 return true;
-            });
+            },
+            cancellationToken: cancellationToken);
     }
 
-    public async Task OnStockReservedAsync(StockReservedEvent @event)
+    public async Task OnStockReservedAsync(StockReservedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Stock reserved for Saga: {SagaId}", @event.CorrelationId);
 
@@ -142,7 +143,7 @@ public class CheckoutSagaOrchestrator(
                     {
                         // In the step, not the chooser, so a replay (which enqueues nothing) logs nothing.
                         logger.LogWarning("Saga {SagaId}: no payment token (started before SEC-PCI-001); compensating", saga.Id);
-                        return EnqueuePaymentCompensationAsync(saga, MissingPaymentTokenReason);
+                        return EnqueuePaymentCompensationAsync(saga, MissingPaymentTokenReason, cancellationToken);
                     });
                 }
 
@@ -166,7 +167,7 @@ public class CheckoutSagaOrchestrator(
                     )
                     {
                         Id = SagaCommandId.For(saga.Id, SagaCommandId.CreatePayment)
-                    });
+                    }, cancellationToken);
                 });
             },
             afterTimeout: async saga =>
@@ -174,18 +175,19 @@ public class CheckoutSagaOrchestrator(
                 // A timeout in OrderCreated cancelled the order but could not know whether stock was
                 // reserved; now it is, so give it back. Already in the outbox (the timeout in
                 // StockReserved, or an earlier delivery): a replay changes nothing.
-                if (await sagaRepository.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock)) is not null)
+                if (await sagaRepository.FindCommandStateAsync(SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock), cancellationToken) is not null)
                 {
                     return false;
                 }
 
                 logger.LogWarning("Saga {SagaId}: stock was reserved after the saga timed out; releasing it", saga.Id);
-                await EnqueueReleaseStockAsync(saga, DeserializeContext(saga.ContextData));
+                await EnqueueReleaseStockAsync(saga, DeserializeContext(saga.ContextData), cancellationToken);
                 return true;
-            });
+            },
+            cancellationToken: cancellationToken);
     }
 
-    public async Task OnPaymentSucceededAsync(PaymentSucceededEvent @event)
+    public async Task OnPaymentSucceededAsync(PaymentSucceededEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Payment succeeded for Saga: {SagaId}", @event.CorrelationId);
 
@@ -198,7 +200,7 @@ public class CheckoutSagaOrchestrator(
                 await outbox.EnqueueAsync(new CompleteOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault())
                 {
                     Id = SagaCommandId.For(saga.Id, SagaCommandId.CompleteOrder)
-                });
+                }, cancellationToken);
             },
             afterTimeout: saga =>
             {
@@ -207,17 +209,19 @@ public class CheckoutSagaOrchestrator(
                 logger.LogError("Saga {SagaId}: payment succeeded after the saga timed out and order {OrderId} was cancelled; refund the customer by hand",
                     saga.Id, saga.OrderId);
                 return Task.FromResult(false);
-            });
+            },
+            cancellationToken: cancellationToken);
     }
 
-    public async Task OnOrderCompletedAsync(OrderCompletedEvent @event)
+    public async Task OnOrderCompletedAsync(OrderCompletedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Order completed for Saga: {SagaId}, Order: {OrderId}",
             @event.CorrelationId, @event.OrderId);
 
         var completed = await TransitionAsync(@event.CorrelationId, nameof(OrderCompletedEvent),
             OrderStatus.CompletingOrder, OrderStatus.Completed,
-            enqueueCommands: _ => Task.CompletedTask);
+            enqueueCommands: _ => Task.CompletedTask,
+            cancellationToken: cancellationToken);
 
         if (completed)
         {
@@ -229,7 +233,7 @@ public class CheckoutSagaOrchestrator(
 
     #region Compensation Handlers
 
-    public async Task OnStockFailedAsync(StockReservationFailedEvent @event)
+    public async Task OnStockFailedAsync(StockReservationFailedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogWarning("Stock reservation failed for Saga: {SagaId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
@@ -238,19 +242,21 @@ public class CheckoutSagaOrchestrator(
             OrderStatus.OrderCreated, OrderStatus.StockReservedFailed,
             enqueueCommands: async saga =>
             {
-                await EnqueueCancelOrderAsync(saga, @event.Reason);
-                await EnqueueCheckoutFailedAsync(saga, DeserializeContext(saga.ContextData), @event.Reason);
-            });
+                await EnqueueCancelOrderAsync(saga, @event.Reason, cancellationToken);
+                await EnqueueCheckoutFailedAsync(saga, DeserializeContext(saga.ContextData), @event.Reason, cancellationToken);
+            },
+            cancellationToken: cancellationToken);
     }
 
-    public async Task OnPaymentFailedAsync(PaymentFailedEvent @event)
+    public async Task OnPaymentFailedAsync(PaymentFailedEvent @event, CancellationToken cancellationToken)
     {
         logger.LogWarning("Payment failed for Saga: {SagaId}, Reason: {Reason}",
             @event.CorrelationId, @event.Reason);
 
         var compensated = await TransitionAsync(@event.CorrelationId, nameof(PaymentFailedEvent),
             OrderStatus.StockReserved, OrderStatus.PaymentFailed,
-            enqueueCommands: saga => EnqueuePaymentCompensationAsync(saga, @event.Reason));
+            enqueueCommands: saga => EnqueuePaymentCompensationAsync(saga, @event.Reason, cancellationToken),
+            cancellationToken: cancellationToken);
 
         if (compensated)
         {
@@ -262,16 +268,16 @@ public class CheckoutSagaOrchestrator(
     /// Enqueues the payment-failure compensation: release the stock, cancel the order, give the cart
     /// back.
     /// </summary>
-    private async Task EnqueuePaymentCompensationAsync(CheckoutSagaState saga, string reason)
+    private async Task EnqueuePaymentCompensationAsync(CheckoutSagaState saga, string reason, CancellationToken cancellationToken)
     {
         var context = DeserializeContext(saga.ContextData);
 
-        await EnqueueReleaseStockAsync(saga, context);
-        await EnqueueCancelOrderAsync(saga, reason);
-        await EnqueueCheckoutFailedAsync(saga, context, reason);
+        await EnqueueReleaseStockAsync(saga, context, cancellationToken);
+        await EnqueueCancelOrderAsync(saga, reason, cancellationToken);
+        await EnqueueCheckoutFailedAsync(saga, context, reason, cancellationToken);
     }
 
-    private async Task EnqueueReleaseStockAsync(CheckoutSagaState saga, CartCheckedOutEvent? context)
+    private async Task EnqueueReleaseStockAsync(CheckoutSagaState saga, CartCheckedOutEvent? context, CancellationToken cancellationToken)
     {
         var stockItems = context?.CartDetails.Select(cd => new ReleaseProductStockCommand.StockItem
         {
@@ -285,23 +291,23 @@ public class CheckoutSagaOrchestrator(
             Id = SagaCommandId.For(saga.Id, SagaCommandId.ReleaseStock),
             CorrelationId = saga.Id,
             Items = stockItems
-        });
+        }, cancellationToken);
     }
 
-    private async Task EnqueueCancelOrderAsync(CheckoutSagaState saga, string reason)
+    private async Task EnqueueCancelOrderAsync(CheckoutSagaState saga, string reason, CancellationToken cancellationToken)
     {
         logger.LogInformation("Saga {SagaId}: Publishing CancelOrderCommand", saga.Id);
         await outbox.EnqueueAsync(new CancelOrderCommand(saga.Id, saga.OrderId.GetValueOrDefault(), reason)
         {
             Id = SagaCommandId.For(saga.Id, SagaCommandId.CancelOrder)
-        });
+        }, cancellationToken);
     }
 
     /// <summary>
     /// Enqueues <see cref="CheckoutFailedEvent"/>, so ShoppingCart restores the cart that checkout
     /// deleted. Every failure transition sends it, once per saga (deterministic id).
     /// </summary>
-    private async Task EnqueueCheckoutFailedAsync(CheckoutSagaState saga, CartCheckedOutEvent? context, string reason)
+    private async Task EnqueueCheckoutFailedAsync(CheckoutSagaState saga, CartCheckedOutEvent? context, string reason, CancellationToken cancellationToken)
     {
         logger.LogInformation("Saga {SagaId}: Publishing CheckoutFailedEvent", saga.Id);
         await outbox.EnqueueAsync(new CheckoutFailedEvent
@@ -316,18 +322,18 @@ public class CheckoutSagaOrchestrator(
                 .ToList() ?? [],
             Reason = reason,
             CheckedOutAt = context is { CreationDate: var checkedOutAt } && checkedOutAt != default ? checkedOutAt : null
-        });
+        }, cancellationToken);
     }
 
     #endregion
 
     #region Timeout
 
-    public async Task<bool> TimeOutAsync(Guid sagaId, DateTime stuckSince)
+    public async Task<bool> TimeOutAsync(Guid sagaId, DateTime stuckSince, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var saga = await GetSagaAsync(sagaId);
+            var saga = await GetSagaAsync(sagaId, cancellationToken);
 
             // Re-checked on every attempt: a reply, another instance's sweep or a lost race may have
             // moved the saga on since the sweep read it. Statuses never repeat, so a saga still in its
@@ -347,7 +353,7 @@ public class CheckoutSagaOrchestrator(
                 // first, so it would otherwise go out before the compensation and, say, charge a saga
                 // already compensated. While a relay is publishing it, wait for the next sweep.
                 var step = AwaitedStep(stuckIn);
-                var discard = await sagaRepository.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, step));
+                var discard = await sagaRepository.DiscardUnsentCommandAsync(SagaCommandId.For(saga.Id, step), cancellationToken);
                 awaitedCommand = discard.Outcome;
                 if (awaitedCommand == UnsentCommand.BeingPublished)
                 {
@@ -364,14 +370,14 @@ public class CheckoutSagaOrchestrator(
                 }
 
                 saga.StatusId = OrderStatus.TimedOut;
-                await EnqueueTimeoutCompensationAsync(saga, stuckIn);
+                await EnqueueTimeoutCompensationAsync(saga, stuckIn, cancellationToken);
             }
 
             try
             {
                 // For CompletingOrder this saves only UpdatedDate, so the saga is reported again one
                 // timeout later rather than on every sweep.
-                await sagaRepository.SaveAsync(saga);
+                await sagaRepository.SaveAsync(saga, cancellationToken);
             }
             catch (DbUpdateConcurrencyException) when (attempt < MaxTransitionAttempts)
             {
@@ -423,23 +429,23 @@ public class CheckoutSagaOrchestrator(
     /// StockReservedEvent arrived: in OrderCreated the reservation may never have happened, and
     /// releasing it would invent stock (a late StockReservedEvent releases it, see OnStockReservedAsync).
     /// </summary>
-    private async Task EnqueueTimeoutCompensationAsync(CheckoutSagaState saga, OrderStatus stuckIn)
+    private async Task EnqueueTimeoutCompensationAsync(CheckoutSagaState saga, OrderStatus stuckIn, CancellationToken cancellationToken)
     {
         var context = DeserializeContext(saga.ContextData);
         var reason = $"Checkout timed out waiting in {stuckIn}";
 
         if (stuckIn == OrderStatus.StockReserved)
         {
-            await EnqueueReleaseStockAsync(saga, context);
+            await EnqueueReleaseStockAsync(saga, context, cancellationToken);
         }
 
         // In Started the saga has no order yet; a late OrderCreatedEvent cancels it (OnOrderCreatedAsync).
         if (saga.OrderId is not null)
         {
-            await EnqueueCancelOrderAsync(saga, reason);
+            await EnqueueCancelOrderAsync(saga, reason, cancellationToken);
         }
 
-        await EnqueueCheckoutFailedAsync(saga, context, reason);
+        await EnqueueCheckoutFailedAsync(saga, context, reason, cancellationToken);
     }
 
     #endregion
@@ -466,9 +472,10 @@ public class CheckoutSagaOrchestrator(
         OrderStatus expected,
         OrderStatus next,
         Func<CheckoutSagaState, Task> enqueueCommands,
+        CancellationToken cancellationToken,
         Action<CheckoutSagaState>? apply = null,
         Func<CheckoutSagaState, Task<bool>>? afterTimeout = null)
-        => TransitionAsync(correlationId, trigger, expected, _ => new SagaStep(next, enqueueCommands), apply, afterTimeout);
+        => TransitionAsync(correlationId, trigger, expected, _ => new SagaStep(next, enqueueCommands), cancellationToken, apply, afterTimeout);
 
     /// <summary>
     /// As above, for a step whose result depends on the saga: <paramref name="chooseStep"/> picks the
@@ -479,12 +486,13 @@ public class CheckoutSagaOrchestrator(
         string trigger,
         OrderStatus expected,
         Func<CheckoutSagaState, SagaStep> chooseStep,
+        CancellationToken cancellationToken,
         Action<CheckoutSagaState>? apply = null,
         Func<CheckoutSagaState, Task<bool>>? afterTimeout = null)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var saga = await GetSagaAsync(correlationId);
+            var saga = await GetSagaAsync(correlationId, cancellationToken);
             if (saga.StatusId == OrderStatus.TimedOut && afterTimeout is not null)
             {
                 if (!await afterTimeout(saga))
@@ -518,7 +526,7 @@ public class CheckoutSagaOrchestrator(
 
             try
             {
-                await sagaRepository.SaveAsync(saga);
+                await sagaRepository.SaveAsync(saga, cancellationToken);
                 return true;
             }
             catch (DbUpdateConcurrencyException) when (attempt < MaxTransitionAttempts)
@@ -529,9 +537,9 @@ public class CheckoutSagaOrchestrator(
         }
     }
 
-    private async Task<CheckoutSagaState> GetSagaAsync(Guid correlationId)
+    private async Task<CheckoutSagaState> GetSagaAsync(Guid correlationId, CancellationToken cancellationToken)
     {
-        var saga = await sagaRepository.GetAsync(correlationId);
+        var saga = await sagaRepository.GetAsync(correlationId, cancellationToken);
         if (saga == null)
         {
             logger.LogError("Saga not found: {CorrelationId}", correlationId);

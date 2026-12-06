@@ -25,13 +25,28 @@ public class OrderCancelledEventHandlerTests
         var handler = new OrderCancelledEventHandler(_senderMock.Object, NullLogger<OrderCancelledEventHandler>.Instance);
 
         // Act
-        await handler.HandleAsync(@event);
+        await handler.HandleAsync(@event, CancellationToken.None);
 
         // Assert - the event id is what IdentifiedBehavior de-duplicates a redelivery on.
         sent.ShouldNotBeNull();
         sent.Id.ShouldBe(@event.Id);
         sent.CartId.ShouldBe(cartId);
         sent.CouponCode.ShouldBe("SAVE10");
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_GivenTheConsumerToken_Then_PassesItToTheMediator()
+    {
+        // Arrange - REFACTOR-CONFIG-001: a shutdown cancels the release in progress.
+        var @event = new OrderCancelledEvent(Guid.NewGuid(), Guid.NewGuid()) { CartId = Guid.NewGuid(), CouponCode = "SAVE10" };
+        var handler = new OrderCancelledEventHandler(_senderMock.Object, NullLogger<OrderCancelledEventHandler>.Instance);
+        using var consumerStopping = new CancellationTokenSource();
+
+        // Act
+        await handler.HandleAsync(@event, consumerStopping.Token);
+
+        // Assert
+        _senderMock.Verify(s => s.SendAsync(It.IsAny<ReleaseCouponRedemption.Command>(), consumerStopping.Token), Times.Once);
     }
 
     [Theory]
@@ -49,7 +64,7 @@ public class OrderCancelledEventHandlerTests
         var handler = new OrderCancelledEventHandler(_senderMock.Object, NullLogger<OrderCancelledEventHandler>.Instance);
 
         // Act
-        await handler.HandleAsync(@event);
+        await handler.HandleAsync(@event, CancellationToken.None);
 
         // Assert
         _senderMock.Verify(s => s.SendAsync(It.IsAny<ReleaseCouponRedemption.Command>(), It.IsAny<CancellationToken>()), Times.Never);

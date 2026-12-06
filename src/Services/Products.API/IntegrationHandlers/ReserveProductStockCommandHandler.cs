@@ -8,7 +8,7 @@ public class ReserveProductStockCommandHandler(
     ILogger<ReserveProductStockCommandHandler> logger
 ) : IIntegrationEventHandler<ReserveProductStockCommand>
 {
-    public async Task HandleAsync(ReserveProductStockCommand @event)
+    public async Task HandleAsync(ReserveProductStockCommand @event, CancellationToken cancellationToken)
     {
         logger.LogInformation("Handling ReserveProductStockCommand: {CorrelationId}", @event.CorrelationId);
 
@@ -17,6 +17,6 @@ public class ReserveProductStockCommandHandler(
             Id = @event.Id,
             CorrelationId = @event.CorrelationId,
             Items = @event.Items.Select(i => new ReserveProductStock.Command.StockItem(i.ProductId, i.Quantity))
-        });
+        }, cancellationToken);
     }
 }

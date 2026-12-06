@@ -218,7 +218,7 @@ public sealed class ServiceBusEventBus(
             SetActivityContext(activity, args.EntityPath, "consume");
             var handler = scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventHandler>(handlerKey);
 
-            await handler.HandleAsync(integrationEvent);
+            await handler.HandleAsync(integrationEvent, args.CancellationToken);
 
             await args.CompleteMessageAsync(message);
         }

@@ -27,23 +27,23 @@ public class CatalogTypeCdcEventHandler : IIntegrationEventHandler<CatalogTypeCd
         _logger = logger;
     }
 
-    public async Task HandleAsync(CatalogTypeCdcEvent cdcEvent)
+    public async Task HandleAsync(CatalogTypeCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         if (cdcEvent.IsDeleted)
         {
-            await HandleDeleteAsync(cdcEvent);
+            await HandleDeleteAsync(cdcEvent, cancellationToken);
         }
         else
         {
-            await HandleUpsertAsync(cdcEvent);
+            await HandleUpsertAsync(cdcEvent, cancellationToken);
         }
     }
 
-    private async Task HandleUpsertAsync(CatalogTypeCdcEvent cdcEvent)
+    private async Task HandleUpsertAsync(CatalogTypeCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var category = await _dbContext.ProductCategories
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(c => c.Id == cdcEvent.CatalogTypeId);
+            .FirstOrDefaultAsync(c => c.Id == cdcEvent.CatalogTypeId, cancellationToken);
 
         if (category is null)
         {
@@ -82,20 +82,21 @@ public class CatalogTypeCdcEventHandler : IIntegrationEventHandler<CatalogTypeCd
             VectorSourceType.ProductCategory,
             category.Id.ToString(),
             $"Menu category: {category.Name}",
-            new { category.Name });
+            new { category.Name },
+            cancellationToken);
 
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
     /// Tombstones the mirror row rather than deleting it, so the LSN watermark survives and a
     /// replayed older record cannot resurrect the category.
     /// </summary>
-    private async Task HandleDeleteAsync(CatalogTypeCdcEvent cdcEvent)
+    private async Task HandleDeleteAsync(CatalogTypeCdcEvent cdcEvent, CancellationToken cancellationToken)
     {
         var category = await _dbContext.ProductCategories
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(c => c.Id == cdcEvent.CatalogTypeId);
+            .FirstOrDefaultAsync(c => c.Id == cdcEvent.CatalogTypeId, cancellationToken);
 
         if (category is null)
         {
@@ -115,8 +116,8 @@ public class CatalogTypeCdcEventHandler : IIntegrationEventHandler<CatalogTypeCd
         category.SourceLsn = cdcEvent.SourceLsn;
         category.SourceTimestamp = cdcEvent.SourceTimestamp;
 
-        await _vectorIndexer.RemoveAsync(VectorSourceType.ProductCategory, cdcEvent.CatalogTypeId.ToString());
-        await _dbContext.SaveChangesAsync();
+        await _vectorIndexer.RemoveAsync(VectorSourceType.ProductCategory, cdcEvent.CatalogTypeId.ToString(), cancellationToken: cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation("CDC: deleted category {CategoryId}", cdcEvent.CatalogTypeId);
     }
