@@ -217,15 +217,18 @@ test.describe('a refused renewal ends the session (AC-3, AC-19)', () => {
     test('a refused renewal on a protected page signs in again and comes back to it', async ({ page }) => {
         await rejectTokenAtGateway(page, oidcUser('customer').access_token);
         await onRefreshToken(page, route => route.fulfill(refusal('invalid_grant')));
-        // Set up before the visit: the sign-in passes through /callback on its way back.
-        const backFromSignIn = page.waitForURL(/\/callback\?/, { timeout: 30_000 });
+        // Waits on the request, not on a navigation: the guard's sign-in redirect aborts the /orders
+        // load (and the dev build's StrictMode starts that redirect twice, aborting the first), and
+        // an aborted navigation fails a navigation wait.
+        const backFromSignIn = page.waitForRequest(
+            request => request.url().startsWith(`${spaOrigin}/callback?`), { timeout: 30_000 });
 
-        await page.goto('/orders');
+        await page.goto('/orders', { waitUntil: 'commit' });
 
         // The guard signs in again (silently, through the identity provider's session cookie) and
-        // returns to /orders, where the new token loads the orders.
+        // returns to /orders, where the new token, which the gateway accepts, loads the orders.
         await backFromSignIn;
-        await expect(page).toHaveURL(/\/orders$/);
+        await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
         await expect(page.getByRole('heading', { name: 'Your Orders' })).toBeVisible();
         await expect(page.locator('.error-banner')).toHaveCount(0);
     });
@@ -287,7 +290,8 @@ test.describe('chat renewal, on its own sign-in (AC-8)', () => {
         await page.getByPlaceholder('Type your message...').fill('Hi');
         await page.locator('.chat-input-area button[type="submit"]').click();
 
-        await expect(page.locator('.chat-msg--assistant .chat-msg__bubble').last()).toHaveText('Hello from the e2e test');
+        // By text, not position: the chat history (real, possibly with earlier replies) loads in parallel.
+        await expect(page.locator('.chat-msg--assistant .chat-msg__bubble', { hasText: 'Hello from the e2e test' })).toBeVisible();
         expect(sentWith, 'chat requests').toHaveLength(2);
         expect(sentWith[1], 'the retry carries the renewed token').not.toBe(sentWith[0]);
         expect(renewals, 'refresh-token requests').toHaveLength(1);
