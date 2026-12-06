@@ -37,4 +37,29 @@ public class RefitClientRegistrationTests
         // Generated implementations live under Refit.Implementation; a reflection proxy would not.
         client.GetType().FullName.ShouldNotBeNull().ShouldStartWith("Refit.Implementation");
     }
+
+    [Fact]
+    public void AddServices_When_CouponsApiUrlIsConfigured_Then_TheClientUsesTheValidatedValue()
+    {
+        // Arrange - REFACTOR-CONFIG-001: the base address comes from IOptions<ServiceUrlsOptions>,
+        // the instance the startup validation checked, not from a second raw read.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:shoppingcartdb"] = "Host=localhost;Database=shoppingcartdb",
+                ["ServiceUrls:CouponsApi"] = "https://coupons.test",
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddServices(configuration);
+        using var provider = services.BuildServiceProvider();
+
+        // Act
+        var httpClient = provider.GetRequiredService<IHttpClientFactory>()
+            .CreateClient(Refit.UniqueName.ForType<ICouponsApi>());
+
+        // Assert
+        httpClient.BaseAddress.ShouldBe(new Uri("https://coupons.test"));
+    }
 }
