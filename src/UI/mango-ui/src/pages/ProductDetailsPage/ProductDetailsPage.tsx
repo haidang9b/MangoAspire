@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useApi, useFetch, useAuth, useCart } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS, ROUTES } from '@/constants';
@@ -22,7 +23,7 @@ export function ProductDetailsPage() {
         `${CACHE_KEYS.PRODUCTS}-${id}`,
         async () => {
             const result = await productsService.fetchProductById(id!);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('products.notFound'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'products.notFound');
             return result.data;
         },
         { enabled: !!id }

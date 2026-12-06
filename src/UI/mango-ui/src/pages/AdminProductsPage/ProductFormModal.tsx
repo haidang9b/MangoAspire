@@ -5,7 +5,7 @@ import { TextBox, SelectBox, Modal } from '@/components';
 import { useTranslation } from 'react-i18next';
 import { EMPTY_FORM, productToForm, type FormState } from './ProductFormHelpers';
 import type { Product, CatalogType } from '@/types/product';
-import type { ResultModel } from '@/types';
+import type { ResultModel, UiMessage } from '@/types';
 import type { CreateProductRequest, UpdateProductRequest } from '@/api/productsApi';
 
 export interface ProductFormModalProps {
@@ -20,7 +20,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
     const { t } = useTranslation();
     const [form, setForm] = useState<FormState>(editing ? productToForm(editing) : EMPTY_FORM);
     const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
 
     const set = (field: keyof FormState) => (
         e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -61,7 +61,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
             }
 
             if (result.isError) {
-                setError(result.errorMessage ?? t('common.error'));
+                setError({ text: result.errorMessage, key: 'common.error' });
             } else {
                 onSaved();
             }
@@ -69,9 +69,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
             // Products.API refuses invalid input (e.g. markup in the description) with a 400 whose
             // ResultModel body carries the reason; anything else keeps the generic message.
             const apiMessage = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
-            setError(typeof apiMessage === 'string' && apiMessage.trim() !== ''
-                ? apiMessage
-                : t('common.error'));
+            setError({ text: typeof apiMessage === 'string' ? apiMessage.trim() : undefined, key: 'common.error' });
         } finally {
             setSaving(false);
         }
@@ -156,7 +154,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
                     />
                 </div>
 
-                {error && <p className="form-error">⚠️ {error}</p>}
+                {error && <p className="form-error">⚠️ {error.text || t(error.key)}</p>}
             </form>
         </Modal>
     );

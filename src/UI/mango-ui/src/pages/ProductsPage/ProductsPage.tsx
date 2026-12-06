@@ -1,4 +1,5 @@
 import { useApi, useFetch, useProducts, useProductsSearchParams } from '@/hooks';
+import { LocalizedError } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { ProductCard, SearchBox, PageMetadata, Pagination } from '@/components';
 import { CACHE_KEYS, PAGE_SIZE_OPTIONS } from '@/constants';
@@ -27,7 +28,7 @@ export function ProductsPage() {
         CACHE_KEYS.CATALOG_TYPES,
         async () => {
             const result = await productsService.fetchCatalogTypes();
-            if (result.isError || !result.data) throw new Error(t('products.categoriesLoadFailed'));
+            if (result.isError || !result.data) throw new LocalizedError('products.categoriesLoadFailed');
             return result.data;
         }
     );

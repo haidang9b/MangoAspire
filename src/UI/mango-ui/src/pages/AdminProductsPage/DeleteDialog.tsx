@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApi } from '@/hooks/useApi';
 import type { Product } from '@/types/product';
+import type { UiMessage } from '@/types';
 
 export interface DeleteDialogProps {
     product: Product;
@@ -15,16 +16,16 @@ export function DeleteDialog({ product, onCancel, onDeleted }: DeleteDialogProps
     const { products: productsService } = useApi();
     const { t } = useTranslation();
     const [deleting, setDeleting] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
 
     const handleDelete = async () => {
         setDeleting(true);
         try {
             const result = await productsService.deleteProduct(product.id);
-            if (result.isError) setError(result.errorMessage ?? t('admin.deleteFailed'));
+            if (result.isError) setError({ text: result.errorMessage, key: 'admin.deleteFailed' });
             else onDeleted();
         } catch {
-            setError(t('common.connectionError'));
+            setError({ key: 'common.connectionError' });
         } finally {
             setDeleting(false);
         }
@@ -47,7 +48,7 @@ export function DeleteDialog({ product, onCancel, onDeleted }: DeleteDialogProps
         >
             <p className="delete-confirm__msg">{t('admin.deleteConfirm')}</p>
             <p className="delete-confirm__msg"><strong>{product.name}</strong></p>
-            {error && <p className="form-error">⚠️ {error}</p>}
+            {error && <p className="form-error">⚠️ {error.text || t(error.key)}</p>}
         </Modal>
     );
 }

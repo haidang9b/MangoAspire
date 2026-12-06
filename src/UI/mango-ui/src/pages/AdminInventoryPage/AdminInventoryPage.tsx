@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '@/hooks/useApi';
-import { useFetch } from '@/hooks/useFetch';
+import { fetchFailure, useFetch } from '@/hooks/useFetch';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS, ROUTES } from '@/constants';
 import type { StockLevels } from '@/types';
@@ -22,7 +22,7 @@ export function AdminInventoryPage() {
         CACHE_KEYS.STOCK_LEVELS,
         async () => {
             const result = await productsService.fetchStockLevels();
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('common.error'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'common.error');
             return result.data;
         },
         { ttl: 0 }

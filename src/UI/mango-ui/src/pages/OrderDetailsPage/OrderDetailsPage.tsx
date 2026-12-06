@@ -1,5 +1,6 @@
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useApi, useFetch } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { CACHE_KEYS, ROUTES } from '@/constants';
 import type { OrderDetailDto } from '@/types';
@@ -15,7 +16,7 @@ export function OrderDetailsPage() {
         `${CACHE_KEYS.ORDER_DETAILS}-${id}`,
         async () => {
             const result = await ordersService.fetchOrderById(id!);
-            if (result.isError) throw new Error(result.errorMessage || t('orders.loadDetailsFailed'));
+            if (result.isError) throw fetchFailure(result.errorMessage, 'orders.loadDetailsFailed');
             return result.data;
         },
         { enabled: !!id }

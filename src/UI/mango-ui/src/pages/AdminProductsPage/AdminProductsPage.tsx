@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useApi } from '@/hooks/useApi';
-import { useFetch } from '@/hooks/useFetch';
+import { LocalizedError, fetchFailure, useFetch } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, SearchBox, SelectBox, Pagination } from '@/components';
 import { ProductFormModal } from './ProductFormModal';
@@ -34,7 +34,7 @@ export function AdminProductsPage() {
         cacheKey,
         async () => {
             const result = await productsService.fetchProducts(pageIndex, pageSize, selectedType, search);
-            if (result.isError || !result.data) throw new Error(result.errorMessage ?? t('products.loadFailed'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'products.loadFailed');
             return result.data;
         }
     );
@@ -43,7 +43,7 @@ export function AdminProductsPage() {
         CACHE_KEYS.CATALOG_TYPES,
         async () => {
             const result = await productsService.fetchCatalogTypes();
-            if (result.isError || !result.data) throw new Error(t('products.categoriesLoadFailed'));
+            if (result.isError || !result.data) throw new LocalizedError('products.categoriesLoadFailed');
             return result.data;
         }
     );

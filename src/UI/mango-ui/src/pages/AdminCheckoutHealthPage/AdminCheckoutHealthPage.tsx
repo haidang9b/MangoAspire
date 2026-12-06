@@ -1,6 +1,7 @@
 import { useId, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi, useFetch } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { PageMetadata } from '@/components';
 import { CACHE_KEYS } from '@/constants';
 import type { CheckoutHealthDto } from '@/types';
@@ -30,7 +31,7 @@ export function AdminCheckoutHealthPage() {
         CACHE_KEYS.CHECKOUT_HEALTH,
         async () => {
             const result = await checkoutHealthService.fetchCheckoutHealth();
-            if (result.isError || !result.data) throw new Error(result.errorMessage || t('checkoutHealth.loadError'));
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'checkoutHealth.loadError');
             return result.data;
         }
     );

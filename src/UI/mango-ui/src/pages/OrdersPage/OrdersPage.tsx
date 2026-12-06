@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi, useFetch } from '@/hooks';
+import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, Pagination } from '@/components';
 import { CACHE_KEYS, ORDER_STATUS, PAGE_SIZE_OPTIONS, ROUTES } from '@/constants';
@@ -17,7 +18,7 @@ export function OrdersPage() {
         `${CACHE_KEYS.ORDERS}-${pageIndex}-${pageSize}`,
         async () => {
             const result = await ordersService.fetchOrders(pageIndex, pageSize);
-            if (result.isError) throw new Error(result.errorMessage || t('orders.loadFailed'));
+            if (result.isError) throw fetchFailure(result.errorMessage, 'orders.loadFailed');
             return result.data;
         }
     );

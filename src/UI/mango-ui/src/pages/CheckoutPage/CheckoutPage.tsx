@@ -6,7 +6,7 @@ import { useAuth, useCart, useApi } from '@/hooks';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, TextBox } from '@/components';
 import { ROUTES } from '@/constants';
-import type { CheckoutRequest, CartDetails, ResultModel } from '@/types';
+import type { CheckoutRequest, CartDetails, ResultModel, UiMessage } from '@/types';
 import './CheckoutPage.css';
 
 interface CheckoutFormData {
@@ -28,7 +28,7 @@ export function CheckoutPage() {
     const { t } = useTranslation();
 
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [submitError, setSubmitError] = useState<string | null>(null);
+    const [submitError, setSubmitError] = useState<UiMessage | null>(null);
 
     const {
         register,
@@ -77,13 +77,13 @@ export function CheckoutPage() {
             if (!result.isError) {
                 navigate(ROUTES.CONFIRMATION);
             } else {
-                setSubmitError(result.errorMessage || t('checkout.placeOrderFailed'));
+                setSubmitError({ text: result.errorMessage, key: 'checkout.placeOrderFailed' });
             }
         } catch (err) {
             // A refused checkout (400) says why, e.g. a coupon that covers the whole order, is used
             // up or has expired; show that rather than a generic failure.
             const reason = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
-            setSubmitError(reason || t('checkout.placeOrderError'));
+            setSubmitError({ text: reason, key: 'checkout.placeOrderError' });
         } finally {
             setIsSubmitting(false);
         }
@@ -97,7 +97,7 @@ export function CheckoutPage() {
             />
             <h1 className="checkout-page__title">{t('checkout.title')}</h1>
 
-            {submitError && <div className="checkout-error-alert">{submitError}</div>}
+            {submitError && <div className="checkout-error-alert">{submitError.text || t(submitError.key)}</div>}
 
             <form className="checkout-container" onSubmit={handleSubmit(onSubmit)}>
                 <section className="checkout-form">
