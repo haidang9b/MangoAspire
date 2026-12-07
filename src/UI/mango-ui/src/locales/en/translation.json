@@ -70,7 +70,10 @@
     "emptyHint": "Go add some delicious mangoes!",
     "orderDiscount": "Order Discount",
     "removeCoupon": "Remove Coupon",
-    "loadFailed": "Failed to load cart."
+    "loadFailed": "Failed to load cart.",
+    "addedToast": "Added {{quantity}} × {{name}} to your cart",
+    "addFailedToast": "Couldn't add to cart, please try again.",
+    "viewCart": "View cart"
   },
   "checkout": {
     "title": "Checkout",
