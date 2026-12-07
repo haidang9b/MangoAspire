@@ -49,7 +49,10 @@ interface ToastContextType {
 ```
 
 - A success toast closes after 3 s and an error toast after 5 s (`TOAST_DURATION_MS`). The timer
-  pauses while the toast is hovered or has focus, then restarts from the full time.
+  pauses while a mouse moves over the toast or it has focus, then restarts from the full time.
+  Movement is what counts (`pointermove` from a mouse, not `mouseenter`): a toast that appears
+  under a resting pointer, such as over the button just clicked, still closes, and a tap on a touch
+  screen doesn't pause it.
 - At most three toasts show at once (`MAX_TOASTS`). The newest is at the bottom, and a fourth
   replaces the oldest.
 - Success toasts have `role="status"` and error toasts `role="alert"`. The close button is labelled

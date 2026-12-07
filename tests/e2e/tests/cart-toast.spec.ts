@@ -179,6 +179,30 @@ test.describe('add-to-cart toast, signed in', () => {
         await expect(toasts(page)).toHaveCount(0);
     });
 
+    // A toast that appears under a pointer which hasn't moved (the shopper just clicked Add to Cart
+    // there) gets a mouseenter from the browser. Only real pointer movement may pause its timer.
+    test('closes on time when it appears under a resting pointer', async ({ page }) => {
+        await page.clock.install();
+        await openProduct(page, product);
+        await pauseClock(page);
+        const spot = await page.evaluate(() => ({
+            x: document.documentElement.clientWidth - 30 - 180,
+            y: document.documentElement.clientHeight - 104 - 20,
+        }));
+        await page.mouse.move(spot.x, spot.y);
+
+        // Pressed from the keyboard, so the pointer stays where the toast is about to appear.
+        await addButton(page).focus();
+        await page.keyboard.press('Enter');
+        await expect(toasts(page)).toHaveCount(1);
+        expect(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.toast'), spot)).toBe(true);
+        // Real time (the page clock is paused) for the browser to update hover for the new element.
+        await page.waitForTimeout(500);
+
+        await page.clock.runFor(3000);
+        await expect(toasts(page)).toHaveCount(0);
+    });
+
     test('stacks at most three toasts, newest at the bottom', async ({ page }) => {
         await answerAddToCart(page, accepted);
         await page.clock.install();

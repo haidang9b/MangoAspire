@@ -18,7 +18,9 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `ToastProvider`, which sits inside `BrowserRouter` so an action can be a router `<Link>`. The
   bottom-right corner belongs to `ChatPopup` (fixed 30px/30px, `z-index: 2000`), so the toast
   viewport sits above its button (`bottom: 104px`) at `z-index: 2100`. Reuse it for new
-  confirmations instead of inline success messages. Interpolate quantities as `{{quantity}}`, not
+  confirmations instead of inline success messages. The hover pause listens to `pointermove` from a
+  mouse, never `mouseenter`: the browser fires `mouseenter` on a toast that appears under a resting
+  pointer, which would pin it open over the button just clicked. Interpolate quantities as `{{quantity}}`, not
   `{{count}}`, which makes i18next look up plural keys. In e2e, measure a toast only after
   `element.getAnimations()` finish (the slide-in transform shifts `boundingBox`), and pause
   `page.clock` to test its timers.

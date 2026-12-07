@@ -57,21 +57,21 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   - [x] ~~Persistence: DbContext configuration and EF Core migration~~ — skipped: SPA-only change
   - [x] Frontend: React UI and api/ client calls (no api/ change: the toast reacts to `addToCart`'s result)
   - [x] ~~Sync TypeScript interfaces with backend DTOs~~ — skipped: no DTO changes
-- [ ] **Step 3 — Verification and quality**
+- [x] **Step 3 — Verification and quality**
   - [x] ~~Backend tests written and `dotnet test` passing~~ — skipped: no backend code changes
   - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: no C# changes
   - [x] E2E tests written: `tests/e2e/tests/cart-toast.spec.ts` (15 tests, typecheck passes)
   - [x] Run the e2e suite against this branch's stack and tick the ACs with its results: spec 15 passed (red first: 14 failed), full suite 96 passed, Duende
-  - [ ] Final whole-branch review
-- [ ] **Step 4 — Documentation, memory and completion**
+  - [x] Final whole-branch review: "with fixes", no Critical. Fixed the resting-pointer pin (Important 1) with a red-first e2e test; placement over the Add to Cart button and screen-reader announcement raised with the user; five minors deferred (listed in the hand-off).
+- [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs` with the implementation (`docs/frontend/components.md` → Toast, `docs/frontend/state-management.md`)
-  - [ ] Conventional commit created
+  - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` (`frontend-spa.md` → Toasts)
 
 ## Links
 - Branch: `feat/cart-add-toast`
-- Commits: `89b0bdb` (spec), `eb53f6d` (feature + e2e)
+- Commits: `89b0bdb` (spec), `eb53f6d` (feature + e2e), `10bd47d` (evidence, docs, memory), review fix (this branch's last commit)
 - PRs:
 - Files: `src/UI/mango-ui/src/context/ToastContext.tsx`, `context/ToastContextObject.ts`, `hooks/useToast.ts`, `components/Toast/`, `pages/ProductDetailsPage/ProductDetailsPage.tsx`, `App.tsx`, locales; `tests/e2e/tests/cart-toast.spec.ts`
 - Docs: `specs/cart-add-toast/`
@@ -94,6 +94,9 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   and `pauseAt` refuses a time in the past.
 - On a 1280×720 window the stack rises over the product page's Add to Cart button (two toasts cover
   most of it). It closes on its own or with ✕; raised with the user as a follow-up choice.
+- The browser fires `mouseenter` on an element that appears under a resting pointer. A hover pause
+  on `mouseenter` pinned a toast that appeared over the button just clicked; it listens to mouse
+  `pointermove` instead.
 
 ## Open Questions
 
@@ -110,3 +113,9 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   fixed on the way (whole-toast text, mid-animation box).
 - Task 2: full e2e suite 96 passed (Duende). Manual theme pass from screenshots in both themes.
   ACs and non-functional items ticked with evidence. Docs and memory updated.
+- Final review (fresh reviewer): "with fixes", no Critical. Fixed Important 1: a toast that
+  appeared under the resting pointer got `mouseenter`, never closed and took the next click. New
+  test `closes on time when it appears under a resting pointer` failed first (Expected 0, Received 1),
+  then passed after moving the pause to mouse `pointermove`; spec 16 passed, full suite 97 passed.
+  For the user: the stack covering the Add to Cart button on ~720–860px-tall windows, and a
+  screen-reader smoke test of the success announcement.

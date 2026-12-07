@@ -1,4 +1,4 @@
-import { useEffect, useState, type FocusEvent } from 'react';
+import { useEffect, useState, type FocusEvent, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { TOAST_DURATION_MS, type Toast } from '@/context/ToastContextObject';
@@ -37,12 +37,19 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
     };
 
+    // Not onMouseEnter: a toast that appears under a resting pointer (the shopper just clicked Add
+    // to Cart there) gets mouseenter without any movement and would never close. Only a mouse that
+    // moves over the toast pauses it; a tap on a touch screen doesn't.
+    const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+        if (e.pointerType === 'mouse') setHovered(true);
+    };
+
     return (
         <div
             className={`toast toast--${variant}`}
             role={variant === 'error' ? 'alert' : 'status'}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHovered(false)}
             onFocus={() => setFocused(true)}
             onBlur={handleBlur}
         >
