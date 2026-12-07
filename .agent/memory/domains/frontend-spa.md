@@ -13,7 +13,15 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   commands. End-to-end checks live in `tests/e2e` (Playwright, needs the running stack).
 - API client code lives in `src/UI/mango-ui/src/api/` and is consumed through hooks and components.
 - Reuse the existing contexts before adding a global: `AuthContext`, plus the cart, theme and
-  notification patterns.
+  toast contexts.
+- **Toasts** (CART-TOAST-001): `useToast().showToast({ message, variant?, action? })`, from
+  `ToastProvider`, which sits inside `BrowserRouter` so an action can be a router `<Link>`. The
+  bottom-right corner belongs to `ChatPopup` (fixed 30px/30px, `z-index: 2000`), so the toast
+  viewport sits above its button (`bottom: 104px`) at `z-index: 2100`. Reuse it for new
+  confirmations instead of inline success messages. Interpolate quantities as `{{quantity}}`, not
+  `{{count}}`, which makes i18next look up plural keys. In e2e, measure a toast only after
+  `element.getAnimations()` finish (the slide-in transform shifts `boundingBox`), and pause
+  `page.clock` to test its timers.
 - Localization is i18next / react-i18next, EN + VI (`docs/frontend/i18n.md`). State management is
   Context API + custom hooks — Redux was deliberately not adopted
   (`docs/frontend/state-management.md`).

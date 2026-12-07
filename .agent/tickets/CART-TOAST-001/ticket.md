@@ -46,36 +46,36 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
 - The SPA has no unit tests. The ACs rest on lint, build, the new e2e spec and one manual theme pass.
 
 ## Steps
-- [ ] **Step 1 — Business analysis and technical planning**
+- [x] **Step 1 — Business analysis and technical planning**
   - [x] Write `specs/cart-add-toast/` (analyze-requirement)
   - [x] Context search: identify backend and frontend touchpoints
   - [x] Write the technical blueprint above (`specs/cart-add-toast/plan.md`)
   - [x] Present clarifying questions to the user
   - [x] Blueprint approved by the user
-- [ ] **Step 2 — Implementation (full-stack)**
+- [x] **Step 2 — Implementation (full-stack)**
   - [x] ~~Backend slice: command/query, handler, validator, DTOs, route~~ — skipped: SPA-only change
   - [x] ~~Persistence: DbContext configuration and EF Core migration~~ — skipped: SPA-only change
-  - [ ] Frontend: React UI and api/ client calls
+  - [x] Frontend: React UI and api/ client calls (no api/ change: the toast reacts to `addToCart`'s result)
   - [x] ~~Sync TypeScript interfaces with backend DTOs~~ — skipped: no DTO changes
 - [ ] **Step 3 — Verification and quality**
   - [x] ~~Backend tests written and `dotnet test` passing~~ — skipped: no backend code changes
-  - [ ] `pnpm lint` and `pnpm build` passing for the SPA
+  - [x] `pnpm lint` and `pnpm build` passing for the SPA
   - [x] ~~Zero compiler warnings (fix-warnings)~~ — skipped: no C# changes
-  - [ ] E2E tests written: `tests/e2e/tests/cart-toast.spec.ts`
-  - [ ] Run the e2e suite against this branch's stack and tick the ACs with its results
+  - [x] E2E tests written: `tests/e2e/tests/cart-toast.spec.ts` (15 tests, typecheck passes)
+  - [x] Run the e2e suite against this branch's stack and tick the ACs with its results: spec 15 passed (red first: 14 failed), full suite 96 passed, Duende
   - [ ] Final whole-branch review
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the implementation
+  - [x] Sync `/docs` with the implementation (`docs/frontend/components.md` → Toast, `docs/frontend/state-management.md`)
   - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` (`frontend-spa.md` → Toasts)
 
 ## Links
 - Branch: `feat/cart-add-toast`
-- Commits:
+- Commits: `89b0bdb` (spec), `eb53f6d` (feature + e2e)
 - PRs:
-- Files:
+- Files: `src/UI/mango-ui/src/context/ToastContext.tsx`, `context/ToastContextObject.ts`, `hooks/useToast.ts`, `components/Toast/`, `pages/ProductDetailsPage/ProductDetailsPage.tsx`, `App.tsx`, locales; `tests/e2e/tests/cart-toast.spec.ts`
 - Docs: `specs/cart-add-toast/`
-- Memory:
+- Memory: `.agent/memory/domains/frontend-spa.md`
 
 ## Decisions
 - In-house `ToastProvider` + `useToast()`, not a toast library: no new dependency for one message,
@@ -87,6 +87,13 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   plural keys.
 
 ## Gotchas
+- A toast's `boundingBox` includes its slide-in transform: measured too early, x is off by up to 24px.
+  The e2e waits for `element.getAnimations()` to finish before measuring.
+- `toHaveText` on a whole toast includes the View cart link and the ✕; assert on `.toast__message`.
+- Timer tests pause `page.clock` from the page's own `Date.now()`: Node's clock can trail the page's,
+  and `pauseAt` refuses a time in the past.
+- On a 1280×720 window the stack rises over the product page's Add to Cart button (two toasts cover
+  most of it). It closes on its own or with ✕; raised with the user as a follow-up choice.
 
 ## Open Questions
 
@@ -98,3 +105,8 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   in conversation: an in-house provider, success toast with View cart, error toast, stacked above the
   chat button, EN + VI, e2e coverage. Branched `feat/cart-add-toast` from `origin/master` (`4cb7b1c`).
   Wrote `specs/cart-add-toast/`.
+- Task 1: wrote `cart-toast.spec.ts` first and ran it red (14 failed, signed-out test passing), then
+  the toast system and the page wiring; lint and build clean; spec 15 passed twice. Two test defects
+  fixed on the way (whole-toast text, mid-animation box).
+- Task 2: full e2e suite 96 passed (Duende). Manual theme pass from screenshots in both themes.
+  ACs and non-functional items ticked with evidence. Docs and memory updated.
