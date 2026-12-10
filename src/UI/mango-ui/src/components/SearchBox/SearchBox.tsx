@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import './SearchBox.css';
 
@@ -30,14 +30,18 @@ export const SearchBox = ({ value, onChange, placeholder, className = '' }: Sear
         setSent(null);
     }
 
+    // An effect event reads the latest onChange, so a parent re-render (a new onChange) does not
+    // restart the timer.
+    const report = useEffectEvent((query: string) => {
+        setSent(query);
+        onChange(query);
+    });
+
     useEffect(() => {
         if (text === value) return;
-        const timer = setTimeout(() => {
-            setSent(text);
-            onChange(text);
-        }, DEBOUNCE_MS);
+        const timer = setTimeout(() => report(text), DEBOUNCE_MS);
         return () => clearTimeout(timer);
-    }, [text, value, onChange]);
+    }, [text, value]);
 
     return (
         <div className={`search-box ${className}`}>

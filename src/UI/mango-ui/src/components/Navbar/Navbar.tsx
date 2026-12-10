@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth, useCart, useTheme } from '@/hooks';
 import { useTranslation } from 'react-i18next';
@@ -6,10 +7,26 @@ import { ROUTES } from '@/constants';
 import { Roles, hasRole } from '@/constants/roles';
 import './Navbar.css';
 
+/**
+ * The cart link and its count. Memoized and reading only the cart context, so the navbar's renders
+ * for auth changes (userinfo loads, token renewals) skip it.
+ */
+const CartBadge = memo(function CartBadge() {
+    const { cartCount } = useCart();
+
+    return (
+        <Link to={ROUTES.CART} className="navbar__cart" style={{ cursor: 'pointer', position: 'relative', marginRight: '20px', textDecoration: 'none' }}>
+            <span style={{ fontSize: '1.4rem' }}>🛒</span>
+            {cartCount > 0 && (
+                <span className="navbar__cart-count">{cartCount}</span>
+            )}
+        </Link>
+    );
+});
+
 export function Navbar() {
     const { user, userInfo, isLoading, login, logout } = useAuth();
     const { theme, toggleTheme } = useTheme();
-    const { cartCount } = useCart();
     const navigate = useNavigate();
     const { t } = useTranslation();
 
@@ -31,12 +48,7 @@ export function Navbar() {
                 {!isLoading && (
                     user ? (
                         <div className="navbar__user">
-                            <Link to={ROUTES.CART} className="navbar__cart" style={{ cursor: 'pointer', position: 'relative', marginRight: '20px', textDecoration: 'none' }}>
-                                <span style={{ fontSize: '1.4rem' }}>🛒</span>
-                                {cartCount > 0 && (
-                                    <span className="navbar__cart-count">{cartCount}</span>
-                                )}
-                            </Link>
+                            <CartBadge />
                             <Link to={ROUTES.ORDERS} className="navbar__link" style={{ marginRight: '15px' }}>
                                 {t('nav.orders')}
                             </Link>
