@@ -318,7 +318,7 @@ public class SagaRepositoryTests
 
         // Act
         var filter = dbContext.Model.FindEntityType(typeof(CheckoutSagaState))!.GetIndexes()
-            .Single(index => index.Properties.Single().Name == nameof(CheckoutSagaState.CartId))
+            .Single(index => index.IsUnique && index.Properties.Single().Name == nameof(CheckoutSagaState.CartId))
             .GetFilter();
 
         // Assert: a timed-out saga, like a failed one, lets its cart check out again.

@@ -69,7 +69,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] Plan approved by the user — the lead's delegation brief
 - [ ] **Step 2 — Execute**
   - [x] 1. Checkout / ApplyCoupon skip TxBehavior
-  - [ ] 2. Saga indexes + migration
+  - [x] 2. Saga indexes + migration
   - [ ] 3. SaveAsync without the extra SELECT
   - [ ] 4. RabbitMQ prefetch + routing-key map
   - [ ] 5. Outbox pruning with ExecuteDelete/ExecuteUpdate
@@ -105,7 +105,23 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   was `CheckoutPipelineLoggingTests`' TxBehavior case (it asserted TxBehavior logged something);
   it now asserts that TxBehavior logs nothing. No new interface: two request types do not justify
   one.
+- **D2 — Saga indexes (finding 2): a plain `ix_checkout_saga_states_cart_id_lookup (cart_id)` and
+  `ix_checkout_saga_states_status_id_updated_date (status_id, updated_date)`; migration
+  `20261210133723_AddSagaLookupIndexes`.** `TryStartAsync`'s
+  `source_event_id = … OR (cart_id = … AND status_id NOT IN …)` can now be a BitmapOr of the unique
+  `source_event_id` index and the cart lookup (the partial unique index needs
+  `source_event_id IS NOT NULL`, which the query does not imply). `(status_id, updated_date)` serves
+  `FindStuckAsync` (status IN …, updated_date < cut-off, ordered by updated_date) and lets the
+  checkout-health GROUP BY status read the index. A plain `(cart_id)` rather than
+  `(cart_id, status_id)`: the `NOT IN` cannot be an index condition, so the extra column would buy
+  nothing. No retention or deletion (product decision). Plain `CREATE INDEX` like every earlier
+  migration; query plans were not checked (no database here).
 ## Gotchas
+- A second index on a column that already has an unnamed one must be a *named* index in EF, and
+  EFCore.NamingConventions still rewrites a named index's database name to the default
+  (`ix_checkout_saga_states_cart_id1`) unless `HasDatabaseName` sets it explicitly.
+- `dotnet ef migrations remove` connects to the database (to check whether the migration was
+  applied); without one, delete the two files and `git checkout` the snapshot instead.
 ## Open Questions
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
