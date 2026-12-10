@@ -21,6 +21,9 @@ backend changes.
     `/assets/` file). Docker is not running on this machine and running a downloaded portable
     nginx was not permitted, so the agent only checked the configuration against the nginx
     documentation; the lead's run decides AC-5 and AC-6.
+  - **Lead run 2026-12-10 at `7789358`:** e2e under Duende, 93 passed, 0 failed, all 12
+    `perf-spa.spec.ts` tests included; the container built and checked with `docker build` and
+    `curl` (port 18089). Only a Duende e2e run was reported.
   - AC-10, AC-12, AC-13 and AC-14 need eyes or React DevTools (styles, re-renders, the requests
     after a silent renewal). The e2e spec pins two of AC-10's cases: the product details back link's
     `font-weight`/`display` without visiting an order, and the styled loading fallback on a direct

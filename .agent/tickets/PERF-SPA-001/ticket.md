@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-10T13:36:33Z
-updatedUtc: 2026-12-10T15:10:00Z
+updatedUtc: 2026-12-10T17:00:00Z
 completedUtc: null
 tags: [spa, performance, nginx, i18n, mango-web]
 ---
@@ -104,11 +104,11 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
   - [x] Write the fix plan above
   - [x] Fix plan approved by the user — Dang Phan (repo owner), 2026-12-10, in the lead session,
     relayed by the lead; one condition on finding 9 (check `order.PNG` for transparency first)
-- [ ] **Step 2 — Fix**
+- [x] **Step 2 — Fix**
   - [x] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after —
-    `tests/e2e/tests/perf-spa.spec.ts` is written and typechecked only; waits for the lead's run
-    (no AppHost here)
+  - [x] Add or update a regression test that fails before the fix and passes after —
+    `tests/e2e/tests/perf-spa.spec.ts`: all 12 tests passed in the lead's e2e run (2026-12-10,
+    Duende, at `7789358`, 93 passed, 0 failed)
 - [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — SPA lint and build pass; no .NET
     code changed, `dotnet build src/UI/Mango.Web/Mango.Web.csproj` 0 errors
@@ -125,7 +125,7 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
   (lazy shopper pages, on-demand VI, font links), `8fa0453` (cart, chat), `d3dab1c` (nginx),
   `52c138f` (Mango.Web images), `9ef080f` (e2e spec), `e6bfe04` (docs, memory, ticket); code
   review: `d4fb034` (checkout button), `e8e2553` (cart badge, effect event), `332f089` (alt),
-  `2055cdf` (e2e checks), then the spec/ticket/docs commit
+  `2055cdf` (e2e checks), `7789358` (spec/ticket/docs), then the lead-evidence commit
 - PRs: none yet (the lead opens it after the e2e run)
 - Files: `src/UI/mango-ui/src/components/SearchBox/SearchBox.tsx`,
   `src/UI/mango-ui/src/hooks/useProductsSearchParams.ts`, `src/UI/mango-ui/src/hooks/useProducts.ts`,
@@ -268,3 +268,15 @@ None.
   mapped in the test plan; the regression-test task unticked until the lead's run. Build after the
   fixes: `index` 199.39 / 62.71, `components` 71.08 / 23.09 (`CartBadge`), the rest unchanged;
   first-load JS 458.05 / 146.52 kB; `CheckoutPage` CSS 1.74 / 0.62 (was 1.76 / 0.63).
+- Lead checks at `7789358` (relayed): e2e under Duende, `pnpm --dir tests/e2e test` 93 passed
+  (3.3m), 0 failed, all 12 `perf-spa.spec.ts` tests included; RabbitMQ DLX counts unchanged
+  (carts 10, chatagent 10, orders 1, pre-existing). nginx container (`docker build`, port 18089,
+  `curl` with `Accept-Encoding: gzip`): `/` and `/orders` 200, gzip, `no-cache`;
+  `/assets/index-DKK4eVjK.js` 200, gzip, `max-age=31536000` (199,398 B raw, 62,561 B gzip);
+  `/assets/does-not-exist.js` 404; all five security headers on each, the 404 included.
+- Ticked AC-1–6, AC-11 and the Performance and Security items with that evidence. AC-5's `Vary`
+  header was not in the reported output (`gzip_vary on` sets it). Unticked: AC-9 (as approved,
+  not achievable; its download part passed), AC-10 (back link and loading fallback proven by e2e;
+  summary, totals and checkout button by eye), AC-12–14 and AC-15's on-screen check (manual),
+  AC-17 (passed, but PENDING the owner's approval), Accessibility (Vietnamese fallback unchecked).
+  Ticket stays `awaiting_approval`.
