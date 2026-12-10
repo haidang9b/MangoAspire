@@ -19,8 +19,8 @@ public class ProductCategoryConfiguration : IEntityTypeConfiguration<ProductCate
         builder.Property(x => x.UpdatedAt)
             .IsRequired();
 
-        // See ProductConfiguration — tombstoned rather than removed, so the replay fence
-        // keeps its watermark.
+        // See ProductConfiguration — tombstoned rather than removed, so the row keeps its
+        // source revision.
         builder.HasQueryFilter(x => !x.IsDeleted);
     }
 }

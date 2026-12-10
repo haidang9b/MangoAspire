@@ -119,9 +119,10 @@ var payments = builder.AddProject<Projects.Payments_API>(ResourceNames.Services.
     .WaitFor(rabbitMq)
     .WithReference(rabbitMq);
 
-// Products and categories are replicated into chatagentdb over Debezium CDC rather
-// than fetched from products-api per chat turn, so the only reference needed here is
-// the event bus. Carts and coupons stay direct because those are transactional writes.
+// Products and categories are replicated into chatagentdb by the sync framework (products-api
+// publishes them on catalog.events) rather than fetched from products-api per chat turn, so the
+// only reference needed here is the event bus. Carts and coupons stay direct because those are
+// transactional writes.
 var agentApp = builder.AddProject<Projects.ChatAgent_App>(ResourceNames.Services.ChatAgentApp)
     .WithReference(chatagentdb).WaitFor(chatagentdb)
     .WithReference(rabbitMq).WaitFor(rabbitMq)

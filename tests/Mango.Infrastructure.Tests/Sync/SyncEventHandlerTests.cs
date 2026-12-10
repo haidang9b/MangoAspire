@@ -115,7 +115,9 @@ public class SyncEventHandlerTests
         await HandleAsync(new SyncEvent<TestItemData>(Epoch, 3, true, new TestItemData(id, "last state")));
 
         // Assert
-        _mapper.Calls.ShouldHaveSingleItem().IsNew.ShouldBeTrue();
+        var call = _mapper.Calls.ShouldHaveSingleItem();
+        call.IsNew.ShouldBeTrue();
+        call.IsDeleted.ShouldBeTrue();
         var replica = await ReadReplicaAsync(id);
         replica.IsDeleted.ShouldBeTrue();
         replica.SourceRevision.ShouldBe(3);
@@ -145,6 +147,22 @@ public class SyncEventHandlerTests
 
         await using var check = CreateContext();
         (await check.Items.CountAsync()).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_When_MapperRuns_Then_ReplicaCarriesTheEventsDeleteFlag(bool isDeleted)
+    {
+        // Arrange - a mapper with side effects (ChatAgent's vector index) must tell a tombstone from a
+        // live row, so the replica holds the opposite flag and the mapper must see the event's.
+        var id = await SeedAsync(new TestItemReplica { Name = "current", SourceEpoch = Epoch, SourceRevision = 1, IsDeleted = !isDeleted });
+
+        // Act
+        await HandleAsync(new SyncEvent<TestItemData>(Epoch, 2, isDeleted, new TestItemData(id, "changed")));
+
+        // Assert
+        _mapper.Calls.ShouldHaveSingleItem().IsDeleted.ShouldBe(isDeleted);
     }
 
     [Fact]

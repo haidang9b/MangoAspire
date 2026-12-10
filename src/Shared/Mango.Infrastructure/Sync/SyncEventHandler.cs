@@ -57,11 +57,13 @@ public sealed class SyncEventHandler<TData, TReplica, TKey, TMapper, TDbContext>
         var isNew = replica is null;
         replica ??= new TReplica { Id = key };
 
+        // Set before the mapper runs, so a mapper with side effects can tell a tombstone from a live row.
+        replica.IsDeleted = @event.IsDeleted;
+
         await mapper.ApplyAsync(@event.Data, replica, isNew, cancellationToken);
 
         replica.SourceEpoch = @event.Epoch;
         replica.SourceRevision = @event.Revision;
-        replica.IsDeleted = @event.IsDeleted;
 
         if (isNew)
         {
