@@ -1,10 +1,10 @@
 ---
 id: CHAT-SWITCH-001
 kind: feature
-status: in_progress
+status: blocked
 priority: normal
 createdUtc: 2026-12-10T22:00:00Z
-updatedUtc: 2026-12-10T22:00:00Z
+updatedUtc: 2026-12-10T22:30:00Z
 completedUtc: null
 tags: [chat-agent, settings, data-sync, mango-ui, mango-web, ai-cost]
 ---
@@ -46,15 +46,16 @@ See `specs/chat-switch/spec.md` → Design.
 
 ### Risks and open questions
 - Blocked on REFACTOR-CDC-001 merging (the sync framework).
-- No open questions; the spec's *(My call)* items await the owner's review.
+- No open questions; the owner approved the spec and its *(My call)* items.
 
 ## Steps
-- [ ] **Step 1 — Business analysis and technical planning**
+- [x] **Step 1 — Business analysis and technical planning**
   - [x] Write `specs/chat-switch/` (analyze-requirement)
   - [x] Context search: identify backend and frontend touchpoints
   - [x] Write the technical blueprint above
-  - [ ] Present clarifying questions to the user
-  - [ ] Blueprint approved by the user
+  - [x] Present clarifying questions to the user — builder check answered from the code; the
+    *(My call)* items were listed to the owner for review
+  - [x] Blueprint approved by the user — Dang Phan, 2026-12-10: "approve"
 - [ ] **Step 2 — Implementation (full-stack)**
   - [ ] Backend slice: command/query, handler, validator, DTOs, route
   - [ ] Persistence: DbContext configuration and EF Core migration
@@ -91,4 +92,5 @@ See `specs/chat-switch/spec.md` → Design.
 
 ## Session Log
 ### 2026-12-10
-- Spec written from the approved approach A; awaiting the owner's review.
+- Spec written from the approved approach A; builder check answered; owner approved ("approve").
+  Implementation waits for REFACTOR-CDC-001 to merge (blk-1).

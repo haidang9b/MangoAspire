@@ -1,6 +1,6 @@
 # Chat on/off switch
 
-**Status:** in-review
+**Status:** approved
 **Owner:** Dang Phan (repo owner)
 **Last updated:** 2026-12-10
 
@@ -147,8 +147,8 @@ The owner picked **A** on 2026-12-10 ("4. A").
   it never received. This is acceptable for a cost switch and is documented.
 
 ## Open questions
-None. The approach is decided; the calls marked *(My call)* above are open to correction at
-review.
+None. The approach is decided, and the owner approved the spec, including the calls marked
+*(My call)*: Dang Phan (repo owner), 2026-12-10, Claude Code lead session: "approve".
 
 ## Related
 - Ticket: `.agent/tickets/CHAT-SWITCH-001/ticket.md`
