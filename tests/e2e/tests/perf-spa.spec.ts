@@ -1,14 +1,14 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../support/fixtures';
 import { storageStatePath } from '../support/env';
 
 // PERF-SPA-001 (specs/perf-spa/). The AppHost serves the SPA through the Vite dev server, which
 // sends every source module as its own URL (/src/pages/CartPage/CartPage.tsx,
-// /src/locales/vi/translation.json); the page patterns also match the production chunk names.
+// /src/locales/vi/translation.json); the patterns also match the production chunk names.
 
 const SEARCH_PLACEHOLDER = 'Search products...';
 const SHOPPER_PAGE_MODULE = /\/(CartPage|CheckoutPage|ConfirmationPage|OrdersPage|OrderDetailsPage)[/.-]/;
-const VIETNAMESE_LOCALE = /\/locales\/vi\/translation\.json/;
+const VIETNAMESE_LOCALE = /\/locales\/vi\/translation\.json|\/assets\/translation-[\w-]+\.js/;
 const REACT_HOOK_FORM = /react-hook-form/;
 
 /** The `search` of every product-list request (GET /api/products) from now on. */
@@ -30,25 +30,41 @@ function recordRequestPaths(page: Page): string[] {
     return paths;
 }
 
+/** How many placehold.co requests the page has made; reset `count` to start over. */
+interface PlaceholderRequests { count: number }
+
 /**
  * Fails every product image. The placehold.co fallback fails too (`placeholder: 'fail'`) or gets a
- * tiny SVG (`'ok'`). Returns how many times each placeholder URL was requested.
+ * tiny SVG (`'ok'`).
  */
-async function failProductImages(page: Page, placeholder: 'fail' | 'ok'): Promise<Map<string, number>> {
-    const placeholderRequests = new Map<string, number>();
+async function failProductImages(page: Page, placeholder: 'fail' | 'ok'): Promise<PlaceholderRequests> {
+    const requests: PlaceholderRequests = { count: 0 };
     await page.route('**/*', route => {
         const request = route.request();
         if (request.resourceType() !== 'image') return route.fallback();
-        const url = request.url();
-        if (url.startsWith('https://placehold.co/')) {
-            placeholderRequests.set(url, (placeholderRequests.get(url) ?? 0) + 1);
+        if (request.url().startsWith('https://placehold.co/')) {
+            requests.count++;
             return placeholder === 'ok'
                 ? route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' })
                 : route.fulfill({ status: 404, body: '' });
         }
         return route.fulfill({ status: 404, body: '' });
     });
-    return placeholderRequests;
+    return requests;
+}
+
+/**
+ * The fallback loop is gone if placeholder requests stop: some arrive, then the total holds for 2 s
+ * after a 1 s settle, and is at most one per image. Placeholder URLs are not unique per image (the
+ * admin one uses the name's first letter), so there is no per-URL count.
+ */
+async function expectPlaceholderRequestsToStop(page: Page, requests: PlaceholderRequests, images: Locator): Promise<void> {
+    await expect.poll(() => requests.count).toBeGreaterThan(0);
+    await page.waitForTimeout(1_000);
+    const settled = requests.count;
+    await page.waitForTimeout(2_000);
+    expect(requests.count, 'placeholder requests kept coming').toBe(settled);
+    expect(settled).toBeLessThanOrEqual(await images.count());
 }
 
 /** Counts how often an element matching `selector` is inserted from now on (window.__inserted). */
@@ -152,41 +168,35 @@ test.describe('product images (AC-3, AC-4)', () => {
         await expect.poll(() => img.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     });
 
-    test('a failing placeholder is requested once per image on the list and the details page', async ({ page }) => {
-        const placeholderRequests = await failProductImages(page, 'fail');
+    test('a failing placeholder stops being requested, on the list and on the details page', async ({ page }) => {
+        const requests = await failProductImages(page, 'fail');
 
         await page.goto('/');
         await expect(page.locator('.product-card').first()).toBeVisible();
-        await expect.poll(() => placeholderRequests.size).toBeGreaterThan(0);
-        await page.waitForTimeout(2_000);
-        expect(Math.max(...placeholderRequests.values()), JSON.stringify([...placeholderRequests])).toBe(1);
+        await expectPlaceholderRequestsToStop(page, requests, page.locator('.product-card__img'));
 
-        placeholderRequests.clear();
+        requests.count = 0;
         await page.locator('.product-card a[href^="/product/"]').first().click();
         await expect(page.locator('.product-details__image')).toBeVisible();
-        await expect.poll(() => placeholderRequests.size).toBeGreaterThan(0);
-        await page.waitForTimeout(2_000);
-        expect(Math.max(...placeholderRequests.values()), JSON.stringify([...placeholderRequests])).toBe(1);
+        await expectPlaceholderRequestsToStop(page, requests, page.locator('.product-details__image'));
     });
 
     test.describe('on the product admin list', () => {
         test.use({ storageState: storageStatePath('admin') });
 
-        test('thumbnails load lazily and a failing placeholder is requested once each', async ({ page }) => {
-            const placeholderRequests = await failProductImages(page, 'fail');
+        test('thumbnails load lazily and a failing placeholder stops being requested', async ({ page }) => {
+            const requests = await failProductImages(page, 'fail');
 
             await page.goto('/admin/products');
-            const thumb = page.locator('.admin-table__thumb').first();
-            await expect(thumb).toHaveAttribute('loading', 'lazy');
-            await expect(thumb).toHaveAttribute('decoding', 'async');
-            await expect.poll(() => placeholderRequests.size).toBeGreaterThan(0);
-            await page.waitForTimeout(2_000);
-            expect(Math.max(...placeholderRequests.values()), JSON.stringify([...placeholderRequests])).toBe(1);
+            const thumbs = page.locator('.admin-table__thumb');
+            await expect(thumbs.first()).toHaveAttribute('loading', 'lazy');
+            await expect(thumbs.first()).toHaveAttribute('decoding', 'async');
+            await expectPlaceholderRequestsToStop(page, requests, thumbs);
         });
     });
 });
 
-test.describe('code that loads on demand (AC-9, AC-11)', () => {
+test.describe('code that loads on demand (AC-9 download part, AC-11, AC-17)', () => {
     test('a first visit downloads no Vietnamese; picking VI downloads it once', async ({ page }) => {
         const paths = recordRequestPaths(page);
         await page.goto('/');
@@ -208,6 +218,7 @@ test.describe('code that loads on demand (AC-9, AC-11)', () => {
     test.describe('as a signed-in shopper', () => {
         test.use({ storageState: storageStatePath('customer') });
 
+        // AC-9 (download part) and AC-17 (in-app navigation downloads the page on open).
         test('the catalogue loads without the shopper pages; the cart downloads its page when opened', async ({ page }) => {
             const paths = recordRequestPaths(page);
             await page.goto('/');
@@ -220,17 +231,25 @@ test.describe('code that loads on demand (AC-9, AC-11)', () => {
             expect(paths.some(p => /\/CartPage[/.-]/.test(p))).toBe(true);
         });
 
-        test('a direct visit shows the translated loading text until the page has downloaded', async ({ page }) => {
-            // Hold the orders page's module so the routes' Suspense fallback stays up long enough to see.
+        // AC-17 (direct visit) and AC-10. The orders page's module is held until the checks are
+        // done, so the `.page-loading` seen is the routes' Suspense fallback, not OrdersPage's own
+        // loading state, and its style comes from index.css, not the page's stylesheet.
+        test('a direct visit shows the styled, translated loading fallback until the page has downloaded', async ({ page }) => {
+            let release!: () => void;
+            const released = new Promise<void>(resolve => { release = resolve; });
             await page.route(/\/OrdersPage[/.-]/, async route => {
-                await new Promise(resolve => setTimeout(resolve, 1_500));
+                await released;
                 await route.fallback();
             });
 
             await page.goto('/orders');
 
-            await expect(page.locator('.page-loading')).toHaveText('Loading...');
-            await expect(page.locator('.page-loading')).toHaveCSS('min-height', '400px');
+            const fallback = page.locator('.page-loading');
+            await expect(fallback).toHaveText('Loading...');
+            await expect(fallback).toHaveCSS('min-height', '400px');
+            await expect(page.getByRole('heading', { name: 'Your Orders' })).toHaveCount(0);
+
+            release();
             await expect(page.getByRole('heading', { name: 'Your Orders' })).toBeVisible();
         });
     });
