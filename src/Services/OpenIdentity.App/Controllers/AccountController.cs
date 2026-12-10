@@ -88,11 +88,12 @@ public class AccountController(
 
                 await userManager.AddToRoleAsync(user, AuthRoles.Customer);
 
+                // No stored role claim: tokens take roles from role membership, and a stored copy
+                // outlives a role removal (BUGHUNT-001).
                 await userManager.AddClaimsAsync(user,
                 [
                     new Claim(OpenIddictConstants.Claims.Name, user.Name!),
-                    new Claim(OpenIddictConstants.Claims.Email, user.Email!),
-                    new Claim(OpenIddictConstants.Claims.Role, AuthRoles.Customer)
+                    new Claim(OpenIddictConstants.Claims.Email, user.Email!)
                 ]);
 
                 await signInManager.SignInAsync(user, isPersistent: false);

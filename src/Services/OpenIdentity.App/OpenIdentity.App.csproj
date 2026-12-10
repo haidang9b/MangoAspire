@@ -30,4 +30,8 @@
     <ProjectReference Include="..\..\Shared\Mediator\Mediator.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="$(MSBuildProjectName).Tests" />
+  </ItemGroup>
+
 </Project>

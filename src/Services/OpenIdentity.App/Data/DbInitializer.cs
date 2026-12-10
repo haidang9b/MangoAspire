@@ -69,10 +69,10 @@ public class DbInitializer(
         }
 
         await userManager.AddToRoleAsync(user, seedUser.Role);
+        // No stored role claim: tokens take roles from role membership (BUGHUNT-001).
         await userManager.AddClaimsAsync(user,
         [
             new Claim(Claims.Name, user.Name!),
-            new Claim(Claims.Role, seedUser.Role),
             new Claim(Claims.Email, user.Email!)
         ]);
     }
