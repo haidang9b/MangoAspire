@@ -271,13 +271,27 @@ public class AccountController : Controller
 
                 await _userManager.AddToRoleAsync(user, AuthRoles.Customer);
 
-                await _userManager.AddClaimsAsync(user, new Claim[]{
-                        new Claim(JwtClaimTypes.Name, model.Username),
-                        new Claim(JwtClaimTypes.Email, model.Email),
-                        new Claim(JwtClaimTypes.FamilyName, model.FirstName),
-                        new Claim(JwtClaimTypes.GivenName, model.LastName),
-                        new Claim(JwtClaimTypes.WebSite, "http://"+model.Username+".com"),
-                        new Claim(JwtClaimTypes.Role,"User") });
+                List<Claim> claims =
+                [
+                    new Claim(JwtClaimTypes.Name, model.Username),
+                    new Claim(JwtClaimTypes.Email, model.Email),
+                    new Claim(JwtClaimTypes.WebSite, "http://" + model.Username + ".com"),
+                    new Claim(JwtClaimTypes.Role, "User")
+                ];
+
+                // The names are optional, and a blank one binds as null: a Claim with a null value
+                // throws, which used to fail the request after the account was already created.
+                if (!string.IsNullOrWhiteSpace(model.FirstName))
+                {
+                    claims.Add(new Claim(JwtClaimTypes.GivenName, model.FirstName));
+                }
+
+                if (!string.IsNullOrWhiteSpace(model.LastName))
+                {
+                    claims.Add(new Claim(JwtClaimTypes.FamilyName, model.LastName));
+                }
+
+                await _userManager.AddClaimsAsync(user, claims);
 
                 var context = await _interaction.GetAuthorizationContextAsync(model.ReturnUrl);
                 var loginresult = await _signInManager.PasswordSignInAsync(model.Username, model.Password, false, lockoutOnFailure: true);

@@ -38,9 +38,11 @@ public class ProfileService : IProfileService
         foreach (var roleName in profile.Roles)
         {
             claims.Add(new Claim(JwtClaimTypes.Role, roleName));
-            claims.Add(new Claim(JwtClaimTypes.FamilyName, profile.LastName ?? string.Empty));
-            claims.Add(new Claim(JwtClaimTypes.GivenName, profile.FirstName ?? string.Empty));
         }
+
+        // Once per user: inside the role loop a user with several roles got each name repeatedly.
+        claims.Add(new Claim(JwtClaimTypes.FamilyName, profile.LastName ?? string.Empty));
+        claims.Add(new Claim(JwtClaimTypes.GivenName, profile.FirstName ?? string.Empty));
 
         claims.AddRange(profile.RoleClaims.Select(claim => new Claim(claim.Type, claim.Value)));
 
