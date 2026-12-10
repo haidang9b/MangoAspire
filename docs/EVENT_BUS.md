@@ -211,7 +211,8 @@ graph LR
    state (and never changes that row) — use it in any handler a redelivered message can replay.
 2. **Wake** — `OutboxInterceptor` signals the relay once rows are committed: on `TransactionCommitted`
    inside `TxBehavior`, or straight after `SaveChanges` when no
-   transaction is open (the saga's repository).
+   transaction is open (the saga's repository, and ShoppingCart's checkout, which is deliberately not
+   a transaction request so that no transaction stays open during its Coupons.API call).
 3. **Relay** — `OutboxRelay<TDbContext>`, a `BackgroundService` per service, claims due rows
    (`Pending`, or `InProgress` with an expired claim), publishes each with the relay's stopping
    token and a `PublishTimeout`, and marks it `Published`. A failed or timed-out publish goes back to

@@ -1,8 +1,6 @@
 ﻿using FluentValidation;
 using Mango.Infrastructure;
 using Mango.Infrastructure.Behaviors;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using ShoppingCart.API.Features.Carts.Checkout;
 using System.Text.Json;
@@ -19,30 +17,18 @@ public class CheckoutPipelineLoggingTests
     private const string Cvv = "737";
 
     [Fact]
-    public async Task HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNoCardData()
+    public async Task HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNothing()
     {
-        // Arrange
-        var options = new DbContextOptionsBuilder<ShoppingCartDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
-        await using var dbContext = new ShoppingCartDbContext(options);
-
-        // An ambient transaction makes the behaviour log and then defer to it, so the test needs
-        // no relational provider.
-        var database = new Mock<DatabaseFacade>(dbContext);
-        database.Setup(d => d.CurrentTransaction).Returns(Mock.Of<IDbContextTransaction>());
-        var dbFacadeResolver = new Mock<IDbFacadeResolver>();
-        dbFacadeResolver.Setup(r => r.Database).Returns(database.Object);
-
+        // Arrange - PERF-API-001: the checkout is not a transaction request, so the behaviour passes
+        // it straight on and has nothing to log, card data included.
         var logger = new RecordingLogger<TxBehavior<CheckoutDto, ResultModel<bool>>>();
-        var behavior = new TxBehavior<CheckoutDto, ResultModel<bool>>(dbFacadeResolver.Object, logger);
+        var behavior = new TxBehavior<CheckoutDto, ResultModel<bool>>(Mock.Of<IDbFacadeResolver>(), logger);
 
         // Act
         await behavior.HandleAsync(CreateCheckout(), Succeed, CancellationToken.None);
 
         // Assert
-        logger.Entries.ShouldNotBeEmpty();
-        logger.Entries.ShouldAllBe(e => !e.Contains(CardNumber) && !e.Contains("\"CVV\""));
+        logger.Entries.ShouldBeEmpty();
     }
 
     [Fact]

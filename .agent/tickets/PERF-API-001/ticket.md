@@ -1,0 +1,118 @@
+---
+id: PERF-API-001
+kind: chore
+status: in_progress
+priority: normal
+createdUtc: 2026-12-10T13:31:00Z
+updatedUtc: 2026-12-10T13:31:00Z
+completedUtc: null
+tags: [performance, ef-core, migrations, rabbitmq, outbox, openiddict, logging]
+---
+
+<!--
+kind: feature | bug | chore | security | refactor | spike
+status: not_started | in_progress | awaiting_approval | blocked | completed | abandoned
+State lives in this file only. A step is done only when every task under it is checked or
+struck through as skipped. Do not maintain progress anywhere else.
+-->
+
+# PERF-API-001 — Backend performance fixes from the read-only audit
+
+## Plan
+*Approved by the lead in the delegation brief (2026-12-10); no user-facing change, so no spec.*
+
+### Goal
+Fix eight backend performance findings from a read-only audit: a DB transaction held across an
+HTTP call, missing saga and coupon indexes, an extra SELECT per saga transition, a RabbitMQ
+consumer with no prefetch and a per-message reflection scan, outbox pruning that loads rows to
+delete them, OpenIddict tokens that are never pruned, and SQL logged at Information.
+
+### Scope
+- In: ShoppingCart's Checkout and ApplyCoupon slices; `Mango.Orchestrators` (saga indexes +
+  migration, `SagaRepository.SaveAsync`); `RabbitMQEventBus.cs` and `EventBusOptions`;
+  `OutboxProcessor`; Coupons.API (partial index + migration); OpenIdentity.App (Quartz pruning);
+  `appsettings.json` Logging of the services that use EF Core; `TxBehavior`, `ValidationBehavior`,
+  `IdentifiedBehavior` log levels.
+- Out (lead's brief): any change or migration in Products.API or ChatAgent.App beyond
+  `appsettings.json`; ShoppingCart's Entities/Migrations/IntegrationHandlers/Cdc;
+  `RabbitMqStreamConsumer.cs`; `LoggingBehavior.cs` (SEC-LOG-002); `processed_messages` index and
+  retention; saga retention; the products `pg_trgm` index; ChatAgent costs; the Payments provider
+  call; the Azure OpenAI double resilience handler. No AppHost, no `tests/e2e` (the lead runs e2e).
+
+### Steps
+1. Checkout / ApplyCoupon: plain `IRequest<ResultModel<bool>>`, so `TxBehavior` opens no
+   transaction around the Coupons.API call (validators kept).
+2. Saga indexes `(status_id, updated_date)` and `(cart_id, status_id)` + migration.
+3. `SagaRepository.SaveAsync`: `FindAsync` instead of a query, so a tracked saga costs no SELECT.
+4. `EventBus:PrefetchCount` (default 20, validated) applied with `BasicQosAsync` before consuming;
+   routing-key → type map built once.
+5. Outbox pruning with `ExecuteDelete`/`ExecuteUpdate`, only if coverage can be kept honestly.
+6. Coupons partial index `(coupon_id) WHERE released_at IS NULL` + migration.
+7. OpenIddict Quartz pruning (in-memory store).
+8. EF command logging at Warning in each EF service's `appsettings.json`; per-command behaviour
+   lines to Debug.
+
+### Verification
+`dotnet build MangoAspire.sln` (no new warnings vs the origin/master baseline), `dotnet test
+MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
+`scripts/sync-agent-harness.ps1 -Check`. Query plans cannot be checked here (no database).
+
+### Risks and open questions
+- Checkout without `TxBehavior`: EF's own `SaveChanges` transaction keeps the cart delete and the
+  outbox row atomic; the relay is woken by `OutboxInterceptor` after a transaction-less save.
+- New indexes are created with plain `CREATE INDEX` (a short write lock on small tables).
+
+## Steps
+- [x] **Step 1 — Scope and plan**
+  - [x] Define goal and scope
+  - [x] Write the plan above
+  - [x] Plan approved by the user — the lead's delegation brief
+- [ ] **Step 2 — Execute**
+  - [x] 1. Checkout / ApplyCoupon skip TxBehavior
+  - [ ] 2. Saga indexes + migration
+  - [ ] 3. SaveAsync without the extra SELECT
+  - [ ] 4. RabbitMQ prefetch + routing-key map
+  - [ ] 5. Outbox pruning with ExecuteDelete/ExecuteUpdate
+  - [ ] 6. Coupon redemption partial index + migration
+  - [ ] 7. OpenIddict Quartz pruning
+  - [ ] 8. Log volume
+- [ ] **Step 3 — Verification**
+  - [ ] Affected build/lint/tests passing
+  - [ ] Zero compiler warnings (fix-warnings), if code changed
+- [ ] **Step 4 — Documentation, memory and completion**
+  - [ ] Sync `/docs`, if applicable
+  - [ ] Conventional commit created
+  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+
+## Links
+- Branch: `perf/PERF-API-001-backend`
+- Commits:
+- PRs: none (the lead opens it)
+- Files:
+- Docs:
+- Memory:
+
+## Decisions
+- **D1 — Checkout and ApplyCoupon are plain `IRequest<ResultModel<bool>>` (finding 1).** Verified
+  before changing: each handler calls `SaveChangesAsync` once, takes no savepoint and is not an
+  `IIdentifiedCommand`; its reads take no locks at Read Committed, so the transaction gave no
+  isolation, only an idle connection during the Coupons.API call (up to the resilience handler's
+  ~30 s). EF wraps the single save in its own transaction, so the cart delete and the outbox row stay
+  atomic, and `OutboxInterceptor` wakes the relay after a transaction-less save. A double-submitted
+  checkout still fails on the second cart delete (0 rows → `DbUpdateConcurrencyException`), as
+  before. Side benefit: a transient database error is retried per statement by the execution
+  strategy instead of re-running the whole handler, Coupons.API call included. The only pin found
+  was `CheckoutPipelineLoggingTests`' TxBehavior case (it asserted TxBehavior logged something);
+  it now asserts that TxBehavior logs nothing. No new interface: two request types do not justify
+  one.
+## Gotchas
+## Open Questions
+## Blockers
+*One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
+
+## Session Log
+*Append-only, newest last. One `### YYYY-MM-DD` heading per working session.*
+
+### 2026-12-10
+- Ticket created from the lead's brief; branch `perf/PERF-API-001-backend` off `origin/master`
+  (`4cb7b1c`).
