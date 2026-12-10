@@ -43,7 +43,7 @@ public class CartController : Controller
         {
             return RedirectToAction(nameof(Index));
         }
-        return View();
+        return BackToCartWithError(response?.ErrorMessage, "We could not remove that item. Please try again.");
     }
 
     [HttpPost]
@@ -56,7 +56,7 @@ public class CartController : Controller
         {
             return RedirectToAction(nameof(Index));
         }
-        return View();
+        return BackToCartWithError(response?.ErrorMessage, "We could not remove the coupon. Please try again.");
     }
 
     [HttpPost]
@@ -72,7 +72,18 @@ public class CartController : Controller
         {
             return RedirectToAction(nameof(Index));
         }
-        return View();
+        return BackToCartWithError(response?.ErrorMessage, "We could not apply that coupon. Please check the code and try again.");
+    }
+
+    /// <summary>
+    /// Back to the cart with the service's reason for a refused change, or <paramref name="fallback"/>.
+    /// The 4xx refusals throw and go through <c>RefitExceptionFilter</c>; this is a 200 that says
+    /// <c>IsError</c>.
+    /// </summary>
+    private IActionResult BackToCartWithError(string? errorMessage, string fallback)
+    {
+        TempData["Error"] = string.IsNullOrWhiteSpace(errorMessage) ? fallback : errorMessage;
+        return RedirectToAction(nameof(Index));
     }
 
     [Authorize]
