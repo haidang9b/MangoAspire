@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+/* The Inter font is linked from index.html. */
 
 *,
 *::before,
@@ -92,4 +92,115 @@ button {
 
 .text-center {
   text-align: center !important;
+}
+
+/* Shared by the shopper pages, which load on first visit (PERF-SPA-001). Each page used to get
+   these through the global cascade of every page's stylesheet, so they are kept here, unchanged
+   and in their old order (CartPage, CheckoutPage, OrderDetailsPage, OrdersPage), and each page
+   looks the same whichever was visited first. ProductDetailsPage.css, which loads after this
+   file, still overrides .back-link as before. */
+
+/* From CartPage.css (also used by CheckoutPage) */
+.summary-card {
+  background: var(--card-bg);
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  position: sticky;
+  top: 84px;
+}
+
+.summary-card h3 {
+  margin: 0 0 24px;
+  font-size: 1.25rem;
+  color: var(--text-main);
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  color: var(--text-sub);
+  font-size: 0.95rem;
+}
+
+.summary-row--discount {
+  color: var(--accent-red);
+}
+
+.summary-row--total {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+  font-weight: 700;
+  font-size: 1.2rem;
+  color: var(--text-main);
+}
+
+.text-danger {
+  color: var(--accent-red) !important;
+}
+
+.text-success {
+  color: var(--accent-green) !important;
+}
+
+/* From CheckoutPage.css (also applied on CartPage and OrderDetailsPage) */
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.summary-row--total {
+  font-size: 1.3rem;
+  font-weight: 800;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-color);
+}
+
+/* From OrderDetailsPage.css (.back-link is also on ProductDetailsPage; .summary-row on CartPage
+   and CheckoutPage) */
+.back-link {
+  color: var(--brand-primary);
+  text-decoration: none;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  transition: transform 0.2s ease;
+}
+
+.back-link:hover {
+  transform: translateX(-5px);
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+  color: var(--text-sub);
+}
+
+.summary-row.discount {
+  color: var(--status-success);
+}
+
+.summary-row.total {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-main);
+  font-weight: 800;
+  font-size: 1.2rem;
+}
+
+/* From OrdersPage.css (also the routes' loading fallback in App.tsx, and OrderDetailsPage) */
+.page-loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 400px;
+  color: var(--text-sub);
+  font-style: italic;
 }

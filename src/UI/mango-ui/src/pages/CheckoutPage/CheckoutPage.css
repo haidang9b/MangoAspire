@@ -92,19 +92,8 @@
     margin-bottom: 32px;
 }
 
-.summary-row {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 12px;
-}
-
-.summary-row--total {
-    font-size: 1.3rem;
-    font-weight: 800;
-    margin-top: 20px;
-    padding-top: 20px;
-    border-top: 1px solid var(--border-color);
-}
+/* .summary-row and .summary-row--total live in index.css (shared with CartPage and
+   OrderDetailsPage, which load separately). */
 
 .checkout-submit-btn {
     width: 100%;

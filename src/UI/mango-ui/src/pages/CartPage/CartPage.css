@@ -103,42 +103,8 @@
     color: var(--accent-red);
 }
 
-/* Summary */
-.summary-card {
-    background: var(--card-bg);
-    padding: 24px;
-    border-radius: 16px;
-    border: 1px solid var(--border-color);
-    position: sticky;
-    top: 84px;
-}
-
-.summary-card h3 {
-    margin: 0 0 24px;
-    font-size: 1.25rem;
-    color: var(--text-main);
-}
-
-.summary-row {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 12px;
-    color: var(--text-sub);
-    font-size: 0.95rem;
-}
-
-.summary-row--discount {
-    color: var(--accent-red);
-}
-
-.summary-row--total {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border-color);
-    font-weight: 700;
-    font-size: 1.2rem;
-    color: var(--text-main);
-}
+/* Summary: .summary-card, .summary-row and their modifiers live in index.css (shared with
+   CheckoutPage and OrderDetailsPage, which load separately). */
 
 /* Coupon */
 .cart-page__coupon {
@@ -219,10 +185,4 @@
     margin-bottom: 32px;
 }
 
-.text-danger {
-    color: var(--accent-red) !important;
-}
-
-.text-success {
-    color: var(--accent-green) !important;
-}
+/* .text-danger and .text-success live in index.css (CheckoutPage uses them too). */
