@@ -36,6 +36,8 @@ public static class WebApplicationBuilderExtensions
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
 
+        builder.Services.AddAccountRateLimiting();
+
         builder.Services.AddIdentityServerConfiguration(builder.Configuration);
 
         return builder;

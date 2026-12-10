@@ -1,4 +1,6 @@
 ﻿using Mango.Core.Auth;
+using Microsoft.AspNetCore.RateLimiting;
+using OpenIdentity.App.Extensions;
 
 namespace OpenIdentity.App.Controllers;
 
@@ -19,6 +21,7 @@ public class AccountController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
         ViewData["ReturnUrl"] = model.ReturnUrl;
@@ -61,6 +64,7 @@ public class AccountController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
         ViewData["ReturnUrl"] = model.ReturnUrl;

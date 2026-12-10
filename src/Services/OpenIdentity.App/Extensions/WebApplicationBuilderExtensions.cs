@@ -28,6 +28,8 @@ public static class WebApplicationBuilderExtensions
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
 
+        builder.Services.AddAccountRateLimiting();
+
         var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ??
             ["http://localhost:5173"];
         builder.Services.AddCors(options =>
