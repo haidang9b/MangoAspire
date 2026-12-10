@@ -25,6 +25,9 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   shopper pages shared through the old global cascade (`.summary-*`, `.text-danger` /
   `.text-success`, `.back-link`, `.page-loading`) sit at the end of `index.css` in their old order.
   Two stylesheets defining one selector is the trap: lazily, the winner is whichever loaded last.
+  Also, a lazy page's rule now beats an equal-specificity rule of ProductDetailsPage.css /
+  ProductsPage.css on the same element, which used to come after it (`.checkout-submit-btn` vs
+  `.btn-primary`: the button's 56px height never applied, so it was removed).
 - react-router v7 renders navigations in a React transition: an in-app navigation keeps the old page
   until the lazy chunk arrives; the `Suspense` fallback shows only on a direct visit or reload.
 - First-load JS (PERF-SPA-001): `index` ~199 kB + rolldown's shared `hooks`/`components`/`routes`

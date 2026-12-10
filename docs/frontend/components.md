@@ -26,13 +26,6 @@ Recent UI refactorings have extracted monolithic structures into distinct, cohes
 - Product images (`ProductCard`, product details, the product admin list) fall back to a
   placehold.co image once; if that fails too, the image stays broken instead of retrying in a loop.
   List images use `loading="lazy"`.
-
-## Lazy routes
-The admin pages and the signed-in shopper pages (cart, checkout, confirmation, orders, order
-details) are `React.lazy` routes in `App.tsx`, kept out of the `@/pages` barrel. A lazy page's CSS
-loads with it, after the main stylesheet, so a class that another page also uses lives in
-`index.css` (the summary card and rows, `.text-danger` / `.text-success`, `.back-link`,
-`.page-loading`) or, for the admin pages, in `pages/admin-shared.css`.
 - Error boundaries, both built on one `ErrorBoundary` class (a message and a Reload button; reload,
   because `React.lazy` keeps a failed import):
   - `RouteErrorBoundary` wraps the routes in `App.tsx`. A page that fails to render, or a lazy chunk
@@ -40,6 +33,15 @@ loads with it, after the main stylesheet, so a class that another page also uses
   - `AppErrorBoundary` wraps `<App />` in `main.tsx`. It catches what the route boundary can't, such
     as a render error in the navbar, the chat or a context provider, and shows a full-page message
     instead of a blank page (SPA-DEBT-001).
+
+## Lazy routes
+The admin pages and the signed-in shopper pages (cart, checkout, confirmation, orders, order
+details) are `React.lazy` routes in `App.tsx`, kept out of the `@/pages` barrel. A lazy page's CSS
+loads with it, after the main stylesheet, so a class that another page also uses lives in
+`index.css` (the summary card and rows, `.text-danger` / `.text-success`, `.back-link`,
+`.page-loading`) or, for the admin pages, in `pages/admin-shared.css`. A lazy page's own rule must
+also not compete with an eager stylesheet's rule of the same specificity on the same element (for
+example `.checkout-submit-btn` and `.btn-primary`): lazily loaded, the page's rule now wins.
 
 ## Theming and Styling
 We have actively migrated away from third-party UI libraries like Material UI to favor custom, lightweight UI primitive components.

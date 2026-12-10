@@ -104,10 +104,11 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
   - [x] Write the fix plan above
   - [x] Fix plan approved by the user — Dang Phan (repo owner), 2026-12-10, in the lead session,
     relayed by the lead; one condition on finding 9 (check `order.PNG` for transparency first)
-- [x] **Step 2 — Fix**
+- [ ] **Step 2 — Fix**
   - [x] Implement the fix in the affected slice(s)
-  - [x] Add or update a regression test that fails before the fix and passes after —
-    `tests/e2e/tests/perf-spa.spec.ts`, typechecked only; the lead runs it (no AppHost here)
+  - [ ] Add or update a regression test that fails before the fix and passes after —
+    `tests/e2e/tests/perf-spa.spec.ts` is written and typechecked only; waits for the lead's run
+    (no AppHost here)
 - [x] **Step 3 — Verification and quality**
   - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — SPA lint and build pass; no .NET
     code changed, `dotnet build src/UI/Mango.Web/Mango.Web.csproj` 0 errors
@@ -122,7 +123,9 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
 - Branch: `perf/PERF-SPA-001-frontend`
 - Commits: `9403b2e` (spec), `c7344d8` (image fallback), `706f674` (search debounce), `b8fdb18`
   (lazy shopper pages, on-demand VI, font links), `8fa0453` (cart, chat), `d3dab1c` (nginx),
-  `52c138f` (Mango.Web images), `9ef080f` (e2e spec), then the docs/memory/ticket commit
+  `52c138f` (Mango.Web images), `9ef080f` (e2e spec), `e6bfe04` (docs, memory, ticket); code
+  review: `d4fb034` (checkout button), `e8e2553` (cart badge, effect event), `332f089` (alt),
+  `2055cdf` (e2e checks), then the spec/ticket/docs commit
 - PRs: none yet (the lead opens it after the e2e run)
 - Files: `src/UI/mango-ui/src/components/SearchBox/SearchBox.tsx`,
   `src/UI/mango-ui/src/hooks/useProductsSearchParams.ts`, `src/UI/mango-ui/src/hooks/useProducts.ts`,
@@ -199,13 +202,30 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
 - **nginx verification**: Docker is not running here, and running a downloaded portable nginx was
   refused by the permission classifier, so it was deleted unrun. AC-5/AC-6 stay for the lead
   (`docker build` + `curl -I`); the config was checked against the nginx documentation only.
-- **AC-9 wording** corrected after approval (meaning kept for direct visits): see Gotchas.
+- **AC-9 / AC-17 (code review, 2026-12-10)**: my in-place rewrite of the approved AC-9 is reverted;
+  AC-9 keeps its approved text, stays unticked, and carries a note that it is not achievable as
+  approved (see Gotchas). **AC-17 was added after approval, at the lead's code review, and is
+  PENDING the repo owner's approval** (the lead is asking the user); it is not approved. The e2e
+  spec covers AC-9's download part and AC-17.
+- **Code review fixes (2026-12-10)**: `.checkout-submit-btn` loses `height`/`font-size` (W1, see
+  Gotchas); the navbar's cart link moves into a memoized `CartBadge` that reads only `useCart()`,
+  because `Navbar` reads `useAuth()`, whose value is rebuilt on every auth render (W5, AC-13);
+  `SearchBox` reports through `useEffectEvent` (React 19.2), so a parent re-render no longer
+  restarts the 300 ms timer (S1); the e2e spec counts total placeholder requests (URLs are not
+  unique per image) and holds the orders module until the fallback checks are done; Mango.Web's
+  confirmation image gets `alt="Thank you"`.
 
 ## Gotchas
 - **react-router v7 navigations run in a transition** (`BrowserRouter` wraps its state update in
   `React.startTransition`), so an in-app navigation to a lazy page keeps the current page until the
   chunk arrives; the `Suspense` fallback appears only on a direct visit or reload. AC-9 promised the
-  fallback on any open; the text now says so, and the e2e test holds the module on a direct visit.
+  fallback on any open, which cannot happen this way; AC-17 (pending approval) states what does.
+- **Lazy CSS also flips rules against the eager stylesheets that used to come after it** (found at
+  code review): on master CheckoutPage.css sat before ProductDetailsPage.css, so `.btn-primary`'s
+  `height: 50px; font-size: 1rem` beat `.checkout-submit-btn`'s `56px` / `1.1rem` on the submit
+  button. Lazily, the page's rule would win. The two dead declarations are removed. A search of
+  every lazy page's `className` lists for a class from ProductDetailsPage.css or ProductsPage.css
+  found this element as the only one that also carries a class from its own lazy stylesheet.
 - **Rolldown re-chunked the shared code** once more modules were shared by several lazy chunks: the
   old `components` chunk split into `routes`, `hooks`, `components` and `PageMetadata`, all
   modulepreloaded. So "`index` chunk smaller" alone overstates the win; compare the first-load total.
@@ -243,3 +263,8 @@ None.
   rest wait for the lead's e2e run (AC-1–4, AC-9–11) or a manual check (AC-5, AC-6, AC-10, AC-12–15).
 - Committed and pushed `perf/PERF-SPA-001-frontend`; status `awaiting_approval` until the lead's
   e2e and manual checks and the PR (spec stays `approved`, not `shipped`).
+- Code review (lead, approved, no Critical): fixed W1–W5 and S1–S4 plus the Mango.Web `alt`
+  (Decisions); S5 (prefetch) skipped as asked. AC-9 restored, AC-17 appended (pending approval) and
+  mapped in the test plan; the regression-test task unticked until the lead's run. Build after the
+  fixes: `index` 199.39 / 62.71, `components` 71.08 / 23.09 (`CartBadge`), the rest unchanged;
+  first-load JS 458.05 / 146.52 kB; `CheckoutPage` CSS 1.74 / 0.62 (was 1.76 / 0.63).

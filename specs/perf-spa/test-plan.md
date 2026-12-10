@@ -44,18 +44,22 @@ backend changes.
 | AC-14 |              |             |     x      |   x    |
 | AC-15 |              |             |     x      |   x    |
 | AC-16 |              |             |     x      |        |
+| AC-17 |              |             |     x      |   x    |
 
 ## Scenarios
 - **Priority 1 (main flow):**
-  - e2e: on `/`, type "zzzq" one key every 50 ms: exactly one products request carries `search=`,
-    for `zzzq`, and the URL reads `?search=zzzq` (AC-1). The same on `/admin/products` as the admin
-    (AC-1).
-  - e2e: a first visit to `/` downloads no Vietnamese locale and no cart, checkout, confirmation,
-    orders or order details module; switching to VI downloads the locale once, shows "Đăng nhập",
-    and EN → VI again downloads nothing (AC-9, AC-11).
+  - e2e: on `/`, type "zzq" one key every 50 ms: exactly one products request carries `search=`,
+    for `zzq`, the skeleton grid is inserted once, and the URL reads `?search=zzq` (AC-1). The same
+    request count on `/admin/products` as the admin (AC-1).
+  - e2e: a first visit to `/` downloads no Vietnamese locale (dev module or production
+    `translation-*.js` chunk) and no cart, checkout, confirmation, orders or order details module;
+    switching to VI downloads the locale once, shows "Đăng nhập", and EN → VI again downloads
+    nothing (AC-9 download part, AC-11).
   - e2e, as the customer: from `/`, open the cart through the navbar: its module downloads then and
-    the cart page renders; a direct visit to `/orders` with its module held 1.5 s shows "Loading..."
-    with `min-height: 400px`, then "Your Orders" (AC-9, AC-10).
+    the cart page renders (AC-9 download part, AC-17). A direct visit to `/orders` with its module
+    request held until the checks are done shows the Suspense fallback "Loading..." with
+    `min-height: 400px` (OrdersPage's own loading state cannot stand in for it, since the page's
+    module has not arrived); then the module is released and "Your Orders" shows (AC-17, AC-10).
   - Build: the chunk list shows one chunk per lazy shopper page; `grep -c shouldUnregister` on the
     `index` chunk is 0 (AC-8); the `index` chunk is smaller than 318.60 kB (AC-16).
 - **Priority 2 (functional):**
@@ -71,9 +75,10 @@ backend changes.
     `401`): no `GET /api/cart` follows; add a product: the cart reloads; sign out: the badge clears
     (AC-12).
 - **Priority 3 (unhappy / edge):**
-  - e2e: product images and placehold.co both answer 404: after the list renders and 2 s pass, each
-    placeholder URL was requested at most once, on `/`, on a product's details page and on
-    `/admin/products` (AC-3).
+  - e2e: product images and placehold.co both answer 404: on `/`, on a product's details page and
+    on `/admin/products`, the total of placeholder requests stops growing (unchanged over 2 s after
+    a 1 s settle) and is at most the number of images on the page. Placeholder URLs are not unique
+    per image (the admin one uses the name's first letter), so no per-URL count (AC-3).
   - Manual: Vietnamese chunk blocked in DevTools: picking VI leaves the page and the selector in
     English, with an error in the console.
 - **Priority 4 (UI):**
