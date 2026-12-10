@@ -1,5 +1,4 @@
-﻿@using System.Text.Encodings.Web
-@model Mango.Web.Models.PaginatedItemsDto<ProductDto>
+﻿@model Mango.Web.Models.PaginatedItemsDto<ProductDto>
 
 @{
     ViewData["Title"] = "Home";
@@ -31,7 +30,7 @@
                     <div class="mango-product-card__body">
                         <span class="mango-product-card__category">@product.CategoryName</span>
                         <h2 class="mango-product-card__name">@product.Name</h2>
-                        <p class="mango-product-card__desc">@HtmlEncoder.Default.Encode(System.Text.RegularExpressions.Regex.Replace(product.Description ?? "", "<[^>]+>", " "))</p>
+                        <p class="mango-product-card__desc">@(System.Text.RegularExpressions.Regex.Replace(product.Description ?? "", "<[^>]+>", " "))</p>
                     </div>
                     <div class="mango-product-card__footer">
                         <span class="mango-product-card__price">@string.Format("{0:c}", product.Price)</span>
