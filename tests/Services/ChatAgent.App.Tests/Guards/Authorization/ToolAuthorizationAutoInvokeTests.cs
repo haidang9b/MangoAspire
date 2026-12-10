@@ -1,5 +1,11 @@
 ﻿using ChatAgent.App.Configurations;
 using ChatAgent.App.Guards.Authorization;
+using ChatAgent.App.Guards.Grounding;
+using ChatAgent.App.Plugins;
+using ChatAgent.App.Services;
+using Mango.Core.Auth;
+using Mango.Core.Domain;
+using Mango.RestApis.Requests;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
@@ -103,5 +109,46 @@ public class ToolAuthorizationAutoInvokeTests
         var invoked = await RunAutoInvokeAsync(ToolAuthorizationDecision.Allow);
 
         invoked.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AutoFunctionCalling_When_RealCartPluginRequestsOverTheQuantityCap_Then_CartApiIsNeverCalled()
+    {
+        // Arrange - BUGHUNT-001: the real plugin, authorizer and filter, so the function carries the
+        // name Semantic Kernel gives it at runtime rather than one a test chose. Every rule keys off
+        // that name, and while it differed from the catalogue no write tool was ever authorized.
+        var configuration = Options.Create(new AIAgentConfiguration());
+        var currentUser = Mock.Of<ICurrentUserContext>(u => u.UserId == "customer-1" && u.IsAuthenticated == true);
+        var cartApi = new Mock<ICartApi>();
+        cartApi.Setup(api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Create(true));
+        var authorizer = new ToolAuthorizer(
+            TestChatAgentDbContext.Create(),
+            currentUser,
+            new GroundingContext(),
+            new ToolWriteBudget(),
+            configuration,
+            NullLogger<ToolAuthorizer>.Instance);
+
+        var kernel = Kernel.CreateBuilder().Build();
+        var cart = kernel.ImportPluginFromObject(new CartPlugin(cartApi.Object, currentUser));
+        kernel.FunctionInvocationFilters.Add(
+            new ToolAuthorizationFilter(authorizer, configuration, NullLogger<ToolAuthorizationFilter>.Instance));
+
+        // Found by its parameters, then requested under whatever name the kernel advertises to the model.
+        var addProduct = cart.Single(f => f.Metadata.Parameters.Any(p => p.Name == "quantity"));
+        var call = new FunctionCallContent(addProduct.Name, cart.Name, "call-1", new KernelArguments
+        {
+            ["productId"] = Guid.NewGuid(),
+            ["quantity"] = configuration.Value.ToolAuthorization.MaxQuantityPerAdd + 1,
+        });
+
+        // Act
+        await call.InvokeAsync(kernel);
+
+        // Assert
+        cartApi.Verify(
+            api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

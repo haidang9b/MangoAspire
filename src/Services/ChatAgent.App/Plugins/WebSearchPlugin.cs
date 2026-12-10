@@ -20,7 +20,7 @@ public class WebSearchPlugin : IWebSearchPlugin
         _logger = logger;
     }
 
-    [KernelFunction]
+    [KernelFunction("SearchWebAsync")]
     [Description("Search the web for information about dishes, ingredients, recipes, cooking methods, or food-related topics. Use this ONLY when the information is NOT available in the menu (e.g., nutritional facts, recipe details, cooking tips, food origins, or general culinary knowledge).")]
     public async Task<string> SearchWebAsync(
         [Description("Search query about food, dish, ingredient, recipe, or culinary topic (e.g., 'carbonara recipe', 'is pho healthy', 'origin of tiramisu')")] string query,

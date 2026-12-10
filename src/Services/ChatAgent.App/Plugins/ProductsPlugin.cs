@@ -31,7 +31,7 @@ public class ProductsPlugin : IProductsPlugin
         _searchService = searchService;
     }
 
-    [KernelFunction]
+    [KernelFunction("GetAllProductsAsync")]
     [Description("Get the complete menu of all available products. Use this when the user asks to see the full menu, all dishes, or wants to browse everything available.")]
     public async Task<IEnumerable<ProductSummaryDto>> GetAllProductsAsync(CancellationToken cancellationToken = default)
     {
@@ -54,7 +54,7 @@ public class ProductsPlugin : IProductsPlugin
             .ToListAsync(cancellationToken);
     }
 
-    [KernelFunction]
+    [KernelFunction("SearchProductsAsync")]
     [Description("Search for dishes by meaning, not just keywords. Use this when the user describes what they want (e.g. 'something spicy and vegetarian', 'a light lunch', 'pasta'), asks about ingredients, or looks for a particular item.")]
     public async Task<IEnumerable<ProductSummaryDto>> SearchProductsAsync(
         [Description("What the user is looking for, in their own words")] string searchTerm,
@@ -105,7 +105,7 @@ public class ProductsPlugin : IProductsPlugin
         return [.. products.OrderBy(p => ranking.TryGetValue(p.Id, out var rank) ? rank : int.MaxValue)];
     }
 
-    [KernelFunction]
+    [KernelFunction("GetProductByIdAsync")]
     [Description("Get detailed information about one specific dish using its unique ID. Use this when you already have a product ID from a previous search.")]
     public async Task<ProductSummaryDto?> GetProductByIdAsync(
         [Description("The unique identifier (GUID) of the product")] Guid productId,
@@ -129,7 +129,7 @@ public class ProductsPlugin : IProductsPlugin
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    [KernelFunction]
+    [KernelFunction("GetCategoriesAsync")]
     [Description("List the menu categories available at the restaurant. Use this when the user asks what kinds of food are served or wants to narrow down the menu.")]
     public async Task<IEnumerable<string>> GetCategoriesAsync(CancellationToken cancellationToken = default)
     {
@@ -140,7 +140,7 @@ public class ProductsPlugin : IProductsPlugin
             .ToListAsync(cancellationToken);
     }
 
-    [KernelFunction]
+    [KernelFunction("SearchStoreInfoAsync")]
     [Description("Look up facts about the restaurant itself: opening hours, address and directions, phone and email, delivery and pickup, reservations, payment methods, refunds and cancellations, allergens, loyalty points and coupon rules, catering, and privacy. ALWAYS use this instead of guessing store details.")]
     public async Task<string> SearchStoreInfoAsync(
         [Description("The user's question about the store, in their own words")] string question,

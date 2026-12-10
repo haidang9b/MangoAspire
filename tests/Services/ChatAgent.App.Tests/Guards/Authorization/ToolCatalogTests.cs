@@ -2,7 +2,7 @@
 using ChatAgent.App.Plugins;
 using Microsoft.SemanticKernel;
 using Shouldly;
-using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace ChatAgent.App.Tests.Guards.Authorization;
 
@@ -11,7 +11,7 @@ namespace ChatAgent.App.Tests.Guards.Authorization;
 /// </summary>
 /// <remarks>
 /// A new tool that nobody adds to <see cref="ToolCatalog"/> would skip authorization silently and
-/// would be invisible to the answer fact checker's internal-leak rule. Reflecting over the plugin
+/// would be invisible to the answer fact checker's internal-leak rule. Importing the plugin
 /// classes turns that maintenance risk into a failing test.
 /// </remarks>
 public class ToolCatalogTests
@@ -25,11 +25,19 @@ public class ToolCatalogTests
         typeof(WebSearchPlugin),
     ];
 
+    /// <summary>
+    /// The names the model calls, found the way <c>AgentService</c> registers the plugins.
+    /// </summary>
+    /// <remarks>
+    /// BUGHUNT-001: not the method names. Semantic Kernel drops an "Async" suffix unless the
+    /// attribute names the function, so a reflection-based list matched the catalogue while every
+    /// runtime name differed from it and no write tool was ever authorized. Importing only reads the
+    /// <see cref="KernelFunctionAttribute"/> methods, so uninitialised instances will do.
+    /// </remarks>
     private static IEnumerable<string> DiscoverKernelFunctions()
         => PluginTypes
-            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-            .Where(m => m.GetCustomAttribute<KernelFunctionAttribute>() is not null)
-            .Select(m => m.Name);
+            .SelectMany(t => new Kernel().ImportPluginFromObject(RuntimeHelpers.GetUninitializedObject(t)))
+            .Select(f => f.Name);
 
     [Fact]
     public void AllFunctionNames_When_ComparedToThePlugins_Then_ContainsEveryKernelFunction()
