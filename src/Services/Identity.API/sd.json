@@ -87,7 +87,8 @@
                     "mango"
                 ],
                 "RequirePkce": true,
-                "AllowOfflineAccess": true
+                "AllowOfflineAccess": true,
+                "UpdateAccessTokenClaimsOnRefresh": true
             },
             {
                 "ClientId": "mango-spa",
@@ -112,7 +113,8 @@
                 ],
                 "RequirePkce": true,
                 "RequireClientSecret": false,
-                "AllowOfflineAccess": true
+                "AllowOfflineAccess": true,
+                "UpdateAccessTokenClaimsOnRefresh": true
             }
         ]
     }
