@@ -56,8 +56,9 @@ The stack starts with everything else — no extra step:
 dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj
 ```
 
-Then open **<http://localhost:3000>**. Grafana runs with anonymous admin access, so there
-is no login step and no credential stored in this repository. The provisioned dashboard is
+Then open **<http://localhost:3000>**. Grafana lets anonymous visitors in as Editors, so there
+is no login step and no credential stored in this repository. Editors can use Explore and save
+dashboards, but only an Admin can change data sources, users or settings. The provisioned dashboard is
 **Mango → Mango - Services Overview**.
 
 ### The `UseGrafanaStack` flag
