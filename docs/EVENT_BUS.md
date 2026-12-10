@@ -120,7 +120,7 @@ curl -k https://localhost:<service-port>/health   # Development only, like every
 ### 3. Stream subscribing flow (CDC)
 
 1.  **Registration**: `AddStreamSubscription<TEvent, THandler>("mango.cdc.stream")` names a stream *queue* to read, not an exchange to bind. The stream and its bindings are declared from the broker's `definitions.json` at boot, so the log exists before any publisher or consumer does.
-2.  **Positioning (startup)**: `RabbitMqStreamConsumer` loads the last processed offset from `ICdcOffsetStore` and attaches at `offset + 1` — or at `first` if there is none, replaying the whole retained log. The start-up runs in the background. It retries, with the queue consumer's backoff, while the broker is unreachable, the connection drops, or the offset read hits a transient database error; any other failure stops it.
+2.  **Positioning (startup)**: `RabbitMqStreamConsumer` loads the last processed offset from `ICdcOffsetStore` and attaches at `offset + 1` — or at `first` if there is none, replaying the whole retained log. The start-up runs in the background. It retries, with the queue consumer's backoff, while the broker is unreachable, the connection drops, the offset read hits a transient database error, or the stream does not exist yet (`basic.consume` answered with 404, logged at Warning with the stream name); any other failure stops it. The stream is missing only until the `cdc-topology` job has imported the broker definitions, and the AppHost and `docker-compose.yml` start ShoppingCart.API and ChatAgent.App after that job completes, so a cold start normally never sees it (BUGHUNT-001).
 3.  **Consuming**: records are processed strictly in order (a non-zero prefetch is mandatory on streams), and the position is checkpointed periodically.
 4.  **Failure**: retried in process with backoff, because a stream has no redelivery; then dead-lettered so the reader can advance.
 5.  **Shutdown**: the handler receives the consumer's stopping token. A record the shutdown interrupts is neither dead-lettered nor counted as processed, so the checkpoint stays before it and the next start reads it again (the handlers fence on the source LSN).
@@ -132,9 +132,9 @@ curl -k https://localhost:<service-port>/health   # Development only, like every
 | Stream consumer state | Health |
 | --- | --- |
 | The service reads no stream | `Healthy` |
-| Starting, or retrying a transient failure | `Degraded` |
+| Starting, or retrying a transient failure (including a stream that does not exist yet) | `Degraded` |
 | Every stream is read | `Healthy` |
-| Start-up failed for a reason that is not transient (e.g. the stream does not exist, access refused, no `ICdcOffsetStore`) | `Unhealthy`, with the exception; also logged at Error |
+| Start-up failed for a reason that is not transient (e.g. access refused, no `ICdcOffsetStore`, the offsets table missing) | `Unhealthy`, with the exception; also logged at Error |
 | A stream's channel is closed, or the broker cancelled its consumer | `Unhealthy` |
 
 See [CDC.md](CDC.md) for the ordering fence that makes replay safe.

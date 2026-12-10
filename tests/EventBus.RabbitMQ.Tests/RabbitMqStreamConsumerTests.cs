@@ -1,7 +1,8 @@
 ﻿using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using System.Text;
 using System.Text.Json;
 
@@ -20,6 +21,8 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
     private readonly Mock<ICdcOffsetStore> _offsetStore = new();
     private readonly Mock<IChannel> _channel = new();
     private readonly TaskCompletionSource<IAsyncBasicConsumer> _consumer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Queue<Exception> _consumeFailures = new(); // basic.consume throws these first, in order
+    private readonly RecordingLogger<RabbitMqStreamConsumer> _logger = new();
     private readonly ServiceProvider _provider;
     private RabbitMqStreamConsumer? _streamConsumer;
 
@@ -36,6 +39,11 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
                 It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()))
             .Returns(async (string _, bool _, string _, bool _, bool _, IDictionary<string, object?>? _, IAsyncBasicConsumer consumer, CancellationToken _) =>
             {
+                if (_consumeFailures.TryDequeue(out var failure))
+                {
+                    throw failure;
+                }
+
                 await consumer.HandleBasicConsumeOkAsync("consumer-tag");
                 _consumer.TrySetResult(consumer);
                 return "consumer-tag";
@@ -193,6 +201,29 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
     }
 
     [Fact]
+    public async Task StartAsync_When_TheStreamDoesNotExistYet_Then_RetriesAndConsumes()
+    {
+        // Arrange - on a cold start the service can reach basic.consume before the cdc-topology
+        // container has imported the definitions that declare the stream.
+        _consumeFailures.Enqueue(new OperationInterruptedException(
+            new ShutdownEventArgs(ShutdownInitiator.Peer, 404, $"NOT_FOUND - no queue '{StreamName}' in vhost '/'")));
+        var streamConsumer = CreateStreamConsumer();
+
+        // Act - the retry waits 1 s, so the first check runs while it waits.
+        await streamConsumer.StartAsync(CancellationToken.None);
+        var whileMissing = await CheckAsync(streamConsumer);
+        await streamConsumer.StartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - before this change a missing stream was a configuration error: Failed for good.
+        _channel.Verify(c => c.BasicConsumeAsync(StreamName, false, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(),
+            It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        whileMissing.Status.ShouldBe(HealthStatus.Degraded);
+        (await CheckAsync(streamConsumer)).Status.ShouldBe(HealthStatus.Healthy);
+        _logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Text.Contains(StreamName));
+        _logger.Entries.ShouldNotContain(e => e.Level == LogLevel.Error);
+    }
+
+    [Fact]
     public async Task ProcessDelivery_When_HandlerRetryCountIsZero_Then_DeadLettersAfterOneAttempt()
     {
         // Arrange - 0 passes validation, but Polly refuses a retry strategy with no retries, so the
@@ -272,7 +303,7 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
         }
 
         _streamConsumer = new RabbitMqStreamConsumer(
-            NullLogger<RabbitMqStreamConsumer>.Instance,
+            _logger,
             _provider,
             Options.Create(new EventBusOptions { SubscriptionClientName = "stream-tests", DomainName = "mango" }),
             Options.Create(new StreamConsumerOptions { CheckpointEveryMessages = 1, HandlerRetryCount = handlerRetryCount }),

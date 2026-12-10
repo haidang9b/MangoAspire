@@ -11,6 +11,7 @@ using Polly;
 using Polly.Retry;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
@@ -123,7 +124,7 @@ public sealed class RabbitMqStreamConsumer(
         }
         catch (Exception ex)
         {
-            // A configuration error (the stream does not exist, access refused, no ICdcOffsetStore)
+            // A configuration error (access refused, no ICdcOffsetStore, the offsets table missing)
             // or anything unexpected: retrying would not help, so the service keeps serving and reports it.
             _error = ex;
             _state = ConsumerStartupState.Failed;
@@ -134,7 +135,8 @@ public sealed class RabbitMqStreamConsumer(
     /// <summary>
     /// Starts one reader, trying again with a capped backoff while the failure is transient: the
     /// broker is unreachable or the connection dropped (<see cref="RabbitMQEventBus.IsTransientSetupFailure"/>),
-    /// or the offset read hit a transient database error (<see cref="RabbitMQEventBus.IsTransientHandlerFailure"/>).
+    /// the offset read hit a transient database error (<see cref="RabbitMQEventBus.IsTransientHandlerFailure"/>),
+    /// or the stream does not exist yet (<see cref="IsMissingStream"/>).
     /// </summary>
     private async Task StartReaderAsync(StreamReader reader, string streamName, CancellationToken cancellationToken)
     {
@@ -149,16 +151,34 @@ public sealed class RabbitMqStreamConsumer(
                 await reader.StartAsync(connection, cancellationToken);
                 return;
             }
-            catch (Exception ex) when ((RabbitMQEventBus.IsTransientSetupFailure(ex) || RabbitMQEventBus.IsTransientHandlerFailure(ex))
+            catch (Exception ex) when ((RabbitMQEventBus.IsTransientSetupFailure(ex) || RabbitMQEventBus.IsTransientHandlerFailure(ex) || IsMissingStream(ex))
                 && !cancellationToken.IsCancellationRequested)
             {
                 var delay = RabbitMQEventBus.SetupRetryDelay(attempt);
-                _logger.LogWarning(ex, "Could not start reading stream {StreamName}; retrying in {Delay}s", streamName, delay.TotalSeconds);
+                if (IsMissingStream(ex))
+                {
+                    _logger.LogWarning(ex, "Stream {StreamName} does not exist yet (the broker definitions that declare it are not imported); retrying in {Delay}s",
+                        streamName, delay.TotalSeconds);
+                }
+                else
+                {
+                    _logger.LogWarning(ex, "Could not start reading stream {StreamName}; retrying in {Delay}s", streamName, delay.TotalSeconds);
+                }
+
                 await reader.DiscardChannelAsync();
                 await Task.Delay(delay, cancellationToken);
             }
         }
     }
+
+    /// <summary>
+    /// True when the broker refused the reader with 404: the stream is not declared yet. The stream comes
+    /// from the broker definitions that the cdc-topology job imports once the broker is up, so on a
+    /// cold start a service can reach <c>basic.consume</c> first. Its other declares (the dead-letter
+    /// exchange and queue) cannot 404, so this is not mistaken for anything else.
+    /// </summary>
+    private static bool IsMissingStream(Exception ex)
+        => ex is OperationInterruptedException { ShutdownReason.ReplyCode: 404 };
 
     private async Task WaitForConnectionAsync(IConnection connection, CancellationToken cancellationToken)
     {
