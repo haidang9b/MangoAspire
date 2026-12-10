@@ -136,4 +136,74 @@ public class AnswerFactCheckerTests
     [Fact]
     public void Check_When_AnswerIsBlank_Then_Passes()
         => CreateChecker().Check("  ", GroundingSnapshot.Empty).Passed.ShouldBeTrue();
+
+    // BUGHUNT-001: every product result carries a GUID id, so digits inside one must not ground a claim.
+    private const string ProductWithId = """[{"Id":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","Price":12.5}]""";
+
+    [Fact]
+    public void Check_When_PriceMatchesOnlyDigitsInsideAProductId_Then_ReportsUngroundedPrice()
+    {
+        // Arrange
+        var grounding = Grounding(ProductWithId);
+
+        // Act
+        var result = CreateChecker().Check("That one is $11.", grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-price");
+    }
+
+    [Fact]
+    public void Check_When_PercentageMatchesOnlyDigitsInsideAProductId_Then_ReportsUngroundedPercentage()
+    {
+        // Arrange
+        var grounding = Grounding(ProductWithId);
+
+        // Act
+        var result = CreateChecker().Check("Take 30% off today.", grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-percentage");
+    }
+
+    [Fact]
+    public void Check_When_PriceMatchesOnlyDigitsInsideAnImageUrl_Then_ReportsUngroundedPrice()
+    {
+        // Arrange
+        var grounding = Grounding("""[{"Name":"Pho Bo","Price":12.5,"ImageUrl":"https://cdn.example.com/menu/11/pho.png"}]""");
+
+        // Act
+        var result = CreateChecker().Check("That one is $11.", grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-price");
+    }
+
+    [Fact]
+    public void Check_When_PercentageMatchesOnlyPartOfALargerNumber_Then_ReportsUngroundedPercentage()
+    {
+        // Arrange - "12.5" once compacted to "125", which contains "25".
+        var grounding = Grounding("""[{"Name":"Pho Bo","Price":12.5}]""");
+
+        // Act
+        var result = CreateChecker().Check("Enjoy 25% off.", grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-percentage");
+    }
+
+    [Theory]
+    [InlineData("Loyalty members get 15% off every order.", "Members get 15% off.")]
+    [InlineData("We open at 9:00am every day.", "We open at 9:00 am.")]
+    public void Check_When_PercentageOrTimeIsInTheGrounding_Then_Passes(string storeInfo, string answer)
+    {
+        // Arrange
+        var grounding = Grounding(storeInfo, "SearchStoreInfoAsync");
+
+        // Act
+        var result = CreateChecker().Check(answer, grounding);
+
+        // Assert
+        result.Passed.ShouldBeTrue();
+    }
 }
