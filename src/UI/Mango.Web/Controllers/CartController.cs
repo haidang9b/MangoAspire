@@ -27,6 +27,8 @@ public class CartController : Controller
         return View(await LoadCartDtoBasedOnLoggedInUser());
     }
 
+    // POST only, so the antiforgery check applies: a GET that removes a line could be fired by any page.
+    [HttpPost]
     [Authorize]
     public async Task<IActionResult> Remove(Guid cartDetailsId)
     {

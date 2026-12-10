@@ -4,6 +4,7 @@ using Mango.ServiceDefaults;
 using Mango.Web.Filters;
 using Mango.Web.Services;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Mvc;
 using Refit;
 using OpenIdConnectOptions = Mango.Core.Options.OpenIdConnectOptions;
 
@@ -14,6 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews(options =>
 {
     options.Filters.Add<RefitExceptionFilter>();
+    // Every POST, PUT, PATCH and DELETE must carry the antiforgery token: the cookie session
+    // would otherwise let any site post to the cart, checkout or add-to-cart actions (CSRF).
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
 });
 builder.Services.AddCurrentUserContext();
 builder.AddServiceDefaults();

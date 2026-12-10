@@ -89,6 +89,8 @@ public class HomeController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // POST only, so the antiforgery check applies: a GET logout could be fired by any page.
+    [HttpPost]
     public IActionResult Logout()
     {
         return SignOut("Cookies", "oidc");
