@@ -86,6 +86,41 @@ public class OptionsRegistrationExtensionsTests
     }
 
     [Fact]
+    public void AddMangoJwtAuthentication_When_AuthorityIsHttpInDevelopment_Then_ResolvesBearerOptions()
+    {
+        // Arrange - docker-compose: Development containers, identity over plain http. No static
+        // Configuration is set, so JwtBearer's post-configuration builds the metadata manager from
+        // the authority, as it does on a real service's first request.
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = "http://identity.api:8080" },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Products),
+            Environments.Development);
+
+        // Act
+        var options = host.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        // Assert
+        options.RequireHttpsMetadata.ShouldBeFalse();
+        options.ConfigurationManager.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AddMangoJwtAuthentication_When_AuthorityIsHttpInProduction_Then_RequiresHttpsMetadata()
+    {
+        // Arrange
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = "http://identity.api:8080" },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Products),
+            Environments.Production);
+        var monitor = host.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>();
+
+        // Act
+        var act = () => monitor.Get(JwtBearerDefaults.AuthenticationScheme);
+
+        // Assert
+        Should.Throw<InvalidOperationException>(act).Message.ShouldContain("HTTPS");
+    }
+
+    [Fact]
     public void AddServiceUrlsOptions_When_CalledByTwoRegistrations_Then_ValidatesOnce()
     {
         // Arrange - ShoppingCart and ChatAgent register it for their Refit clients and again through
@@ -161,9 +196,14 @@ public class OptionsRegistrationExtensionsTests
 
     private static IHost BuildHost(
         Dictionary<string, string?> settings,
-        Action<IServiceCollection, IConfiguration> register)
+        Action<IServiceCollection, IConfiguration> register,
+        string? environmentName = null)
     {
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            DisableDefaults = true,
+            EnvironmentName = environmentName
+        });
         builder.Configuration.AddInMemoryCollection(settings);
         register(builder.Services, builder.Configuration);
         return builder.Build();
