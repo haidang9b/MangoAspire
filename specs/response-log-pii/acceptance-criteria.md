@@ -12,28 +12,55 @@ sub-item, with each test or command in backticks:
 both ways a sink can render them: with `ToString()` (what OpenTelemetry exports) and serialised in
 full (what a destructuring sink writes).
 
-- [ ] AC-1: Given a request whose handler returns a `ResultModel` with a record DTO holding a
+- [x] AC-1: Given a request whose handler returns a `ResultModel` with a record DTO holding a
   customer's first name, last name, email and phone (shaped like Orders' `OrderDetailDto`), when
   `LoggingBehavior` handles it, then no log entry contains any of those four values and no entry
   has a `Response` value.
-- [ ] AC-2: Given a handler that returns a successful `ResultModel`, when `LoggingBehavior` handles
+  - Evidence: xUnit `HandleAsync_When_ResponseCarriesPersonalData_Then_LogsNoneOfIt`. Red before
+    the fix (`Message = Command GetCustomerQuery handled - response: ResultModel { Data =
+    CustomerTestDto { …, FirstName = FirstName-DoNotLog, …, Email = customer-do-not-log@example.com,
+    Phone = +84-900-000-001 } … }`), green after:
+    `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj --filter "FullyQualifiedName~LoggingBehaviorTests"`
+    -> Passed: 4, Failed: 0.
+- [x] AC-2: Given a handler that returns a successful `ResultModel`, when `LoggingBehavior` handles
   the request, then it writes one Information "handled" entry that names the request's type and
   carries `IsError` = false.
-- [ ] AC-3: Given a handler that returns a `ResultModel` with `IsError` = true and an
+  - Evidence: xUnit `HandleAsync_When_HandlerSucceeds_Then_LogsTypeNameAndNoError`. Red before the
+    fix (no `IsError` value), green after in the same run.
+- [x] AC-3: Given a handler that returns a `ResultModel` with `IsError` = true and an
   `ErrorMessage`, when `LoggingBehavior` handles the request, then the "handled" entry carries
   `IsError` = true and no log entry contains the `ErrorMessage` text.
-- [ ] AC-4: Given any request, when `LoggingBehavior` handles it, then it returns the handler's
+  - Evidence: xUnit `HandleAsync_When_HandlerReturnsAnError_Then_LogsTheOutcomeButNotTheMessage`.
+    Red before the fix, green after in the same run.
+- [x] AC-4: Given any request, when `LoggingBehavior` handles it, then it returns the handler's
   response instance unchanged.
-- [ ] AC-5: Given ShoppingCart's checkout command, which carries the card number and CVV, when
+  - Evidence: xUnit `HandleAsync_When_Handled_Then_ReturnsTheHandlersResponse` (a regression
+    guard: passed before and after the fix).
+- [x] AC-5: Given ShoppingCart's checkout command, which carries the card number and CVV, when
   `LoggingBehavior` handles it, then its entries still name `CheckoutDto` and contain no card data.
   This is the request side, unchanged by this ticket.
+  - Evidence: xUnit `HandleAsync_When_LoggingBehaviorRunsCheckoutCommand_Then_LogsNoCardData`,
+    unchanged: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj --filter "FullyQualifiedName~CheckoutPipelineLoggingTests"`
+    -> Passed: 3, Failed: 0.
 
 ## Non-functional
-- [ ] Security: no new endpoint or package; no log call in `src/` passes a mediator response
+- [x] Security: no new endpoint or package; no log call in `src/` passes a mediator response
   object.
-- [ ] Compatibility: `ResultModel<T>` keeps its members and its JSON (`data`, `isError`,
+  - Evidence: `git diff --name-only origin/master` lists only `Cqrs.cs`, `LoggingBehavior.cs`, the
+    new test file, the spec and the ticket (no route, csproj or `Directory.Packages.props`).
+    `grep -rnE "\{@[A-Za-z]+\}" src --include=*.cs` -> one hit, Identity.API
+    `ExternalController.cs` `{@claims}` (out of scope, ticket D5); `{@Response}` -> 0 hits.
+- [x] Compatibility: `ResultModel<T>` keeps its members and its JSON (`data`, `isError`,
   `errorMessage`), so the API and client test suites pass unchanged.
-- [ ] Build: no new compiler warnings against a baseline build of `origin/master`.
+  - Evidence: `dotnet test MangoAspire.sln` -> 1069 passed, 0 failed across 10 projects, including
+    `HandleAsync_When_CouponsApiRefusesTheCoupon_Then_RefusesWithItsReasonAndKeepsCart`, which
+    reads a `ResultModel` from JSON. A scratch xUnit check (deleted after the run) of
+    `JsonSerializer.Serialize(ResultModel<int>.Create(5), JsonSerializerOptions.Web)` ->
+    `{"data":5,"isError":false,"errorMessage":null}`, Passed: 1.
+- [x] Build: no new compiler warnings against a baseline build of `origin/master`.
+  - Evidence: `dotnet build MangoAspire.sln` -> 154 Warning(s), 0 Error(s) both on the baseline
+    (`d7da9de`, docs only on top of `origin/master` `4cb7b1c`) and after the fix; the sorted unique
+    warning lines (130) are identical, none in a changed file.
 
 ## Out of scope (reminder)
 - Card data in the RabbitMQ event bus (SEC-LOG-001).

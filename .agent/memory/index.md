@@ -26,7 +26,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   (`xmin`), the product name and price each order line keeps →
   `.agent/memory/domains/checkout-saga.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
-  span kinds, unit-testing spans and the propagator, finding one trace in Loki →
+  span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
+  record leaks every property →
   `.agent/memory/domains/observability.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`

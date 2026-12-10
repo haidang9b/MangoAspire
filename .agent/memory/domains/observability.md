@@ -23,6 +23,12 @@ with `trace_id` as structured metadata (`{service_name=~".+"} | trace_id="<32 he
 
 ## Gotchas
 
+- Logs are Microsoft.Extensions.Logging + OpenTelemetry, not Serilog: `{@X}` is only a placeholder
+  name, and a non-primitive value renders with `ToString()` in the formatted message
+  (`IncludeFormattedMessage = true`) and in the exported attribute. A class prints its type name; a
+  `record` (`ResultModel<T>`, most DTOs) prints every property, nested records too. That is how
+  card data (SEC-LOG-001) and order customers' name/email/phone (SEC-LOG-002) reached the logs; the
+  pipeline behaviours now log type names and `IsError` only.
 - `RabbitMQTelemetry` reads `Propagators.DefaultTextMapPropagator` once, when constructed. It is a
   no-op until the OpenTelemetry SDK's static constructor runs; in the services the logger provider
   triggers that while the host builds, before hosted services (checked in a scratch host). Unit

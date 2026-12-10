@@ -1,6 +1,6 @@
 # Response log PII: the mediator logs the outcome, not the response
 
-**Status:** in-review
+**Status:** approved
 **Owner:** Dang Phan
 **Last updated:** 2026-12-10
 

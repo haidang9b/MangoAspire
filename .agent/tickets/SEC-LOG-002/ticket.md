@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-10T13:30:22Z
-updatedUtc: 2026-12-10T13:45:00Z
+updatedUtc: 2026-12-10T14:40:00Z
 completedUtc: null
 tags: [logging, pii, mediator, observability]
 ---
@@ -68,25 +68,39 @@ a search of `src/` for `{@` templates.
 - No open questions; the choices are under Decisions for the lead to confirm.
 
 ## Steps
-- [ ] **Step 1 — Scope and plan**
+- [x] **Step 1 — Scope and plan**
   - [x] Define the vulnerability/hardening goal and scope
   - [x] Write `specs/response-log-pii/` (analyze-requirement)
   - [x] Write the plan above
-  - [ ] Plan approved by the user
-- [ ] **Step 2 — Execute**
-  - [ ] Carry out the planned changes
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Security check clean (scan/audit shows no new findings)
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
+  - [x] Plan approved by the user — Dang Phan (repo owner) approved `specs/response-log-pii/` and
+    D1–D8 as written on 2026-12-10 in the lead session, relayed by the lead
+- [x] **Step 2 — Execute**
+  - [x] Carry out the planned changes — TDD: `LoggingBehaviorTests` red first (3 failed, 1 passed:
+    the AC-4 guard), then `IResultModel` in `Cqrs.cs` and the new "handled" line in
+    `LoggingBehavior.cs`; 4/4 green
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 1069 passed, 0 failed
+    across 10 projects (Mango.Infrastructure.Tests 144, incl. the 4 new);
+    `CheckoutPipelineLoggingTests` 3/3; `sync-agent-harness.ps1 -Check`: OK;
+    `dotnet format --verify-no-changes` exits 2 on 22 pre-existing diagnostics (CHARSET,
+    FINALNEWLINE, ASP0019) in untouched files, none in a changed file
+  - [x] Security check clean (scan/audit shows no new findings) — `{@…}` search of `src/`: only
+    Identity.API's out-of-scope `{@claims}` remains (D5); no package or endpoint added; AC-1 to
+    AC-5 met with evidence in `specs/response-log-pii/acceptance-criteria.md`
+  - [x] Zero compiler warnings (fix-warnings), if code changed — no new ones: 154 warnings / 0
+    errors before and after, identical sorted unique list (130), none in a changed file
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs`, if applicable — not applicable: no doc quotes the "handled" line;
+    `docs/OBSERVABILITY.md` ("every `ILogger<T>` call, including the `LoggingBehavior<,>`
+    entries") stays true
+  - [x] Conventional commit created — `de7aa59`
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious — the
+    logged-record gotcha (also open on SEC-LOG-001) into `.agent/memory/domains/observability.md`
+  - [ ] Lead e2e and merge; then spec `shipped`, ticket `completed`
 
 ## Links
 - Branch: `fix/SEC-LOG-002-response-log-pii` (from `origin/master` at `4cb7b1c`)
-- Commits:
+- Commits: `d7da9de` (spec), `de7aa59` (fix and tests), and the ticket/memory commit after it
 - PRs:
 - Files:
   - `src/Shared/Mango.Infrastructure/Behaviors/LoggingBehavior.cs`
@@ -96,7 +110,7 @@ a search of `src/` for `{@` templates.
     `tests/Services/ShoppingCart.API.Tests/Features/Carts/Checkout/CheckoutPipelineLoggingTests.cs`
 - Docs:
   - Spec: `specs/response-log-pii/`
-- Memory:
+- Memory: `.agent/memory/domains/observability.md` (Gotchas: logged records), `.agent/memory/index.md`
 
 ## Decisions
 - **D1 — Log `IsError`, read through a new non-generic `IResultModel`.** `TResponse` is an open
@@ -129,6 +143,12 @@ a search of `src/` for `{@` templates.
   the same.
 
 ## Gotchas
+- `dotnet format --verify-no-changes MangoAspire.sln` already fails on `origin/master` (CHARSET,
+  FINALNEWLINE and ASP0019 in untouched files), so check that its output names no changed file
+  rather than expecting exit 0. New `.cs` files need UTF-8 with BOM (`.editorconfig`
+  `charset = utf-8-bom`) and CRLF to match.
+- Shouldly here has no `ShouldHaveSingleItem(predicate)`: use `.Where(...).ShouldHaveSingleItem()`.
+
 ## Open Questions
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
@@ -143,3 +163,15 @@ a search of `src/` for `{@` templates.
 - Searched `src/` for `{@…}` templates (two hits: `LoggingBehavior`, Identity.API's `{@claims}`) and
   for log calls that pass whole requests, responses or DTOs (none). Decisions D5 to D7.
 - Wrote `specs/response-log-pii/`; status `awaiting_approval` for the lead's review.
+- Baseline `dotnet build MangoAspire.sln` on `d7da9de` (docs only over `origin/master`): 154
+  warnings, 0 errors, 130 unique warning lines.
+- The lead relayed approval: Dang Phan approved the spec and D1–D8 on 2026-12-10. Spec `approved`,
+  ticket `in_progress`.
+- TDD red: 3 of 4 `LoggingBehaviorTests` failed; the AC-1 failure printed the customer's name, email
+  and phone from the record's `ToString()`. Green after the fix (4/4). Full suite 1069/1069; build
+  warnings unchanged; harness check OK; format shows only pre-existing findings in untouched files.
+  A scratch check confirmed `ResultModel<T>`'s JSON is still `data` / `isError` / `errorMessage`.
+- Committed `de7aa59`. Promoted the logged-record gotcha to observability memory. AC-1 to AC-5 and
+  the non-functional items ticked with evidence.
+- Status `awaiting_approval`: what remains is the lead's e2e run and the merge (then spec `shipped`,
+  ticket `completed`). AppHost and `tests/e2e` were not run, per the brief.
