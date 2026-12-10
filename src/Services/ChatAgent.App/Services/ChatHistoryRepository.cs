@@ -21,8 +21,6 @@ public class ChatHistoryRepository : IChatHistoryRepository
             .Where(m => m.UserId == userId)
             .CountAsync(cancellationToken);
 
-        var skip = (Math.Max(0, pageIndex - 1)) * pageSize;
-
         var messages = await _dbContext.ChatMessages
             .Where(m => m.UserId == userId)
             .OrderByDescending(m => m.CreatedAt)

@@ -102,7 +102,8 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
                     chatHistory.AddAssistantMessage(message.Content);
             }
 
-            // Paginate never returns fewer than 10 rows, so a window smaller than that is cut here.
+            // The repository may return more than the window (a page is at least one row and at most
+            // 100, and a stub need not honour the size), so the window is enforced here.
             ChatHistoryWindow.TrimToRecent(chatHistory, _messagesToLoad);
 
             // A full cache refuses the entry rather than growing; the history is still returned,

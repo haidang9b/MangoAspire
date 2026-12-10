@@ -99,7 +99,7 @@ public class ChatHistoryMemoryStorageTests
     public async Task GetChatHistoryAsync_When_PromptWindowIsSmallerThanAPage_Then_KeepsOnlyTheWindow()
     {
         // Arrange
-        // Paginate never returns fewer than 10 rows, whatever page size is asked for.
+        // The repository returns a longer page than the window; the storage must still cut it.
         _repository
             .Setup(x => x.GetRecentMessagesAsync("user-1", It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PaginatedItems<ChatMessageDto>(
