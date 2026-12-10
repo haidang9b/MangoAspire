@@ -55,13 +55,21 @@ full (what a destructuring sink writes).
   - Evidence: `git diff --name-only origin/master...HEAD` contains no route, csproj or
     `Directory.Packages.props`. `grep -rnE "\{@[A-Za-z]+\}" src --include=*.cs` -> one hit, Identity.API
     `ExternalController.cs` `{@claims}` (out of scope, ticket D5); `{@Response}` -> 0 hits.
+    Runtime (the lead, 2026-12-10, stack from `874e941` under Duende, started 21:22:11): Loki at
+    `localhost:3100`, queried after `pnpm --dir tests/e2e test`, has 494 lines matching
+    `handled - is error`, all between 21:23:33 and 21:26:40. The newest line matching the old
+    `handled - response` is from 21:20:39, before this stack started (an earlier run of a
+    master-based branch), so this branch wrote none.
 - [x] Compatibility: `ResultModel<T>` keeps its members and its JSON (`data`, `isError`,
   `errorMessage`), so the API and client test suites pass unchanged.
   - Evidence: `dotnet test MangoAspire.sln` -> 1070 passed, 0 failed across 10 projects, including
     `HandleAsync_When_CouponsApiRefusesTheCoupon_Then_RefusesWithItsReasonAndKeepsCart`, which
     reads a `ResultModel` from JSON. A scratch xUnit check (deleted after the run) of
     `JsonSerializer.Serialize(ResultModel<int>.Create(5), JsonSerializerOptions.Web)` ->
-    `{"data":5,"isError":false,"errorMessage":null}`, Passed: 1.
+    `{"data":5,"isError":false,"errorMessage":null}`, Passed: 1. Over HTTP (the lead, 2026-12-10,
+    `874e941`, Duende): `pnpm --dir tests/e2e test` -> 81 passed (2.8m), 0 failed, including
+    `order-details`, which reads `GET /api/orders/{id}`. RabbitMQ dead-letter counts were the same
+    before and after the run (carts 10, chatagent 10, orders 1, all from earlier runs).
 - [x] Build: no new compiler warnings against a baseline build of `origin/master`.
   - Evidence: `dotnet build MangoAspire.sln` -> 154 Warning(s), 0 Error(s) both on the baseline
     (`d7da9de`, docs only on top of `origin/master` `4cb7b1c`) and after the fix; the sorted unique

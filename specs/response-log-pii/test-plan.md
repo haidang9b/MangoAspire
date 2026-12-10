@@ -14,7 +14,9 @@ Backend only; no frontend change. xUnit + Moq + Shouldly.
 - Non-functional: `dotnet build MangoAspire.sln` compared with a baseline build of `origin/master`
   (warnings); `dotnet test MangoAspire.sln` (compatibility: every API's tests deserialise or return
   `ResultModel<T>`); a search of `src/` for `{@` templates and for log calls that pass a response
-  (security). The lead's e2e run exercises the real JSON over HTTP afterwards.
+  (security). The lead's e2e run then exercises the real JSON over HTTP (compatibility), and a
+  Loki query after it shows which form of the "handled" line the stack wrote (security). The
+  evidence for both is under Non-functional in `acceptance-criteria.md`.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
 |-------|--------------|-------------|------------|--------|

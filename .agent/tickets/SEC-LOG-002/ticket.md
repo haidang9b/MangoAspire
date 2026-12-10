@@ -4,7 +4,7 @@ kind: security
 status: awaiting_approval
 priority: high
 createdUtc: 2026-12-10T13:30:22Z
-updatedUtc: 2026-12-10T14:40:00Z
+updatedUtc: 2026-12-10T21:45:00Z
 completedUtc: null
 tags: [logging, pii, mediator, observability]
 ---
@@ -100,7 +100,10 @@ a search of `src/` for `{@` templates.
   - [x] Conventional commit created — `de7aa59`
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious — the
     logged-record gotcha (also open on SEC-LOG-001) into `.agent/memory/domains/observability.md`
-  - [ ] Lead e2e and merge; then spec `shipped`, ticket `completed`
+  - [x] Lead e2e — the lead, 2026-12-10, at `874e941` under Duende: `pnpm --dir tests/e2e test`
+    81 passed, 0 failed (incl. `order-details`); dead-letter counts unchanged; Loki shows 494
+    `handled - is error` lines from this stack and no `handled - response` line since it started
+  - [ ] Merge; then spec `shipped`, ticket `completed`
 
 ## Links
 - Branch: `fix/SEC-LOG-002-response-log-pii` (from `origin/master` at `4cb7b1c`)
@@ -186,3 +189,9 @@ a search of `src/` for `{@` templates.
   with the baseline's 130 unique lines, format clean on changed files, harness check OK.
 - Lesson from the review (process): commit the spec's `approved` flip before the first `src/`
   commit. Here it went into the commit after the fix; history was not rewritten.
+- The lead's runtime checks at `874e941` (Duende) passed: e2e 81/81 (incl. `order-details`, which
+  calls `GET /api/orders/{id}`), dead-letter counts unchanged (carts 10, chatagent 10, orders 1, all
+  from earlier runs), and Loki has 494 `handled - is error` lines from this stack (21:23:33–21:26:40,
+  stack up at 21:22:11) and no `handled - response` line since it started (newest 21:20:39).
+  Recorded under the spec's Security and Compatibility evidence. Still `awaiting_approval`: only the
+  PR and merge are left.
