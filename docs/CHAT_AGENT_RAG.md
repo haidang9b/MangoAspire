@@ -164,9 +164,20 @@ One table, `vector_documents`, holds everything retrievable:
 | `embedding` | `vector(1536)`, HNSW index with `vector_cosine_ops` |
 | `search_vector` | Stored generated `tsvector`, GIN index |
 | `embedded_at` | Null means "queued for embedding" |
+| `updated_at` | When the content was last written; an EF concurrency token |
 
 One table means one HNSW index, one GIN index, and one search path, while retrieval still
 targets products or store documents by filtering on `source_type`.
+
+`EmbeddingBackfillService` drains the queue in the background, and CDC keeps writing while it
+waits on the embedding call. Two rules stop a row ending up with new text, the old text's vector
+and `embedded_at` set, which would never be retried:
+
+- The backfill's `UPDATE` applies only while `updated_at` is unchanged. A row whose text changed
+  during the call fails it, stays queued, and is embedded again at once.
+- When `VectorIndexer` replaces a row's text it always writes `embedding` and `embedded_at` as
+  NULL, even if it read them as NULL: the backfill may have stored a vector in between, and EF
+  otherwise skips a column it sees no change to.
 
 Requires the `vector` extension, which is why AppHost runs `pgvector/pgvector:pg18` rather
 than the stock Postgres image. The migration emits `CREATE EXTENSION` itself.
@@ -289,8 +300,15 @@ catch it**.
 `RelevanceGuard` decides whether a question is worth handing to the agent at all. A blocked
 question never reaches a tool, so it costs nothing beyond the check. Four tiers, in order:
 
-1. **Format** - size, line count, control characters, zero-width and bidi marks
-   (`PromptFormatValidator`). Blocks as `Malformed`.
+1. **Format** - size, line count, control characters, and anything that renders as nothing
+   (`PromptFormatValidator`). Blocks as `Malformed`. "Invisible" means every Unicode format
+   character and default-ignorable code point (zero-width and bidi marks, the soft hyphen,
+   Hangul fillers, Tag characters, variation selectors), noncharacters such as U+FFFE, and lone
+   surrogates. Text is read by code point, so astral characters are seen whole. One emoji or text
+   presentation selector straight after a character is allowed, so ordinary emoji pass; the
+   zero-width joiner is not, so joined emoji sequences and the England, Scotland and Wales flags
+   are refused. The scanner and `UntrustedText` use the same set, stripping instead of refusing,
+   so a hidden character cannot split a word the scanner looks for.
 2. **Security** - deterministic injection and exfiltration patterns
    (`PromptSecurityScanner`), each with a stable rule id for logs and metrics.
 3. **Lexicon, free** - an on-topic word list plus the live category and product names from the
@@ -310,7 +328,10 @@ padded payload always reaches the classifier.
 Tiers 1 and 2 are **not** subject to `FailOpen` - see [Failure behaviour](#failure-behaviour).
 
 Both turns are still written to `chat_messages` when a question is turned away, so the
-transcript stays coherent.
+transcript stays coherent. The question's row carries `review_verdict = Blocked` (3), and no
+later prompt contains its text: `ChatHistoryWindow.ForPrompt` sends a fixed placeholder in its
+place, from the cache and after a cold reload alike. Otherwise an injection blocked on one turn
+would reach the tool-enabled model as history on the next.
 
 ### Tool authorization - before a write happens
 
@@ -326,8 +347,15 @@ product exists, price valid, sufficient stock. On allow, the authoritative produ
 recorded into grounding so the price the assistant quotes can be checked against what this
 service holds.
 
-`ToolCatalogTests` reflects over the plugin classes and fails if a `[KernelFunction]` is missing
-from the catalogue - a new tool that skipped authorization would otherwise be silent.
+Every rule keys off the function name, so each `[KernelFunction]` names itself after its method
+(`[KernelFunction("AddProductAsync")]`). Without a name Semantic Kernel drops the `Async` suffix,
+the runtime name matches nothing in `ToolCatalog`, and every write skips authorization.
+`ToolCatalogTests` imports the plugins into a kernel, as `AgentService` does, and fails if a
+function the kernel exposes is missing from the catalogue or a write tool is missing from the
+default `ToolAuthorization:EnabledWriteTools`; a new tool that skipped authorization, or one
+refused on every call, would otherwise be silent. The writes are `AddProductAsync`,
+`ApplyCouponAsync` and `RemoveCouponAsync`. `CheckoutAsync` is not one: it places no order, it
+only tells the customer to check out themselves.
 
 ### Grounding capture - during the agent run
 
@@ -347,6 +375,14 @@ Two layers, in this order:
 2. **`ResponseGuard`** - the LLM compliance review, given those findings, returning **approved**,
    **revised** or **rejected**.
 
+"Appears in the grounding" is deliberately narrow. GUIDs and URLs are removed from the tool output
+first, because every product result carries an id and an image path whose digits are not facts.
+Numbers must be whole tokens: "$11" is not grounded by the "11" inside an id, "25%" not by the
+"125" in 12.5, "50%" not by the cents of 12.50 or the whole part of 50.5. Spacing and punctuation
+may still differ ("9:00 am" and "9:00am"), a time may carry leading zeros or a unit in the
+grounding ("9:00" matches the store's "09:00", "10:00" matches "10:00h"), and prices are compared
+as numbers, so "$12.50" matches `"Price":12.5`.
+
 Three rules keep the reviewer from becoming a weakness of its own:
 
 - **Deterministic wins.** A reviewer that approves a draft the fact checker rejected is overruled
@@ -361,7 +397,8 @@ Three rules keep the reviewer from becoming a weakness of its own:
 - **Revisions are re-checked.** The rewrite goes back through the fact checker before it ships.
 
 The verdict is persisted on `chat_messages.review_verdict`. Without it an approved answer and a
-guard-rejected fallback are indistinguishable in the transcript.
+guard-rejected fallback are indistinguishable in the transcript. It is null on customer messages
+except one the input guard turned away, which is `Blocked` (see the input guard above).
 
 This is why `AgentService` buffers. The answer is generated in full and verified before the
 first chunk leaves the service - there is no retraction path once text has reached a
@@ -410,7 +447,8 @@ it - constructed bare, the SDK used its own pipeline and model calls had no time
 `History:PromptTurns` earlier turns (a customer message and its reply) that fit inside
 `History:PromptCharBudget` characters, and the new message in full. Earlier messages are taken
 newest first and the walk stops at the first one that does not fit, so the window is always a
-contiguous run of the latest conversation (`ChatHistoryWindow.ForPrompt`).
+contiguous run of the latest conversation (`ChatHistoryWindow.ForPrompt`). A question the input
+guard blocked is sent as a short placeholder, not its text.
 
 **Output size.** The draft call sends `AIAgent:MaxOutputTokens` as `max_completion_tokens`
 (`AzureOpenAIPromptExecutionSettings.SetNewMaxCompletionTokensEnabled`), because reasoning
@@ -431,7 +469,7 @@ rejects the parameter. Guard calls send no execution settings at all.
   are evicted to make room;
 - a sliding expiry of `History:CacheSlidingExpirationMinutes` after the last turn;
 - each conversation trimmed to the prompt window (`2 x PromptTurns` messages), after every turn
-  and after a cold load (the page read returns at least 10 rows);
+  and after a cold load, which reads one page of that size (at most 100 rows);
 - messages cached at the 4,000-character column width, the same text the database stores.
 
 Turns of one customer share the cached `ChatHistory`; `AgentService` reads, appends and trims it

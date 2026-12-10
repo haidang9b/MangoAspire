@@ -69,7 +69,7 @@ flowchart LR
 The churn is real, and it is handled on the consumer side rather than by dropping the column:
 
 - **The column is mapped as `int?`, and null means "not known" — not zero.** Records published before the column joined the capture list carry no such field, and on a replay those are the first thing a rebuild sees. With a non-nullable `int`, `System.Text.Json` would leave the member at its default and silently report the entire menu as out of stock.
-- **Stock is deliberately not part of the indexed text.** `ProductCdcEventHandler.BuildSearchableText` covers name, category and description only. `VectorIndexer` nulls a document's embedding whenever its content changes, so including a value the checkout saga rewrites on every purchase would cost an embedding call per order and briefly drop the dish out of semantic search. `HandleAsync_When_OnlyStockChanges_Then_KeepsTheExistingEmbedding` pins this.
+- **Stock is deliberately not part of the indexed text.** `ProductCdcEventHandler.BuildSearchableText` covers name, category and description only. `VectorIndexer` nulls a document's `embedding` and `embedded_at` whenever its content changes (always writing both, so a vector the backfill stored for the old text meanwhile cannot survive; see [CHAT_AGENT_RAG.md](CHAT_AGENT_RAG.md)), so including a value the checkout saga rewrites on every purchase would cost an embedding call per order and briefly drop the dish out of semantic search. `HandleAsync_When_OnlyStockChanges_Then_KeepsTheExistingEmbedding` pins this.
 
 After enabling the column, existing mirror rows still hold null until they are re-emitted — see [Deep backfill](#deep-backfill-incremental-snapshots), then confirm with:
 
