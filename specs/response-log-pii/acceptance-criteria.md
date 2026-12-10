@@ -21,7 +21,7 @@ full (what a destructuring sink writes).
     CustomerTestDto { …, FirstName = FirstName-DoNotLog, …, Email = customer-do-not-log@example.com,
     Phone = +84-900-000-001 } … }`), green after:
     `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj --filter "FullyQualifiedName~LoggingBehaviorTests"`
-    -> Passed: 4, Failed: 0.
+    -> Passed: 4, Failed: 0 (5 of 5 after AC-6 was added).
 - [x] AC-2: Given a handler that returns a successful `ResultModel`, when `LoggingBehavior` handles
   the request, then it writes one Information "handled" entry that names the request's type and
   carries `IsError` = false.
@@ -42,17 +42,22 @@ full (what a destructuring sink writes).
   - Evidence: xUnit `HandleAsync_When_LoggingBehaviorRunsCheckoutCommand_Then_LogsNoCardData`,
     unchanged: `dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj --filter "FullyQualifiedName~CheckoutPipelineLoggingTests"`
     -> Passed: 3, Failed: 0.
+- [x] AC-6: Given a handler that returns a `null` response, when `LoggingBehavior` handles the
+  request, then it does not throw, returns `null`, and the "handled" entry carries `IsError` = null.
+  Appended after approval at the lead's code review (the spec's edge case).
+  - Evidence: xUnit `HandleAsync_When_ResponseIsNull_Then_LogsIsErrorAsNull`:
+    `dotnet test tests/Mango.Infrastructure.Tests/Mango.Infrastructure.Tests.csproj --filter "FullyQualifiedName~LoggingBehaviorTests"`
+    -> Passed: 5, Failed: 0.
 
 ## Non-functional
 - [x] Security: no new endpoint or package; no log call in `src/` passes a mediator response
   object.
-  - Evidence: `git diff --name-only origin/master` lists only `Cqrs.cs`, `LoggingBehavior.cs`, the
-    new test file, the spec and the ticket (no route, csproj or `Directory.Packages.props`).
-    `grep -rnE "\{@[A-Za-z]+\}" src --include=*.cs` -> one hit, Identity.API
+  - Evidence: `git diff --name-only origin/master...HEAD` contains no route, csproj or
+    `Directory.Packages.props`. `grep -rnE "\{@[A-Za-z]+\}" src --include=*.cs` -> one hit, Identity.API
     `ExternalController.cs` `{@claims}` (out of scope, ticket D5); `{@Response}` -> 0 hits.
 - [x] Compatibility: `ResultModel<T>` keeps its members and its JSON (`data`, `isError`,
   `errorMessage`), so the API and client test suites pass unchanged.
-  - Evidence: `dotnet test MangoAspire.sln` -> 1069 passed, 0 failed across 10 projects, including
+  - Evidence: `dotnet test MangoAspire.sln` -> 1070 passed, 0 failed across 10 projects, including
     `HandleAsync_When_CouponsApiRefusesTheCoupon_Then_RefusesWithItsReasonAndKeepsCart`, which
     reads a `ResultModel` from JSON. A scratch xUnit check (deleted after the run) of
     `JsonSerializer.Serialize(ResultModel<int>.Create(5), JsonSerializerOptions.Web)` ->
@@ -60,7 +65,8 @@ full (what a destructuring sink writes).
 - [x] Build: no new compiler warnings against a baseline build of `origin/master`.
   - Evidence: `dotnet build MangoAspire.sln` -> 154 Warning(s), 0 Error(s) both on the baseline
     (`d7da9de`, docs only on top of `origin/master` `4cb7b1c`) and after the fix; the sorted unique
-    warning lines (130) are identical, none in a changed file.
+    warning lines (130) are identical, none in a changed file. Re-checked after the review fixes
+    with `dotnet build MangoAspire.sln --no-incremental`: same 154 / 0 and the same 130 lines.
 
 ## Out of scope (reminder)
 - Card data in the RabbitMQ event bus (SEC-LOG-001).

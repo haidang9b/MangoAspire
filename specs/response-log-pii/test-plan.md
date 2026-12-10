@@ -3,7 +3,8 @@
 ## Coverage strategy
 Backend only; no frontend change. xUnit + Moq + Shouldly.
 
-- `tests/Mango.Infrastructure.Tests/Behaviors/LoggingBehaviorTests.cs` (new) covers AC-1 to AC-4.
+- `tests/Mango.Infrastructure.Tests/Behaviors/LoggingBehaviorTests.cs` (new) covers AC-1 to AC-4
+  and AC-6.
   It builds `LoggingBehavior` directly with a private recording logger, as the other test projects
   do. The logger keeps each entry's formatted message and every structured value, rendered with
   `Convert.ToString` (OpenTelemetry's rendering, which is how a record leaks) and serialised to JSON
@@ -22,6 +23,7 @@ Backend only; no frontend change. xUnit + Moq + Shouldly.
 | AC-3  |      x       |             |            |        |
 | AC-4  |      x       |             |            |        |
 | AC-5  |      x       |             |            |        |
+| AC-6  |      x       |             |            |        |
 
 ## Scenarios
 - Priority 1 (main flow): a successful query whose record DTO holds name, email and phone. Those
@@ -29,6 +31,7 @@ Backend only; no frontend change. xUnit + Moq + Shouldly.
 - Priority 2 (functional): a handler returning `IsError` = true with an `ErrorMessage` logs
   `IsError` = true and not the message (AC-3).
 - Priority 3 (regression): the checkout command's card data stays out of the logs (AC-5).
+- Priority 3 (edge): a `null` response does not throw and logs `IsError` as null (AC-6).
 
 ## Risks
 - **Sinks configured differently** (for example Serilog with destructuring) are not run. The

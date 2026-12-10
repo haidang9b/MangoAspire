@@ -57,9 +57,10 @@ responses carry no card data. Nobody checked them for other personal data.
 
 ### Out
 - **SEC-LOG-001** (card data in the RabbitMQ event bus's span tags and warning logs,
-  `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`). It is a separate ticket on its own branch. This
-  ticket touches no `EventBus.RabbitMQ` file and no event; the two only share the `{@X}` /
-  record-`ToString()` gotcha.
+  `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`), fixed on master in #46. Its leak was different
+  (the raw JSON message body on a span tag and in a `{Message}` warning). This ticket touches no
+  `EventBus.RabbitMQ` file and no event; the two only share the `{@X}` / record-`ToString()`
+  gotcha, which SEC-LOG-001 wrote down.
 - **The request side** of the pipeline (`LoggingBehavior` line 19, `ValidationBehavior`,
   `TxBehavior`): it already logs type names only (SEC-PCI-001) and stays unchanged.
 - **Findings from the search, not changed here:**
@@ -105,7 +106,8 @@ responses carry no card data. Nobody checked them for other personal data.
   | Tests | `tests/Mango.Infrastructure.Tests/Behaviors/LoggingBehaviorTests.cs` (new). The existing `CheckoutPipelineLoggingTests` (ShoppingCart.API.Tests) keeps covering the request side. |
   | Services, endpoints, persistence, events, SPA | None. |
 
-- **Edge cases:** a `null` response logs `IsError` as null and does not throw. Value-type responses
+- **Edge cases:** a `null` response logs `IsError` as null and does not throw (AC-6, appended after
+  approval at the lead's code review). Value-type responses
   are boxed by the `as` check; none exist today. i18n, currency, timezones and the identity
   providers are not involved.
 

@@ -39,7 +39,7 @@ Goal: the "handled" line keeps the type name and the outcome (`IsError`) and dro
 In: `LoggingBehavior`'s "handled" line; a non-generic `IResultModel` in `Mango.Core` so the
 behaviour can read `IsError`; unit tests; the search of `src/` for other object-rendering log
 calls, each with a decision.
-Out: SEC-LOG-001 (event-bus card data, separate branch), the request side (already type name
+Out: SEC-LOG-001 (event-bus card data, fixed on master in #46), the request side (already type name
 only), Identity.API's unreachable `{@claims}`, ChatAgent's free-text `{Query}`, and scrubbing
 stored logs. Details are in the spec's Scope → Out.
 
@@ -78,17 +78,21 @@ a search of `src/` for `{@` templates.
   - [x] Carry out the planned changes — TDD: `LoggingBehaviorTests` red first (3 failed, 1 passed:
     the AC-4 guard), then `IResultModel` in `Cqrs.cs` and the new "handled" line in
     `LoggingBehavior.cs`; 4/4 green
+  - [x] Lead code review fixes (approved, no Critical): memory note corrected on how SEC-LOG-001
+    leaked; Security evidence reworded; SEC-LOG-001 described as fixed on master in #46; AC-6 and
+    `HandleAsync_When_ResponseIsNull_Then_LogsIsErrorAsNull` added; command name computed once
 - [x] **Step 3 — Verification**
-  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 1069 passed, 0 failed
-    across 10 projects (Mango.Infrastructure.Tests 144, incl. the 4 new);
+  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 1070 passed, 0 failed
+    across 10 projects (Mango.Infrastructure.Tests 145, incl. the 5 new);
     `CheckoutPipelineLoggingTests` 3/3; `sync-agent-harness.ps1 -Check`: OK;
     `dotnet format --verify-no-changes` exits 2 on 22 pre-existing diagnostics (CHARSET,
     FINALNEWLINE, ASP0019) in untouched files, none in a changed file
   - [x] Security check clean (scan/audit shows no new findings) — `{@…}` search of `src/`: only
     Identity.API's out-of-scope `{@claims}` remains (D5); no package or endpoint added; AC-1 to
-    AC-5 met with evidence in `specs/response-log-pii/acceptance-criteria.md`
+    AC-6 met with evidence in `specs/response-log-pii/acceptance-criteria.md`
   - [x] Zero compiler warnings (fix-warnings), if code changed — no new ones: 154 warnings / 0
-    errors before and after, identical sorted unique list (130), none in a changed file
+    errors before and after, identical sorted unique list (130), none in a changed file; same
+    after the review fixes (`--no-incremental`)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable — not applicable: no doc quotes the "handled" line;
     `docs/OBSERVABILITY.md` ("every `ILogger<T>` call, including the `LoggingBehavior<,>`
@@ -100,7 +104,8 @@ a search of `src/` for `{@` templates.
 
 ## Links
 - Branch: `fix/SEC-LOG-002-response-log-pii` (from `origin/master` at `4cb7b1c`)
-- Commits: `d7da9de` (spec), `de7aa59` (fix and tests), and the ticket/memory commit after it
+- Commits: `d7da9de` (spec), `de7aa59` (fix and tests), `c43273d` (ticket, ACs, memory); review
+  fixes `52da744` (refactor), `11bea6c` (AC-6 test), and the docs commit after it
 - PRs:
 - Files:
   - `src/Shared/Mango.Infrastructure/Behaviors/LoggingBehavior.cs`
@@ -175,3 +180,9 @@ a search of `src/` for `{@` templates.
   the non-functional items ticked with evidence.
 - Status `awaiting_approval`: what remains is the lead's e2e run and the merge (then spec `shipped`,
   ticket `completed`). AppHost and `tests/e2e` were not run, per the brief.
+- Lead code review: approved, no Critical. Applied the five requested fixes (see Step 2). Appended
+  AC-6 for the null-response edge case the spec promised; never renumbered. Re-verified: 5/5
+  `LoggingBehaviorTests`, full suite 1070/1070, `--no-incremental` build 154 warnings / 0 errors
+  with the baseline's 130 unique lines, format clean on changed files, harness check OK.
+- Lesson from the review (process): commit the spec's `approved` flip before the first `src/`
+  commit. Here it went into the commit after the fix; history was not rewritten.
