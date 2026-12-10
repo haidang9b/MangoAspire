@@ -1,14 +1,14 @@
 # Security and Technical-Debt Backlog — 2026-12-05
 
-**Status:** in progress. Twelve of the 25 items are fixed and two are partly done; their tickets are under `.agent/tickets/<ID>/ticket.md`. The other items are not yet filed. See [Status (updated 2026-12-06)](#status-updated-2026-12-06).
+**Status:** in progress. Twelve of the 25 items are fixed and four are partly done; their tickets are under `.agent/tickets/<ID>/ticket.md`. The other items are not yet filed. See [Status (updated 2026-12-11)](#status-updated-2026-12-11).
 
 ## About this backlog
 
-### Status (updated 2026-12-06)
-Checked against master at `86f0f9d`, after PRs #63–#70.
+### Status (updated 2026-12-11)
+Checked against master at `86f0f9d`, after PRs #63–#70. Updated on 2026-12-11 for BUGHUNT-001 (PR pending; spec `specs/bughunt-review-fixes/`), which did part of SEC-CRED-001 and SEC-HARDEN-001 and resolved follow-ups 6, 10 and 14.
 - **Fixed (12), struck through:** SEC-AUTH-001 (#69), SEC-XSS-001 (#57), SEC-PCI-001 (#55), SEC-SPA-001 (#56), REL-OUTBOX-001 (#52), REL-SAGA-001 (#53, #59, #66), DATA-CONC-001 (#54, #62), BUG-COUPON-001 (#68), SEC-AUTH-002 (#69), SEC-DEPS-003 (#44, #61, #65), SEC-CHAT-001 (#67) and REL-SAGA-002 (#70). Each section opens with a **Fixed** note: PR, spec and what remains.
-- **Partly done (2):** TEST-INT-001 (#52) and REFACTOR-CONFIG-001 (#52). Each section opens with a **Partly done** line.
-- **Open (11):** the rest.
+- **Partly done (4):** TEST-INT-001 (#52), REFACTOR-CONFIG-001 (#52), SEC-CRED-001 (BUGHUNT-001, PR pending) and SEC-HARDEN-001 (BUGHUNT-001, PR pending). Each section opens with a **Partly done** line.
+- **Open (9):** the rest.
 - **Operator steps still to do** (not code): SEC-AUTH-001's steps 6 and 7. Restart both identity providers so Duende generates a fresh signing key, and review the Admin accounts in both identity databases.
 - Follow-ups recorded by the merged tickets are collected in [Follow-ups found while fixing](#follow-ups-found-while-fixing-2026-12-05).
 - Ticket bodies are unchanged, as the record of the audit.
@@ -56,7 +56,7 @@ Two findings are marked **(suspected)**. They come from reading the code and wer
 | 0 | ~~SEC-AUTH-001~~ *(exists)* | security | P0 | Critical | S | ~~Rebase and merge the service-auth branch~~ ✅ #69 |
 | 1 | ~~SEC-XSS-001~~ | security | P0 | Critical | S | ~~Stop rendering product descriptions as raw HTML; add security headers~~ ✅ #57 |
 | 2 | ~~SEC-PCI-001~~ | security | P0 | High | L | ~~Stop storing card number and CVV~~ ✅ #55 |
-| 3 | SEC-CRED-001 | security | P0 | High | M | Remove default admin password, add lockout and rate limits, move secrets out of git |
+| 3 | SEC-CRED-001 | security | P0 | High | M | Remove default admin password, add lockout and rate limits, move secrets out of git · partly done (BUGHUNT-001, PR pending) |
 | 4 | ~~SEC-SPA-001~~ | security | P0 | High | M | ~~Harden SPA token storage and logout~~ ✅ #56 |
 | 5 | ~~REL-OUTBOX-001~~ | bug | P1 | High | L | ~~Publish events only after commit (transactional outbox)~~ ✅ #52 |
 | 6 | ~~REL-SAGA-001~~ | bug | P1 | High | M | ~~Make the checkout saga and payments idempotent~~ ✅ #53, #59, #66 |
@@ -68,7 +68,7 @@ Two findings are marked **(suspected)**. They come from reading the code and wer
 | 12 | ~~SEC-DEPS-003~~ | security | P1 | Medium | M | ~~Dependency updates since SEC-DEPS-002~~ ✅ #44, #61, #65 |
 | 13 | ~~SEC-CHAT-001~~ | security | P2 | Medium | M | ~~Chat rate limiting, cost limits and guard fail-open~~ ✅ #67 |
 | 14 | ~~REL-SAGA-002~~ | bug | P2 | Medium | M | ~~Saga compensation, timeouts and consumer health~~ ✅ #70 |
-| 15 | SEC-HARDEN-001 | security | P2 | Low | S | Smaller hardening items |
+| 15 | SEC-HARDEN-001 | security | P2 | Low | S | Smaller hardening items · partly done (BUGHUNT-001, PR pending) |
 | 16 | TEST-INT-001 | chore | P2 | Medium | L | Integration-test harness and missing test projects · partly done (#52) |
 | 17 | REFACTOR-IDP-001 | refactor | P2 | Medium | L | Keep one identity provider *(needs a decision)* |
 | 18 | REFACTOR-WEB-001 | refactor | P2 | Medium | M | Retire the legacy Mango.Web MVC frontend *(needs a decision)* |
@@ -219,6 +219,8 @@ SEC-LOG-001 stopped card data reaching logs and traces. It explicitly left the s
 ---
 
 ### 3. SEC-CRED-001 — Remove default admin password, add lockout and rate limits, move secrets out of git
+
+> **Partly done** in BUGHUNT-001 (PR pending), 2026-12-11. Spec: `specs/bughunt-review-fixes/`. Steps 1–3 are done, apart from the token endpoint. The seed passwords are only in each provider's `appsettings.Development.json`, and a seeder skips an account that has none and logs a warning naming the key. Both providers lock an account for 15 minutes after 5 failed passwords and say so on the login page. The Login and Register POSTs are rate-limited per client IP (10 a minute, then `429`). OpenIdentity.App's tests cover the lockout settings and the `429`. **Remaining:** the token endpoint is not rate-limited (step 3); step 4, moving the client secrets out of git and changing them, which needs an operator; step 5, the gitleaks rules (with CI-SEC-001). The development seed passwords are still tracked, in the Development files only.
 
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
@@ -674,29 +676,31 @@ New advisories and deprecations have appeared since SEC-DEPS-002. `dotnet list p
 
 ### 15. SEC-HARDEN-001 — Smaller hardening items
 
+> **Partly done** in BUGHUNT-001 (PR pending), 2026-12-11. Spec: `specs/bughunt-review-fixes/`. Items 1, 2, 3, 5 and 6 are fixed and struck through below. (1) Outside Development a `500` carries a generic detail and a `traceId`. (2) `Paginate` uses page sizes 1–100 (default 10), cuts a larger one to 100, and computes the offset in `long`. (3) Anonymous Grafana visitors are Editors, not Admins. Editor rather than the suggested Viewer, because a Viewer cannot use Explore or save dashboard edits, which `docs/OBSERVABILITY.md` relies on; data sources, users, plugins and settings stay Admin-only. (5) Mango.Web validates antiforgery tokens globally (`AutoValidateAntiforgeryTokenAttribute`), and Remove and Logout are POSTs. (6) `UseAuthorization()` runs once. **Remaining:** item 4, the local infrastructure credentials and per-service RabbitMQ users.
+
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
 | security | P2 | Low | S | — |
 
 **Description and what we do (item by item)**
 
-1. **Exception text in 500 responses.**
+1. ~~**Exception text in 500 responses.**~~
    - Where: `Mango.Infrastructure/ExceptionHandlers/GlobalExceptionHandler.cs:85` sets `Detail = exception.Message` in every environment.
    - Fix: return a generic message outside Development.
-2. **No maximum page size.**
+2. ~~**No maximum page size.**~~
    - Where: `Mango.Core/Pagination/PaginationExtensions.cs:13`: `Math.Max(10, pageSize)`. An anonymous `GET /api/products?pageSize=1000000` is accepted.
    - Fix: clamp it, for example to 100.
-3. **Grafana gives anonymous visitors Admin.**
+3. ~~**Grafana gives anonymous visitors Admin.**~~
    - Where: `Mango.AppHost/ObservabilityExtensions.cs:74-75` (`GF_AUTH_ANONYMOUS_ENABLED=true`, `GF_AUTH_ANONYMOUS_ORG_ROLE=Admin`).
    - Fix: make it Viewer, or turn anonymous access off.
 4. **Default local infrastructure credentials.** The Postgres password and RabbitMQ `guest` user are in the AppHost `appsettings.json`, and the Debezium Connect REST API on 8083 has no authentication.
    - Fix: use AppHost secret parameters.
    - Fix: give each service its own RabbitMQ user and permissions. Message handlers trust the payload, so anyone who can reach RabbitMQ can forge a checkout with any total. This was listed out of scope in SEC-AUTH-001.
-5. **Mango.Web CSRF.**
+5. ~~**Mango.Web CSRF.**~~
    - Where: the `CartController` POSTs (ApplyCoupon, RemoveCoupon, Checkout) and `HomeController` DetailsPost have no `[ValidateAntiForgeryToken]`. Remove and Logout change state on GET.
    - Fix: register the global `AutoValidateAntiforgeryTokenAttribute`.
    - Skip this if REFACTOR-WEB-001 retires Mango.Web.
-6. **Mango.Web pipeline.**
+6. ~~**Mango.Web pipeline.**~~
    - Where: `Program.cs:44-45` calls `UseAuthorization()` twice.
    - Fix: remove one. Also skip if Mango.Web is retired.
 
@@ -998,7 +1002,7 @@ It also keeps positional Duende client config alive in the AppHost. Its only tes
 
 ## Suggested order
 
-1. **This week:** ~~SEC-AUTH-001~~ (merged in #69), ~~SEC-XSS-001~~, SEC-CRED-001, ~~SEC-SPA-001~~, CI-SEC-001.
+1. **This week:** ~~SEC-AUTH-001~~ (merged in #69), ~~SEC-XSS-001~~, SEC-CRED-001 (partly done), ~~SEC-SPA-001~~, CI-SEC-001.
 2. **Next:**
    - TEST-INT-001 (the harness first; partly done);
    - then ~~SEC-PCI-001~~, ~~REL-SAGA-001~~, ~~DATA-CONC-001~~ and ~~BUG-COUPON-001~~.
@@ -1031,15 +1035,15 @@ Collected from the Open Questions, Gotchas and follow-ups of the merged tickets 
 | 3 | ~~**Reservation input.** `ReserveProductStock` builds a dictionary over the items, so a repeated product id throws, and its validator accepts quantities ≤ 0. The saga then never gets a stock event.~~ Resolved by #68 (BUG-COUPON-001): quantities ≤ 0 are declined with `StockReservationFailedEvent`, and repeated ids are summed. | DATA-CONC-001 | DATA-CONC-001 ticket (Follow-ups) |
 | 4 | **Under-selling under contention.** In 40-way mixed traffic on one product, 2–6 of 20 reservations ran out of attempts with stock still available; those orders are cancelled and nothing is oversold. Fix: an atomic conditional decrement (`… WHERE available_stock >= n`), once TEST-INT-001 can test it. | DATA-CONC-001 | DATA-CONC-001 ticket (Risks, Follow-ups) |
 | 5 | **Orders timestamp switch.** `OrdersDbContext.OnModelCreating` sets `Npgsql.EnableLegacyTimestampBehavior` after EF's type mapping has already read it. Drop the switch, or set it at startup and migrate the column types. #62 only made the test independent of it. | DATA-CONC-001 | DATA-CONC-001 ticket (Open Questions) |
-| 6 | **Control characters at checkout.** `CheckoutRequestValidator` accepts control characters in names and phone; a NUL fails the Orders insert, so the saga stays in `Started`. Since #70, REL-SAGA-002's sweeper times such a saga out and restores the cart; the validator is unchanged. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
+| 6 | ~~**Control characters at checkout.** `CheckoutRequestValidator` accepts control characters in names and phone; a NUL fails the Orders insert, so the saga stays in `Started`. Since #70, REL-SAGA-002's sweeper times such a saga out and restores the cart; the validator is unchanged.~~ Resolved by BUGHUNT-001 (PR pending): the validator rejects control characters in the names, email and phone, and limits names to 100, email to 256 and phone to 32 characters. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
 | 7 | **Stale Designer model.** The orchestrator's `20261204181504_AddOutbox.Designer.cs` lacks REL-SAGA-001's idempotency fields. Harmless when applying migrations; the snapshot and the newest Designer are complete. | SEC-PCI-001 | SEC-PCI-001 ticket (Open Questions) |
 | 8 | **Postgres-backed tests** skipped for lack of a harness: outbox relay race, commit and rollback through the interceptor, the Orders in-place migration, the processed-message race and the transient-commit retry; the saga's unique-index races and `xmin` conflict; the payment claim race and a database rejecting a duplicate payment (REL-PAY-001); provider-level tests for SEC-AUTH-002 (OpenIddict resources per scope, seeding, Admin-free registration); stock reserve and release races, the cart migration merge, concurrent first add-to-cart and the savepoint branches; `ReleaseProductStock`, which EF InMemory cannot run. See TEST-INT-001. | REL-OUTBOX-001, REL-SAGA-001, DATA-CONC-001, REL-PAY-001, SEC-AUTH-002 | Each ticket (Open Questions or Follow-ups) |
 | 9 | **OpenIdentity `DbInitializer` tests** for `AddMissingPermissionAsync`: skipped because OpenIdentity.App has no test project. See TEST-INT-001. | SEC-SPA-001 | SEC-SPA-001 ticket (Review fixes) |
-| 10 | **Mango.Web `&amp;`.** `Views/Home/Index.cshtml` and `Views/Home/Details.cshtml` encode the description twice, so `&` shows as `&amp;` (display bug only). Moot if REFACTOR-WEB-001 retires Mango.Web. | SEC-XSS-001 | SEC-XSS-001 ticket (Open Questions) |
+| 10 | ~~**Mango.Web `&amp;`.** `Views/Home/Index.cshtml` and `Views/Home/Details.cshtml` encode the description twice, so `&` shows as `&amp;` (display bug only). Moot if REFACTOR-WEB-001 retires Mango.Web.~~ Resolved by BUGHUNT-001 (PR pending): both views encode once. | SEC-XSS-001 | SEC-XSS-001 ticket (Open Questions) |
 | 11 | **Stricter CSP.** `default-src`, `connect-src`, `frame-src`, `img-src` and `font-src` need the deployment's URLs at container start, for example nginx templates with `envsubst`. | SEC-XSS-001 | SEC-XSS-001 ticket (Decisions, Open Questions) |
 | 12 | **Refresh-token policy.** Duende does not rotate `mango-spa` refresh tokens (`RefreshTokenUsage` defaults to `ReUse`); turn rotation on with or after SPA-DEBT-001's single renew (moot if REFACTOR-IDP-001 removes Duende). OpenIddict keeps its 14-day sliding refresh lifetime; a shorter one is a product decision. | SEC-SPA-001 | SEC-SPA-001 ticket (Open Questions) |
 | 13 | **Random outbox ids.** `StockReservedEvent` and `StockReservationFailedEvent` get a new random id on every handler run, so the outbox's stored-id check never fires for them. The saga's state guards absorb the replay today. | DATA-CONC-001 (REL-OUTBOX-001 design) | DATA-CONC-001 ticket (Follow-ups) |
-| 14 | **Mango.Web product form omits `Version`**, so its edits stay last-write-wins. Moot if REFACTOR-WEB-001 retires Mango.Web. | DATA-CONC-001 | DATA-CONC-001 ticket (Open Questions) |
+| 14 | ~~**Mango.Web product form omits `Version`**, so its edits stay last-write-wins. Moot if REFACTOR-WEB-001 retires Mango.Web.~~ Resolved by BUGHUNT-001 (PR pending): the form posts `Version`, so Products.API refuses an edit from a stale form. | DATA-CONC-001 | DATA-CONC-001 ticket (Open Questions) |
 | 15 | **Operator clean-up.** Purge dead-letter messages from before SEC-PCI-001, which may hold card data; optionally `VACUUM FULL`. | SEC-PCI-001 | `docs/CHECKOUT_SAGA.md` (Operator clean-up) |
 | 16 | **Live description scan.** Run the markup query from the ticket against `products` on any database with real data. | SEC-XSS-001 | SEC-XSS-001 ticket (Open Questions) |
 | 17 | **Unused checkout DTOs.** See CHORE-CLEANUP-001. | SEC-PCI-001 | SEC-PCI-001 ticket (Scope) |

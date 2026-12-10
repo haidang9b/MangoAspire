@@ -209,7 +209,7 @@ looks every `SweepInterval` for sagas that have waited in `Started`, `OrderCreat
 `StockReserved` or `CompletingOrder` for longer than `Timeout` (by `updated_date`, oldest first, at
 most `BatchSize` per sweep) and hands each to `ICheckoutSagaOrchestrator.TimeOutAsync` in its own
 DI scope. Typical causes are a command that was dead-lettered (a zero-total coupon rejected by
-Payments' validation, a NUL character in a checkout name that breaks the Orders insert) or an outbox
+Payments' validation, a database outage longer than the consumer's transient retries) or an outbox
 row that ended `Failed`.
 
 **It sweeps only after the orchestrator's consumer has been consuming without a break for a whole
@@ -359,9 +359,11 @@ A saga already `TimedOut` handles a late `OrderCreatedEvent`, `StockReservedEven
 `PaymentSucceededEvent` as described under [Timeouts](#timeouts) instead of ignoring it.
 
 - **Expected status:** enqueues the step's commands, then saves the new status; both commit in one
-  `SaveChangesAsync`. If that fails, neither is written. The consumer dead-letters the message on
-  any exception, so the step runs again when it is replayed from the dead-letter queue, or when the
-  broker redelivers it after a crash before the ack.
+  `SaveChangesAsync`. If that fails, neither is written. The consumer retries a transient failure
+  (a transient database error or a timeout, for about a minute; see
+  [EVENT_BUS.md](EVENT_BUS.md#2-subscribing-flow)) and dead-letters the message after that, or at
+  once on any other exception. So the step runs again when it is retried, when it is replayed from
+  the dead-letter queue, or when the broker redelivers it after a crash before the ack.
 - **Already in the new status:** a replay. The step's commands were committed with that status and
   the outbox relay retries them until the broker confirms, so nothing is enqueued or saved.
 - **Any other status:** the event is stale or out of order. It logs at Information, acknowledges
@@ -621,14 +623,14 @@ under your retention policy.
 
 ## Business-Invalid Commands
 
-A saga step that throws is dead-lettered, and the orchestrator never hears back, so the saga waits
-for ever with whatever it already holds. A step that cannot act on a command therefore answers with
+A saga step that throws is dead-lettered (at once, or after the consumer's transient retries), and
+the orchestrator never hears back, so the saga waits for ever with whatever it already holds. A step that cannot act on a command therefore answers with
 its failure event instead (BUG-COUPON-001). Only a command without a `CorrelationId` still fails
 validation: there is no saga to tell.
 
 | Service | Refused input | Answer |
 |---------|---------------|--------|
-| ShoppingCart.API (checkout) | Subtotal or total of zero or less; a coupon whose discount covers the subtotal | `400` before anything is published |
+| ShoppingCart.API (checkout) | Subtotal or total of zero or less; a coupon whose discount covers the subtotal; a control character (a NUL, say, which the Orders insert would reject) or an overlong name (over 100), email (256) or phone (32) (BUGHUNT-001) | `400` before anything is published |
 | Payments.API | No payment token, an order total of zero or less, an empty order id | `PaymentFailedEvent` with the reason; the saga releases the stock and cancels the order |
 | Products.API (reserve) | No items, or a quantity of zero or less | `StockReservationFailedEvent`; the saga cancels the order |
 
@@ -662,8 +664,9 @@ Known limits:
   With a once-per-customer coupon (such as the seeded codes) the shopper loses their only use.
   Planned fix: a sweeper that releases redemptions older than a few minutes whose `cart_id` has no
   order (`order_headers.cart_id`).
-- If giving the use back fails (for example `coupondb` is down), the `OrderCancelledEvent` is
-  dead-lettered to `coupons.queue.dlx`; replay it from there once the cause is fixed.
+- If giving the use back keeps failing (for example `coupondb` is down for longer than the
+  consumer's transient retries, about a minute), the `OrderCancelledEvent` is dead-lettered to
+  `coupons.queue.dlx`; replay it from there once the cause is fixed.
 - The give-back is asynchronous: for a few seconds after a failed saga, a once-per-customer shopper
   who checks out a new cart can still be told the coupon is "already used", until Coupons.API
   consumes the cancellation.

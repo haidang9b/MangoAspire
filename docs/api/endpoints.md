@@ -25,6 +25,21 @@ app.MapPost("/api/products", async (
 });
 ```
 
+### Paging
+Paged lists (`GET /api/products`, `GET /api/orders` and the chat history) take `pageIndex` (1-based; a value below 1 reads as 1) and `pageSize`, and page through `Paginate` in `Mango.Core.Pagination`. `pageSize` defaults to 10 when it is missing or below 1; sizes from 1 to 100 are used as given, and a larger one is cut to 100 (BUGHUNT-001). A `pageIndex` past the last page returns an empty page. The response's `pageSize` is the size actually used, not the one requested.
+
+### Error responses
+`GlobalExceptionHandler` (`Mango.Infrastructure/ExceptionHandlers`) turns exceptions into responses:
+
+| Exception | Status | Body |
+|---|---|---|
+| FluentValidation `ValidationException` (also as the inner exception) | `400` | `ResultModel<string>` whose `errorMessage` is the first validation error |
+| `DataVerificationException`, `BadHttpRequestException` | `400` | `ResultModel<string>` whose `errorMessage` is the exception's message |
+| `ForbiddenException` | `403` | `ResultModel<string>` whose `errorMessage` is the exception's message |
+| Anything else | `500` | ProblemDetails, title `Something went wrong`, with a `traceId` extension |
+
+A `500`'s `detail` is the exception's message only in Development. Elsewhere it is the generic `An unexpected error occurred.`, because the message can name a database host or a query (BUGHUNT-001). The `traceId` (the request's W3C activity id) finds the full error in the logs.
+
 ### Modular Routing (OpenIdentity.App Pattern)
 For services with multiple distinct API groups, we use a modular routing pattern where endpoints are separated into static classes (e.g., `ClientEndpoints`, `RoleEndpoints`) and registered via extension methods:
 
@@ -39,6 +54,8 @@ app.MapGroup("/api")
 Every business API validates bearer tokens through one shared extension, `AddMangoJwtAuthentication(configuration, audience)` in `Mango.Infrastructure/Extensions/JwtAuthenticationExtensions.cs`, paired with `UseAuthentication()` / `UseAuthorization()` in the service's `UseApiPipeline()`. Do not configure `AddJwtBearer` or authorization policies per service.
 
 The JWT `Authority` is never hardcoded. The extension reads it from `ServiceUrls:IdentityApp` (validated at startup as an absolute `http`/`https` URL, so a malformed value stops the service), which `Mango.AppHost` sets to the endpoint of whichever provider the `IdentityType` switch selected — see the [Architecture Overview](../architecture/overview.md#identity-provider-switch). A service that validates tokens needs `.WithReference(identityRef)` and `ServiceUrls__IdentityApp` in `AppHost.cs`.
+
+JwtBearer's `RequireHttpsMetadata` is off only in Development, so docker-compose's `http://identity.api:8080` authority works there; in any other environment the authority must be `https` (BUGHUNT-001).
 
 ### Shared policies
 Policy names are constants in `Mango.Core.Auth.AuthPolicies`; role names are in `Mango.Core.Auth.AuthRoles`.
