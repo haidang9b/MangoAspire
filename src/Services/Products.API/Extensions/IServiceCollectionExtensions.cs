@@ -5,6 +5,7 @@ using Mango.Infrastructure.Extensions;
 using Mango.Infrastructure.Interceptors;
 using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.ProcessedMessages;
+using Mango.Infrastructure.Sync;
 using Mediator.Extensions;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,8 +26,10 @@ public static class IServiceCollectionExtensions
                 ?? throw new ArgumentNullException(ResourceNames.Databases.Products),
             doMoreDbContextOptionsConfigure: (sp, options) =>
             {
+                // SyncInterceptor before OutboxInterceptor, so the sync rows it adds wake the relay.
                 options.AddInterceptors(
                     sp.GetRequiredService<PerformanceInterceptor>(),
+                    sp.GetRequiredService<SyncInterceptor>(),
                     sp.GetRequiredService<OutboxInterceptor>());
             });
 
@@ -34,6 +37,9 @@ public static class IServiceCollectionExtensions
 
         // Stock events are written to the outbox in the stock transaction and published after commit.
         services.AddOutbox<ProductDbContext>();
+
+        // Every save of a product or catalog type writes its SyncEvent to the outbox in the same save.
+        services.AddSyncSource<ProductDbContext>();
 
         services.AddMediator(typeof(Program).Assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));

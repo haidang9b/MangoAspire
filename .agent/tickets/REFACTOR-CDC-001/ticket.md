@@ -106,6 +106,12 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
 
 ## Open Questions
 - [x] OQ-1 (missed deletes): decided B, soft delete in Products.API — owner, 2026-12-10. `specs/data-sync-events/open-questions.md`.
+
+## Follow-ups
+- TEST-INT-001: `ReleaseProductStock` has no unit test (EF InMemory cannot run `ExecuteUpdateAsync`).
+  Cover its sync path against Postgres: the `revision + 1` in the update, one `SyncEvent<ProductData>`
+  per released product with the read-back stock, and a soft-deleted product updating no row and
+  publishing nothing.
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 

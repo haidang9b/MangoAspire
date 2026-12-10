@@ -1,5 +1,6 @@
 ﻿using Mango.Events.Orders;
 using Mango.Infrastructure.Outbox;
+using Mango.Infrastructure.Sync;
 using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
@@ -120,10 +121,12 @@ public class ReserveProductStock
                     product.AvailableStock -= itemsDict[product.Id];
                 }
 
-                // The stock change is saved on its own, before any event is enqueued: a conflicting
-                // attempt then has no outbox row to undo, and the event is built exactly once, for
-                // the attempt that succeeded. Both saves rely on TxBehavior's transaction to commit
-                // together.
+                // The stock change is saved on its own, before StockReservedEvent is enqueued, so that
+                // event is built exactly once, for the attempt that succeeded. The sync events (one
+                // SyncEvent<ProductData> per product) are written by the sync interceptor in this
+                // stock save; on a conflict they are discarded below with the stale products, so
+                // neither the retry nor the give-up path commits them. Both saves rely on
+                // TxBehavior's transaction to commit together.
                 //
                 // The explicit savepoint matters when several products are reserved: one UPDATE can
                 // match while another finds its xmin moved. Rolling back to it undoes the matched
@@ -153,10 +156,13 @@ public class ReserveProductStock
                         await savepointTx.RollbackToSavepointAsync(StockSavepoint, cancellationToken);
                     }
 
-                    // Detach the stale, already-decremented instances now as well: the give-up path
-                    // below saves this same context to write the failure event, which would
-                    // otherwise replay the stale write.
+                    // Detach the stale, already-decremented instances now as well, with the sync
+                    // events written for them: the retry and the give-up path below save this same
+                    // context, which would otherwise replay the stale write and publish its stock.
+                    // Not every failed save raises an EF failure hook (an exception from a later
+                    // interceptor raises none), so the sync interceptor cannot always discard them.
                     DetachTrackedProducts();
+                    dbContext.DiscardPendingSyncEvents();
 
                     if (attempt == MaxAttempts)
                     {

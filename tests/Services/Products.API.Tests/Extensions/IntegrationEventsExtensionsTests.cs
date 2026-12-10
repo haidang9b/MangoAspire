@@ -1,4 +1,6 @@
-﻿using EventBus.RabbitMQ;
+﻿using EventBus.Events;
+using EventBus.RabbitMQ;
+using Mango.Infrastructure.Sync;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -9,12 +11,13 @@ namespace Products.API.Tests.Extensions;
 
 /// <summary>
 /// REFACTOR-VSA-001: the event-bus subscriptions moved from Program.cs into
-/// <c>AddIntegrationEvents</c>; a handler left out would silently stop consuming.
+/// <c>AddIntegrationEvents</c>; a handler left out would silently stop consuming. REFACTOR-CDC-001
+/// added the snapshot requests from the services that replicate the catalog.
 /// </summary>
 public class IntegrationEventsExtensionsTests
 {
     [Fact]
-    public void AddIntegrationEvents_When_Registered_Then_SubscribesTheSameEventsAsBefore()
+    public void AddIntegrationEvents_When_Registered_Then_SubscribesStockCommandsAndSnapshotRequests()
     {
         // Arrange
         var builder = Host.CreateApplicationBuilder();
@@ -28,7 +31,9 @@ public class IntegrationEventsExtensionsTests
         provider.GetRequiredService<IOptions<RabbitMQInfo>>().Value.EventTypes.ShouldBe(
         [
             ("orders-domain.events", typeof(ReleaseProductStockCommand)),
-            ("orders-domain.events", typeof(ReserveProductStockCommand))
+            ("orders-domain.events", typeof(ReserveProductStockCommand)),
+            ("carts.events", typeof(SyncSnapshotRequestedEvent)),
+            ("chatagent.events", typeof(SyncSnapshotRequestedEvent))
         ]);
         builder.Services
             .Where(d => d.IsKeyedService && d.ServiceType == typeof(IIntegrationEventHandler))
@@ -36,7 +41,9 @@ public class IntegrationEventsExtensionsTests
             .ShouldBe(
             [
                 (typeof(ReleaseProductStockCommand), typeof(ReleaseProductStockCommandHandler)),
-                (typeof(ReserveProductStockCommand), typeof(ReserveProductStockCommandHandler))
+                (typeof(ReserveProductStockCommand), typeof(ReserveProductStockCommandHandler)),
+                (typeof(SyncSnapshotRequestedEvent), typeof(SyncSnapshotRequestedEventHandler<ProductDbContext>)),
+                (typeof(SyncSnapshotRequestedEvent), typeof(SyncSnapshotRequestedEventHandler<ProductDbContext>))
             ]);
     }
 }

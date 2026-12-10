@@ -65,6 +65,9 @@ public class RequestIncrementalSnapshot
                     ["type"] = "incremental",
                 });
 
+                // DebeziumSignal is obsolete (dropped by REFACTOR-CDC-002); REFACTOR-CDC-001 Task 6
+                // deletes this slice.
+#pragma warning disable CS0618
                 dbContext.DebeziumSignals.Add(new DebeziumSignal
                 {
                     // Debezium caps the id at 42 characters; "N" format is 32.
@@ -72,6 +75,7 @@ public class RequestIncrementalSnapshot
                     Type = "execute-snapshot",
                     Data = payload,
                 });
+#pragma warning restore CS0618
 
                 await dbContext.SaveChangesAsync(cancellationToken);
 
