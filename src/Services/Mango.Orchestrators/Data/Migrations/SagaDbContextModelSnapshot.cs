@@ -146,6 +146,12 @@ namespace Mango.SagaOrchestrators.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_checkout_saga_states_source_event_id");
 
+                    b.HasIndex("StatusId", "UpdatedDate")
+                        .HasDatabaseName("ix_checkout_saga_states_status_id_updated_date");
+
+                    b.HasIndex(new[] { "CartId" }, "ix_checkout_saga_states_cart_id_lookup")
+                        .HasDatabaseName("ix_checkout_saga_states_cart_id_lookup");
+
                     b.ToTable("checkout_saga_states", (string)null);
                 });
 #pragma warning restore 612, 618

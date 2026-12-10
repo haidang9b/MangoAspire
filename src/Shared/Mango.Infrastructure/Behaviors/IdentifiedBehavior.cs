@@ -34,20 +34,22 @@ public class IdentifiedBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
         {
             var typeName = typeof(TRequest).FullName!;
 
-            _logger.LogInformation("Checking if command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
+            _logger.LogDebug("Checking if command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
 
             // Record first: the insert doubles as a lock. A concurrent copy of the same command waits
             // for this transaction and then finds the row, so only one copy ever runs the handler.
             if (await _processedMessageRepository.ExistsAsync(identifiedCommand.Id, cancellationToken)
                 || !await _processedMessageRepository.TryCreateAsync(identifiedCommand.Id, typeName, cancellationToken))
             {
-                // Expected on redelivery: acknowledge quietly with the command's own default result.
+                // Expected on redelivery: acknowledge with the command's own default result. Logged at
+                // Information, unlike the per-command lines: duplicates are rare and show at-least-once
+                // delivery at work when diagnosing it.
                 _logger.LogInformation("Command {CommandType} {CommandId} has already been processed", typeName, identifiedCommand.Id);
                 return (TResponse)identifiedCommand.CreateDefaultResult();
             }
 
             var val = await next();
-            _logger.LogInformation("Command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
+            _logger.LogDebug("Command {CommandType} {CommandId} has been processed", typeName, identifiedCommand.Id);
             return val;
         }
 

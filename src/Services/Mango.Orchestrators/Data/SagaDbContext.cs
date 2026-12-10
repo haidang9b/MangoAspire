@@ -31,6 +31,17 @@ public class SagaDbContext : AppDbContextBase
             saga.HasIndex(s => s.CartId)
                 .IsUnique()
                 .HasFilter($"status_id NOT IN ({failed}) AND source_event_id IS NOT NULL");
+
+            // TryStartAsync's duplicate check looks a cart up by cart_id alone (legacy rows count
+            // too), so it cannot use the partial index above. A second index on the same column must
+            // be named, and the snake-case convention would still rename it to the default
+            // (ix_checkout_saga_states_cart_id1) without the explicit database name.
+            const string cartLookupIndex = "ix_checkout_saga_states_cart_id_lookup";
+            saga.HasIndex(s => s.CartId, cartLookupIndex).HasDatabaseName(cartLookupIndex);
+
+            // The timeout sweeper (status + last update, oldest first, every minute) and the
+            // checkout-health counts per status.
+            saga.HasIndex(s => new { s.StatusId, s.UpdatedDate });
         });
 
         modelBuilder.ApplyOutboxConfiguration();

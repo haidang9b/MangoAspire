@@ -10,7 +10,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 
 - `.agent/memory/architecture.md` — source map of `src/`, project-wide invariants (options
   validated at start-up, shared resource names and migration, where cancellation tokens flow and the
-  writes that deliberately ignore them), and the deliberate exceptions (repositories that stay).
+  writes that deliberately ignore them), and the deliberate exceptions (repositories that stay,
+  the two ShoppingCart requests kept out of `TxBehavior`).
 - `.agent/memory/stack.md` — exact frameworks and versions, package-manager rules, central package
   management, and why a new AppHost database can silently never be created on the shared dev
   Postgres volume.
@@ -20,14 +21,15 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 - Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
   revocation and refresh-token rotation per provider, per-API token audiences, JwtBearer's `sub` →
   `NameIdentifier` mapping in the APIs, the Duende licence, vendor advisories that NuGet audit
-  misses and the OpenIddict residual →
+  misses, the OpenIddict residual and OpenIddict's Quartz token pruning →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
-  (`xmin`), the product name and price each order line keeps →
+  (`xmin`), the product name and price each order line keeps, the saga's lookup indexes, the queue
+  consumer's prefetch, why outbox pruning still loads rows →
   `.agent/memory/domains/checkout-saga.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
   span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
-  record leaks every property →
+  record leaks every property, why SQL and per-command pipeline lines are not logged →
   `.agent/memory/domains/observability.md`
 - Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
   `.agent/memory/domains/ui-web.md`

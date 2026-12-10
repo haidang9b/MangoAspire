@@ -334,6 +334,12 @@ is a new cart too (see [Cart restore](#cart-restore)). Both rules are checked be
 insert; the indexes settle a race between two orchestrator instances. The cart index leaves out rows
 created before REL-SAGA-001 (no `source_event_id`), so old duplicates never stop it from building.
 
+The pre-insert check counts those legacy rows too, so it cannot use the partial index. Two plain
+indexes serve the saga's lookups (PERF-API-001, migration `AddSagaLookupIndexes`):
+`ix_checkout_saga_states_cart_id_lookup` on `cart_id` for that check, and
+`ix_checkout_saga_states_status_id_updated_date` on `(status_id, updated_date)` for the timeout
+sweep and the checkout-health counts.
+
 ### State guards
 
 Each handler compares the saga's status with its step:

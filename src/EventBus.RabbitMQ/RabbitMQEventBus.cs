@@ -40,6 +40,8 @@ public sealed class RabbitMQEventBus(
     private readonly TextMapPropagator _propagator = rabbitMQTelemetry.Propagator;
 
     private readonly RabbitMQInfo _rabbitMQInfo = rabbitMQoptions.Value;
+    private readonly Dictionary<string, Type> _eventTypesByRoutingKey = MapEventTypesByRoutingKey(rabbitMQoptions.Value);
+    private readonly ushort _prefetchCount = options.Value.PrefetchCount;
     private IChannel? _consumerChannel;
     private AsyncEventingBasicConsumer? _consumer;
     private IChannel? _publishChannel;
@@ -442,6 +444,10 @@ public sealed class RabbitMQEventBus(
             logger.LogTrace("Starting RabbitMQ basic consume");
         }
 
+        // Before consuming: without a prefetch window the broker pushes the queue's whole backlog
+        // into this process as fast as it can, however slowly the handlers ack it.
+        await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: _prefetchCount, global: false, cancellationToken);
+
         // Consume last, once every binding is in place: a set-up that fails part way has received
         // nothing that a retry on a new channel would have to account for.
         var consumer = new AsyncEventingBasicConsumer(channel);
@@ -642,9 +648,7 @@ public sealed class RabbitMQEventBus(
         }
 
         await using var scope = serviceProvider.CreateAsyncScope();
-        var eventType = _rabbitMQInfo.EventTypes
-            .FirstOrDefault(x => EventRoutingKey.For(x.EventType) == eventName).EventType;
-        if (eventType == null)
+        if (!_eventTypesByRoutingKey.TryGetValue(eventName, out var eventType))
         {
             logger.LogWarning("Unable to resolve event type for event name {EventName}", eventName);
             return;
@@ -662,6 +666,22 @@ public sealed class RabbitMQEventBus(
         // Get the handler using the event type as the key
         var handler = scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventHandler>(eventType);
         await handler.HandleAsync(integrationEvent, cancellationToken);
+    }
+
+    /// <summary>
+    /// The subscribed event types by routing key, built once: resolving a routing key per message
+    /// used to read every subscribed type's attributes. The first subscription of a routing key wins,
+    /// as it did in that scan.
+    /// </summary>
+    private static Dictionary<string, Type> MapEventTypesByRoutingKey(RabbitMQInfo rabbitMQInfo)
+    {
+        var map = new Dictionary<string, Type>(StringComparer.Ordinal);
+        foreach (var (_, eventType) in rabbitMQInfo.EventTypes)
+        {
+            map.TryAdd(EventRoutingKey.For(eventType), eventType);
+        }
+
+        return map;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",

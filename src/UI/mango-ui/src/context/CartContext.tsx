@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useMemo,
     useState,
     useCallback,
     type ReactNode,
@@ -11,6 +12,8 @@ import { CartContext } from './CartContextObject';
 
 export function CartProvider({ children }: { children: ReactNode }) {
     const { user } = useAuth();
+    // Every token renewal replaces the user object; only a different user needs another cart.
+    const userId = user?.profile.sub;
     const api = useApi();
     const { cart: cartService } = api;
     const [cart, setCart] = useState<Cart | null>(null);
@@ -22,7 +25,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const refresh = useCallback(() => setTick((t) => t + 1), []);
 
     useEffect(() => {
-        if (!user?.profile.sub) {
+        if (!userId) {
             setCart(null);
             return;
         }
@@ -32,7 +35,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             setIsLoading(true);
             setLoadFailed(false);
             try {
-                const result = await cartService.fetchCart(user.profile.sub);
+                const result = await cartService.fetchCart(userId);
                 if (cancelled) return;
 
                 if (!result.isError && result.data) {
@@ -76,9 +79,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return () => {
             cancelled = true;
         };
-    }, [user, tick, api, cartService]);
+    }, [userId, tick, api, cartService]);
 
-    const handleAddToCart = async (productId: string, count: number) => {
+    const handleAddToCart = useCallback(async (productId: string, count: number) => {
         try {
             const result = await cartService.addToCart({ productId, count, couponCode: '' });
             if (!result.isError && result.data) {
@@ -89,9 +92,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         } catch {
             return false;
         }
-    };
+    }, [cartService, refresh]);
 
-    const handleRemoveItem = async (cartDetailsId: string) => {
+    const handleRemoveItem = useCallback(async (cartDetailsId: string) => {
         try {
             const result = await cartService.removeFromCart(cartDetailsId);
             if (!result.isError && result.data) {
@@ -102,9 +105,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         } catch {
             return false;
         }
-    };
+    }, [cartService, refresh]);
 
-    const handleApplyCoupon = async (couponCode: string) => {
+    const handleApplyCoupon = useCallback(async (couponCode: string) => {
         try {
             const result = await cartService.applyCoupon({ couponCode });
             if (!result.isError && result.data) {
@@ -115,9 +118,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         } catch {
             return false;
         }
-    };
+    }, [cartService, refresh]);
 
-    const handleRemoveCoupon = async () => {
+    const handleRemoveCoupon = useCallback(async () => {
         try {
             const result = await cartService.removeCoupon();
             if (!result.isError && result.data) {
@@ -128,24 +131,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
         } catch {
             return false;
         }
-    };
+    }, [cartService, refresh]);
 
     const cartCount = cart?.cartDetails.reduce((acc, item) => acc + item.count, 0) ?? 0;
+    const error = loadFailed ? t('cart.loadFailed') : null;
+
+    // One object per cart change, so consumers skip the renders of auth changes that keep the user.
+    const value = useMemo(() => ({
+        cart,
+        isLoading,
+        error,
+        addToCart: handleAddToCart,
+        removeItem: handleRemoveItem,
+        applyCoupon: handleApplyCoupon,
+        removeCoupon: handleRemoveCoupon,
+        refresh,
+        cartCount,
+    }), [cart, isLoading, error, handleAddToCart, handleRemoveItem, handleApplyCoupon, handleRemoveCoupon, refresh, cartCount]);
 
     return (
-        <CartContext.Provider
-            value={{
-                cart,
-                isLoading,
-                error: loadFailed ? t('cart.loadFailed') : null,
-                addToCart: handleAddToCart,
-                removeItem: handleRemoveItem,
-                applyCoupon: handleApplyCoupon,
-                removeCoupon: handleRemoveCoupon,
-                refresh,
-                cartCount,
-            }}
-        >
+        <CartContext.Provider value={value}>
             {children}
         </CartContext.Provider>
     );

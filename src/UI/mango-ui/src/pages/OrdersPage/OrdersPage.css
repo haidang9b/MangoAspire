@@ -119,15 +119,7 @@
     opacity: 0.5;
 }
 
-.page-loading {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 400px;
-    color: var(--text-sub);
-    font-style: italic;
-}
-
+/* .page-loading lives in index.css (the routes' loading fallback and OrderDetailsPage use it). */
 
 .orders-pagination {
     margin-top: 3rem;
