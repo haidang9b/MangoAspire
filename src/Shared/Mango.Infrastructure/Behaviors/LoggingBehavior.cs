@@ -17,11 +17,12 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
     public async Task<TResponse> HandleAsync(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         // Type name only, never the request: the checkout command carries the card number.
-        _logger.LogInformation("Handling command {CommandName}", request.GetGenericTypeName());
+        var commandName = request.GetGenericTypeName();
+        _logger.LogInformation("Handling command {CommandName}", commandName);
         TResponse val = await next();
         // The outcome only, never the response: a ResultModel is a record, and logging renders a
         // record with every property, so an order's customer name, email and phone reached the logs.
-        _logger.LogInformation("Command {CommandName} handled - is error: {IsError}", request.GetGenericTypeName(), (val as IResultModel)?.IsError);
+        _logger.LogInformation("Command {CommandName} handled - is error: {IsError}", commandName, (val as IResultModel)?.IsError);
         return val;
     }
 }
