@@ -1,0 +1,38 @@
+# Acceptance criteria
+
+Each item is a checkable, observable statement. If it isn't testable, rewrite it.
+Number ACs once; after approval, never renumber them; append new ones instead. Tick an AC (`[x]`)
+only with cited evidence: a test name, or a command plus its output line. Write it on an indented
+sub-item, with each test or command in backticks:
+
+    - [x] AC-1: Given ..., when ..., then ...
+      - Evidence: `dotnet test` -> Passed: 12. xUnit `Handle_When_Valid_Then_Saves`.
+
+- [ ] AC-1: Given an admin creates, updates or deletes a product, when the change is saved, then a `SyncEvent<ProductData>` carrying the product's full current state and its next revision is written to Products.API's outbox in the same save (`IsDeleted = true` for a delete), with no sync code in `CreateProduct`, `UpdateProduct` or `DeleteProduct`; and a failed save writes none.
+- [ ] AC-2: Given a checkout reserves stock for several products, when the reservation commits, then one `SyncEvent<ProductData>` per reserved product with its new stock and next revision is written to the outbox together with `StockReservedEvent`, even after a retried attempt; and a reservation that fails writes none.
+- [ ] AC-3: Given a failed checkout releases stock, when the release commits, then each released product's revision has gone up by one and one `SyncEvent<ProductData>` per product with its new stock and revision is written to the outbox.
+- [ ] AC-4: Given a consumer holds a replica at epoch E and revision N, when it receives a `SyncEvent` for that row from epoch E with revision N or lower, then it changes nothing; when it receives revision N+1 or higher from epoch E, or holds no revision for the row, then it stores the event's data, epoch and revision.
+- [ ] AC-5: Given a consumer receives a delete event with a higher revision, or for a row it does not hold, when it handles it, then the replica is kept (or created) as a tombstone with that revision (ShoppingCart: still shown in carts that hold it, refused by `UpsertCart`; ChatAgent: hidden from every read), and a later non-deleted event with a higher revision clears the tombstone.
+- [ ] AC-6: Given a shopper has a product in their cart, when an admin changes that product's price, then the shopper's cart shows the new price within 15 seconds.
+- [ ] AC-7: Given a consumer starts consuming, whether at process start or after reconnecting to a restarted broker, and with an empty copy or not, when its queues are bound, then it sends one snapshot request, and within 30 seconds its copy holds every product (and, for ChatAgent, every catalog type) at the source's current revision, with no manual step; rows that were already current are left unchanged.
+- [ ] AC-8: Given an admin calls `POST /api/products/snapshots`, when it succeeds, then it answers 200 with the number of events enqueued and every product (deleted ones as tombstones) and every catalog type is published at its current revision, with revisions unchanged; a customer gets 403, an anonymous caller 401, and `POST /api/products/cdc-snapshots` no longer exists (404).
+- [ ] AC-9: Given ChatAgent receives a product event that changes only `AvailableStock`, when it handles it, then the product's `vector_documents` row is not modified and its embedding is kept.
+- [ ] AC-10: Given the AppHost starts from this branch, when the dashboard lists its resources, then there is no `debezium` or `cdc-topology` resource; `docker-compose.yml` and `docker-compose.override.yml` define no Debezium service or mount; and the full e2e suite passes.
+- [ ] AC-11: Given a dev Postgres volume that previously ran Debezium, with the old `debezium` container removed as documented, when Products.API starts (and again on every later start, even if an older branch recreated them in between), then `pg_replication_slots` has no `mango_debezium_slot`, the `dbz_publication` and `debezium_publication` publications no longer exist, and an existing consumer copy applies the next change to a product; and this branch's migrations drop no column or table that `master`'s code maps.
+- [ ] AC-12: Given the branch is complete, when the code is searched, then no source, test, AppHost or Compose file references Debezium, `CdcIntegrationEvent`, `ICdcOffsetStore`, `AddStreamSubscription` or `mango.cdc.stream`, except: EF migrations; the start-up cleanup step, which has to name the slot and publications; and the `[Obsolete]` mappings (`DebeziumSignal`, the consumers' LSN and timestamp columns, `CdcStreamOffset`) that the follow-up REFACTOR-CDC-002 removes.
+- [ ] AC-13: Given a source subscribes to `SyncSnapshotRequestedEvent` from two consumers' exchanges, when a request arrives from either, then its handler runs exactly once and publishes one snapshot of the requested types it owns.
+- [ ] AC-14: Given an admin deletes a product, when the delete succeeds, then Products.API keeps the row with `IsDeleted = true` at its next revision, the product no longer appears in the product list, product by id or stock levels, a stock reservation that includes it fails as "not found", and updating or deleting it again answers "Product not found".
+- [ ] AC-15: Given a consumer's copy still shows a product as live after that product was deleted (its delete event was missed), when the consumer next starts, then within 30 seconds its copy marks the product deleted (ShoppingCart's `UpsertCart` refuses it; ChatAgent no longer returns it).
+- [ ] AC-16: Given a test-only entity that implements `ISyncSource<TData>` and a test-only replica registered with `AddSync` and a mapper, when the entity is added, changed, saved unchanged and removed, then the replica follows each change (created, updated, nothing published for the unchanged save, tombstoned), with no type-specific event, handler or publishing code.
+- [ ] AC-17: Given two different data types, when their `SyncEvent<TData>` is published, then each travels under its own stable routing key and round-trips through the outbox; and every existing non-generic event keeps its current routing key.
+- [ ] AC-18: Given a source database is recreated (so it has a new epoch and its revisions start again) while the consumers keep their copies, when the consumers next receive its events or snapshot, then they apply them whatever their revision, adopt the new epoch, and their copies match the source.
+- [ ] AC-19: Given a save of a synced entity fails after the interceptor ran (for example a concurrency conflict in `ReserveProductStock`), when the same context saves again (a retry, or `FailAsync`), then the failed save's sync events are not committed: a retried reservation publishes one event per product, and a failed one publishes none.
+
+## Non-functional
+- [ ] Security: the snapshot route requires the `AdminOnly` policy; no new anonymous endpoint; sync events carry no customer data.
+- [ ] Performance: a write publishes one event per changed synced row, no more than CDC does today; a snapshot publishes one event per row.
+- [ ] Maintainability: syncing a new object needs only the items in design.md's cost table (shown by AC-16's test fixture).
+
+## Out of scope (reminder)
+- TEST-INT-001's Postgres-backed tests, Mango.Web, syncing other objects, more than one source service, handler retries before dead-lettering, paged snapshots, automatic cleanup of the old stream on existing RabbitMQ volumes, the PERF-API-001 fixes, durable exchanges, undeleting a product.
+- REFACTOR-CDC-002 (follow-up): dropping `debezium_signal`, the consumers' LSN and timestamp columns and `cdc_stream_offsets`; removing the start-up cleanup step and `wal_level=logical`.
