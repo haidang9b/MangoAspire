@@ -11,7 +11,7 @@ namespace Products.API.Tests.Routes;
 
 /// <summary>
 /// Products.API was entirely anonymous. Catalog reads must stay anonymous (browsing before sign-in);
-/// everything else — writes and the CDC snapshot trigger — must require <see cref="AuthPolicies.AdminOnly"/>.
+/// everything else — writes and the catalog snapshot trigger — must require <see cref="AuthPolicies.AdminOnly"/>.
 /// </summary>
 public class RouteAuthorizationTests
 {
@@ -31,7 +31,7 @@ public class RouteAuthorizationTests
         using var app = builder.Build();
         app.MapProductsApi();
         app.MapCatalogTypesApi();
-        app.MapCdcApi();
+        app.MapCatalogSnapshotApi();
 
         return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(source => source.Endpoints)
@@ -62,7 +62,7 @@ public class RouteAuthorizationTests
     [InlineData("POST /api/products/")]
     [InlineData("PUT /api/products/")]
     [InlineData("DELETE /api/products/{id:guid}")]
-    [InlineData("POST /api/products/cdc-snapshots/")]
+    [InlineData("POST /api/products/snapshots/")]
     public void MapProductsApi_When_RouteChangesData_Then_RequiresAdminOnly(string route)
     {
         // Arrange
@@ -108,5 +108,20 @@ public class RouteAuthorizationTests
 
         // Assert — a write route must never be opted out of AdminOnly.
         anonymous.ShouldBe(AnonymousRoutes.Order().ToList());
+    }
+
+    [Fact]
+    public void MapCatalogSnapshotApi_When_Mapped_Then_OldCdcRouteAbsent()
+    {
+        // Arrange
+        var endpoints = MapEndpoints();
+
+        // Act
+        var cdcRoutes = endpoints
+            .Where(e => e.RoutePattern.RawText!.StartsWith("/api/products/cdc-snapshots", StringComparison.Ordinal))
+            .ToList();
+
+        // Assert
+        cdcRoutes.ShouldBeEmpty();
     }
 }

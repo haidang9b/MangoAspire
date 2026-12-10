@@ -41,6 +41,9 @@ public static class IServiceCollectionExtensions
         // Every save of a product or catalog type writes its SyncEvent to the outbox in the same save.
         services.AddSyncSource<ProductDbContext>();
 
+        // Drops the old Debezium slot and publications once, after the migrations.
+        services.AddHostedService<DebeziumCleanupService>();
+
         services.AddMediator(typeof(Program).Assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
