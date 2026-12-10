@@ -18,11 +18,13 @@ backend changes.
     with `page.route`.
   - The container ACs (AC-5, AC-6) need the image built and run (`docker build` then `curl -I`
     with and without `Accept-Encoding: gzip` on `/`, `/orders`, an `/assets/` file and a missing
-    `/assets/` file). Docker is not running on this machine, so the agent checks the configuration
-    by reading it against the nginx documentation; if a portable nginx can run here, the agent
-    also records its headers.
+    `/assets/` file). Docker is not running on this machine and running a downloaded portable
+    nginx was not permitted, so the agent only checked the configuration against the nginx
+    documentation; the lead's run decides AC-5 and AC-6.
   - AC-10, AC-12, AC-13 and AC-14 need eyes or React DevTools (styles, re-renders, the requests
-    after a silent renewal).
+    after a silent renewal). The e2e spec pins two of AC-10's cases: the product details back link's
+    `font-weight`/`display` without visiting an order, and the styled loading fallback on a direct
+    visit to `/orders`.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
 |-------|--------------|-------------|------------|--------|
@@ -52,12 +54,14 @@ backend changes.
     orders or order details module; switching to VI downloads the locale once, shows "Đăng nhập",
     and EN → VI again downloads nothing (AC-9, AC-11).
   - e2e, as the customer: from `/`, open the cart through the navbar: its module downloads then and
-    the cart page renders (AC-9).
+    the cart page renders; a direct visit to `/orders` with its module held 1.5 s shows "Loading..."
+    with `min-height: 400px`, then "Your Orders" (AC-9, AC-10).
   - Build: the chunk list shows one chunk per lazy shopper page; `grep -c shouldUnregister` on the
     `index` chunk is 0 (AC-8); the `index` chunk is smaller than 318.60 kB (AC-16).
 - **Priority 2 (functional):**
-  - e2e: type a query, wait for its URL, click the navbar brand: the box is empty and the URL has no
-    `search` (AC-2). Type a letter and delete it within 300 ms: no products request (AC-2).
+  - e2e: open `/?search=zzq`, click the navbar brand: the box is empty and the URL has no
+    `search`; Back shows `zzq` again in the same mounted page, Forward clears it (AC-2). Type a
+    letter and delete it within 300 ms: no products request (AC-2).
   - e2e: the first product card's image and the admin thumbnails have `loading="lazy"` and
     `decoding="async"`; the product details image has no `loading` attribute (AC-4).
   - Built `dist/index.html` holds the preconnect and stylesheet links; `grep -r "@import"` over

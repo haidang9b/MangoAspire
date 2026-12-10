@@ -17,12 +17,19 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
 - Localization is i18next / react-i18next, EN + VI (`docs/frontend/i18n.md`). State management is
   Context API + custom hooks — Redux was deliberately not adopted
   (`docs/frontend/state-management.md`).
-- Admin pages are `React.lazy` routes in `App.tsx` (CHECKOUT-HEALTH-001) and are left out of the
-  `pages/index.ts` barrel, which would pull them back into the main chunk. Their CSS loads only
-  on first visit, so a class another page relies on must not live in an admin stylesheet
-  (`.text-center` / `.text-right` moved to `index.css` for that reason). Main chunk ~318 kB
-  (~308 kB before SPA-DEBT-001 moved ~70 strings into the locales) + shared `components` chunk
-  ~196 kB.
+- Admin pages (CHECKOUT-HEALTH-001) and the signed-in shopper pages (cart, checkout,
+  confirmation, orders, order details; PERF-SPA-001) are `React.lazy` routes in `App.tsx`, left out
+  of the `pages/index.ts` barrel, which would pull them back into the main chunk. A lazy page's CSS
+  loads on first visit and is appended **after** the main stylesheet, so a class another page uses
+  must not live in a lazy page's stylesheet: `.text-center` / `.text-right` and the rules the
+  shopper pages shared through the old global cascade (`.summary-*`, `.text-danger` /
+  `.text-success`, `.back-link`, `.page-loading`) sit at the end of `index.css` in their old order.
+  Two stylesheets defining one selector is the trap: lazily, the winner is whichever loaded last.
+- react-router v7 renders navigations in a React transition: an in-app navigation keeps the old page
+  until the lazy chunk arrives; the `Suspense` fallback shows only on a direct visit or reload.
+- First-load JS (PERF-SPA-001): `index` ~199 kB + rolldown's shared `hooks`/`components`/`routes`
+  chunks, ~458 kB / ~147 kB gzip in all (was ~517 / ~163). react-hook-form and the Vietnamese
+  locale load on demand.
 - Two error boundaries on one `components/ErrorBoundary` class: `RouteErrorBoundary` wraps the
   routes' `Suspense` in `App.tsx` (a lazy chunk that fails to download would otherwise unmount the
   app; resets on navigation) and `AppErrorBoundary` wraps `<App />` in `main.tsx` (navbar, chat,
@@ -34,10 +41,14 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   drops every server-level `add_header` in a location that has its own, so such a location must
   repeat them all. The CSP sets only `script-src`/`object-src`/`base-uri`/`frame-ancestors`:
   gateway/identity/chat URLs are baked in at build time from `VITE_*` (the image builds without a
-  `.env`, so it uses the fallbacks in `constants/urls.ts`), and index.css pulls Google Fonts, so
+  `.env`, so it uses the fallbacks in `constants/urls.ts`), and `index.html` links Google Fonts
+  (preconnect + stylesheet, PERF-SPA-001; no CSS `@import`), so
   `default-src`/`connect-src`/`frame-src` would differ per deployment. Framing stays `'self'`:
   oidc-client-ts loads `/silent-callback` in a same-origin iframe. The Vite dev server (AppHost)
-  sends none of these headers.
+  sends none of these headers. Inline `onload` handlers are blocked by `script-src 'self'`.
+- `nginx.conf` caching (PERF-SPA-001): gzip; `/assets/` `expires 1y` + `try_files $uri =404`;
+  `/` `expires -1` (`no-cache` for `index.html`). `expires` keeps the server-level `add_header`s
+  inherited, unlike `add_header`. Neither the AppHost nor e2e runs nginx.
 - Product descriptions are plain text (SEC-XSS-001): rendered as `{product.description}`, and
   Products.API rejects markup. Legacy markup is stripped with `DOMParser`, whose documents are
   inert; `innerHTML` on a detached element still loads `<img>` and fires `onerror`.
@@ -104,6 +115,11 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `VITE_IDENTITY_URL`, the rest falls back (`constants/urls.ts`), so no `.env` is needed
   (untracked; see `.env.example`). Only the root `.gitignore` ignores `.env`.
   `src/UI/mango-ui/.vite/deps/` is still tracked build output (follow-up).
+- i18n: only English is bundled; `LanguageSelector` awaits `loadLanguage(lng)`
+  (`src/UI/mango-ui/src/i18n.ts`) before `changeLanguage` (PERF-SPA-001). Fine while every visit starts in English; a remembered
+  language would have to load before the first render. `CartProvider` loads on
+  `user.profile.sub`, not the `user` object (new on every renewal), so a failed cart load no longer
+  retries on the next renewal.
 - i18n: i18next returns the key for a missing key, so `t('k') || 'English'` never falls back.
   Vietnamese plurals have only `_other`. Text kept in state goes stale on a language switch, so
   `useFetch` keeps the thrown value and translates at render (`LocalizedError` / `fetchFailure`;
@@ -125,7 +141,8 @@ what keep a security refresh from also shipping unrelated upgrades:
   rules that fail lint on 6 existing sites (SEC-DEPS-001).
 - `react`, `react-dom`, `@types/react`, `@types/react-dom ~19.2.x` — React 19.3 grows the JS
   bundle ~29 kB, past Vite's 500 kB chunk warning (main chunk was ~494 kB on 19.2) (SEC-DEPS-002).
-  The admin-page split above may leave room now; re-measure before lifting the hold.
+  The admin and shopper page splits leave room now (`index` 199 kB after PERF-SPA-001);
+  re-measure before lifting the hold.
 - `oidc-client-ts ~3.5.0` — `auth/authConfig.ts` overrides `signinSilent` and relies on
   `SilentRenewService` calling the public `userManager.signinSilent()` (and on nothing internal
   calling `stopSilentRenew`). Re-check both in the new version's `dist/esm` before lifting the hold

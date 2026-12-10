@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-10T13:36:33Z
-updatedUtc: 2026-12-10T14:05:00Z
+updatedUtc: 2026-12-10T15:10:00Z
 completedUtc: null
 tags: [spa, performance, nginx, i18n, mango-web]
 ---
@@ -81,8 +81,8 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
    language while loading.
 7. `CartProvider`: effect on `userId = user?.profile.sub`; `useCallback` handlers; `useMemo` value.
 8. `ChatPopup`: memoized `ChatMessageRow`; `revalidateAfter` skipped (Decisions).
-9. System.Drawing (Windows PowerShell 5.1): `order.PNG` → `order.jpg` (quality 80, same size),
-   `Confirmation.cshtml` updated; `mango.png` resized to 56 px high.
+9. System.Drawing (Windows PowerShell 5.1): `order.PNG` → `order.jpg` (quality 72, same size;
+   no pixel is transparent), `Confirmation.cshtml` updated; `mango.png` resized to 56 px high.
 
 ### Regression test
 - New `tests/e2e/tests/perf-spa.spec.ts` (lead runs it): search request count and external reset,
@@ -97,27 +97,33 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
 - No open questions: the brief delegated the choices; see Decisions.
 
 ## Steps
-- [ ] **Step 1 — Reproduce and diagnose**
+- [x] **Step 1 — Reproduce and diagnose**
   - [x] Confirm repro steps and capture the failing behavior
   - [x] Identify root cause
   - [x] Write `specs/perf-spa/` (analyze-requirement)
   - [x] Write the fix plan above
-  - [ ] Fix plan approved by the user
-- [ ] **Step 2 — Fix**
-  - [ ] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after
-- [ ] **Step 3 — Verification and quality**
-  - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
-  - [ ] Zero compiler warnings (fix-warnings)
-- [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs` with the fix, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
+  - [x] Fix plan approved by the user — Dang Phan (repo owner), 2026-12-10, in the lead session,
+    relayed by the lead; one condition on finding 9 (check `order.PNG` for transparency first)
+- [x] **Step 2 — Fix**
+  - [x] Implement the fix in the affected slice(s)
+  - [x] Add or update a regression test that fails before the fix and passes after —
+    `tests/e2e/tests/perf-spa.spec.ts`, typechecked only; the lead runs it (no AppHost here)
+- [x] **Step 3 — Verification and quality**
+  - [x] Affected `dotnet test` / `pnpm lint`+`build` passing — SPA lint and build pass; no .NET
+    code changed, `dotnet build src/UI/Mango.Web/Mango.Web.csproj` 0 errors
+  - [x] Zero compiler warnings (fix-warnings) — no new warning: Mango.Web's 18 are the existing
+    nullable ones, none in the changed view
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs` with the fix, if applicable
+  - [x] Conventional commit created — see `## Links` → Commits
+  - [x] Promote the root cause below to `.agent/memory/domains/`, if non-obvious
 
 ## Links
 - Branch: `perf/PERF-SPA-001-frontend`
-- Commits:
-- PRs:
+- Commits: `9403b2e` (spec), `c7344d8` (image fallback), `706f674` (search debounce), `b8fdb18`
+  (lazy shopper pages, on-demand VI, font links), `8fa0453` (cart, chat), `d3dab1c` (nginx),
+  `52c138f` (Mango.Web images), `9ef080f` (e2e spec), then the docs/memory/ticket commit
+- PRs: none yet (the lead opens it after the e2e run)
 - Files: `src/UI/mango-ui/src/components/SearchBox/SearchBox.tsx`,
   `src/UI/mango-ui/src/hooks/useProductsSearchParams.ts`, `src/UI/mango-ui/src/hooks/useProducts.ts`,
   `src/UI/mango-ui/src/hooks/useFetch.ts`, `src/UI/mango-ui/src/pages/ProductsPage/ProductsPage.tsx`,
@@ -131,8 +137,9 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
   `src/UI/mango-ui/src/context/CartContext.tsx`, `src/UI/mango-ui/src/auth/AuthContext.tsx` (read only),
   `src/UI/mango-ui/src/components/ChatPopup/ChatPopup.tsx`,
   `src/UI/Mango.Web/wwwroot/images/`, `src/UI/Mango.Web/Views/Cart/Confirmation.cshtml`,
-  `src/UI/Mango.Web/Views/Shared/_Layout.cshtml` (read only), `tests/e2e/tests/*.spec.ts`
-- Docs: `specs/perf-spa/`
+  `src/UI/Mango.Web/Views/Shared/_Layout.cshtml` (read only), `tests/e2e/tests/*.spec.ts`,
+  `tests/e2e/tests/perf-spa.spec.ts` (new)
+- Docs: `specs/perf-spa/`, `docs/frontend/i18n.md`, `docs/frontend/components.md`
 - Memory: `.agent/memory/domains/frontend-spa.md`
 
 ## Decisions
@@ -172,12 +179,39 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
 - **Finding 9**: System.Drawing ships with Windows PowerShell 5.1, so no tool is installed. The photo
   becomes a JPEG (no transparency to keep), same pixel size (shown at 80% of the container, so up to
   ~1050 px); the logo keeps PNG (transparent) at 2× its 28 px height.
+- **Finding 9, the lead's transparency condition (2026-12-10)**: `order.PNG` is stored as 32-bit
+  ARGB, but a scan of its alpha channel (System.Drawing `LockBits`, every pixel) found
+  `transparent=0 semi-transparent=0 opaque=1175598` = all 1446×813 pixels opaque, so JPEG loses
+  nothing; it is drawn onto an opaque 24-bit canvas before encoding. The same scan of `mango.png`
+  found 378,570 transparent and 10,485 semi-transparent pixels, so the logo stays PNG (32-bit ARGB,
+  resized with high-quality bicubic and edge clamping). JPEG quality 72 rather than the planned 80:
+  the granite background is noisy, and q80 came to 346,753 bytes, over AC-15's 300 kB; q72 gives
+  287,354 bytes with no visible loss at display size (checked by eye). WebP not needed.
 - **E2e**: no existing spec types into the search box (searched `tests/e2e/tests` and `support` for
   placeholders, `search` and `textbox`), so none needs a wait. A new spec covers the browser ACs.
 - **`.agent/state/current.json` left alone**: it is a derived cache, and parallel branches would
   conflict on it; recent tickets left it unchanged too.
+- **Language selector** shows the picked language while it downloads and ignores a slow download
+  overtaken by a later pick (`latest` ref), so a fast EN after VI is not undone.
+- **Cart behaviour change, accepted**: a failed cart load used to be retried by the next token
+  renewal (a new `user` object re-ran the effect); now the cart page's own retry or the next cart
+  action reloads it.
+- **nginx verification**: Docker is not running here, and running a downloaded portable nginx was
+  refused by the permission classifier, so it was deleted unrun. AC-5/AC-6 stay for the lead
+  (`docker build` + `curl -I`); the config was checked against the nginx documentation only.
+- **AC-9 wording** corrected after approval (meaning kept for direct visits): see Gotchas.
 
 ## Gotchas
+- **react-router v7 navigations run in a transition** (`BrowserRouter` wraps its state update in
+  `React.startTransition`), so an in-app navigation to a lazy page keeps the current page until the
+  chunk arrives; the `Suspense` fallback appears only on a direct visit or reload. AC-9 promised the
+  fallback on any open; the text now says so, and the e2e test holds the module on a direct visit.
+- **Rolldown re-chunked the shared code** once more modules were shared by several lazy chunks: the
+  old `components` chunk split into `routes`, `hooks`, `components` and `PageMetadata`, all
+  modulepreloaded. So "`index` chunk smaller" alone overstates the win; compare the first-load total.
+- **The shopper pages' CSS trap was wider than `.page-loading`**: Checkout used `.text-danger` and
+  `.summary-row--discount` from CartPage.css, and `.summary-*` / `.back-link` were merged across
+  three or four page stylesheets.
 ## Open Questions
 None.
 
@@ -192,3 +226,20 @@ None.
 - Re-verified all nine findings; mapped the CSS shared between the shopper pages (the trap behind
   finding 5 is wider than `.page-loading`: summary, text colour and back-link rules too).
 - Wrote `specs/perf-spa/`; set `awaiting_approval` for the lead's review.
+- Approved by Dang Phan (repo owner) in the lead session, relayed by the lead, with the
+  transparency condition on finding 9; spec `approved`, ticket `in_progress`.
+- Implemented all nine findings except the skipped `revalidateAfter`. `pnpm --dir src/UI/mango-ui
+  lint` exit 0; `build` "built in 371ms"; `pnpm --dir tests/e2e typecheck` exit 0;
+  `dotnet build src/UI/Mango.Web/Mango.Web.csproj` 0 errors; harness `-Check` OK.
+- Build after (JS, raw / gzip kB): first load: `index` 199.39 / 62.72, `hooks` 134.12 / 40.96,
+  `components` 70.99 / 23.06, `routes` 52.33 / 19.06, `rolldown-runtime` 0.72 / 0.42,
+  `PageMetadata` 0.41 / 0.28 = 457.96 / 146.50 (before: `index` 318.60 / 100.06, `components`
+  197.47 / 62.76, runtime 0.72 / 0.42 = 516.79 / 163.24). On demand: `index.esm` (react-hook-form)
+  34.69 / 12.35, `translation` (VI) 10.27 / 3.86, `CheckoutPage` 5.58 / 1.70, `OrderDetailsPage`
+  3.86 / 1.16, `CartPage` 3.69 / 1.21, `OrdersPage` 3.35 / 1.26, `ConfirmationPage` 0.69 / 0.34;
+  admin chunks unchanged in size (±0.2). First-load CSS: `index` 9.28 / 2.44 + `components`
+  13.18 / 3.37 (before 18.38 / 4.00 + 13.18 / 3.37).
+- Ticked AC-7, AC-8, AC-16 with evidence; AC-15's files are proven, its display check is open. The
+  rest wait for the lead's e2e run (AC-1–4, AC-9–11) or a manual check (AC-5, AC-6, AC-10, AC-12–15).
+- Committed and pushed `perf/PERF-SPA-001-frontend`; status `awaiting_approval` until the lead's
+  e2e and manual checks and the PR (spec stays `approved`, not `shipped`).

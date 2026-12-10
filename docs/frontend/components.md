@@ -9,6 +9,30 @@ Recent UI refactorings have extracted monolithic structures into distinct, cohes
 
 ## Shared Components
 - `LanguageSelector`: Triggers global `i18next` language toggling, often utilizing the `useTranslation` hook, and is integrated into the Navbar.
+  It downloads a language's dictionary before switching to it (see [i18n](i18n.md)).
+- `SearchBox`: keeps what the user types and calls `onChange` once they pause for 300 ms, so the
+  product list and the product admin list send one request per query, not per keystroke. Its
+  `value` (the URL's `search`) still wins when it changes from outside, such as Back/Forward or the
+  navbar brand link clearing the query (PERF-SPA-001).
+
+  ```tsx
+  interface SearchBoxProps {
+      value: string;                      // the current query, usually the URL's `search`
+      placeholder?: string;               // defaults to t('products.searchPlaceholder')
+      onChange: (value: string) => void;  // called after a 300 ms pause in typing
+      className?: string;
+  }
+  ```
+- Product images (`ProductCard`, product details, the product admin list) fall back to a
+  placehold.co image once; if that fails too, the image stays broken instead of retrying in a loop.
+  List images use `loading="lazy"`.
+
+## Lazy routes
+The admin pages and the signed-in shopper pages (cart, checkout, confirmation, orders, order
+details) are `React.lazy` routes in `App.tsx`, kept out of the `@/pages` barrel. A lazy page's CSS
+loads with it, after the main stylesheet, so a class that another page also uses lives in
+`index.css` (the summary card and rows, `.text-danger` / `.text-success`, `.back-link`,
+`.page-loading`) or, for the admin pages, in `pages/admin-shared.css`.
 - Error boundaries, both built on one `ErrorBoundary` class (a message and a Reload button; reload,
   because `React.lazy` keeps a failed import):
   - `RouteErrorBoundary` wraps the routes in `App.tsx`. A page that fails to render, or a lazy chunk

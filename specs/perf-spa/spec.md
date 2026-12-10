@@ -1,6 +1,6 @@
 # SPA performance fixes: search, images, caching, code splitting
 
-**Status:** in-review
+**Status:** approved
 **Owner:** lead (acting PO, for the repo owner)
 **Last updated:** 2026-12-10
 
