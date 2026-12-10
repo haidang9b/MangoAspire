@@ -25,7 +25,7 @@ public class AccountController(
 
         if (ModelState.IsValid)
         {
-            var result = await signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
+            var result = await signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: true);
 
             if (result.Succeeded)
             {
@@ -42,7 +42,11 @@ public class AccountController(
                 return Redirect("~/");
             }
 
-            ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+            // Only an existing account can be locked, but registration already tells whether a
+            // username is taken, so this says nothing new.
+            ModelState.AddModelError(string.Empty, result.IsLockedOut
+                ? AccountOptions.LockedOutErrorMessage
+                : "Invalid login attempt.");
         }
 
         return View(model);

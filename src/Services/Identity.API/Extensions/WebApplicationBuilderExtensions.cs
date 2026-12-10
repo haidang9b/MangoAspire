@@ -25,7 +25,14 @@ public static class WebApplicationBuilderExtensions
 
         builder.EnrichNpgsqlDbContext<ApplicationDbContext>();
 
-        builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
+        // Login counts failed passwords (lockoutOnFailure), so guessing one costs a 15-minute lockout
+        // every five attempts.
+        builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
+            {
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+                options.Lockout.AllowedForNewUsers = true;
+            })
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
 

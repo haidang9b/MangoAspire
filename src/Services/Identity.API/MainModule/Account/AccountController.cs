@@ -118,7 +118,7 @@ public class AccountController : Controller
 
         if (ModelState.IsValid)
         {
-            var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
+            var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: true);
             if (result.Succeeded)
             {
                 // Cannot happen after a successful password sign-in.
@@ -157,9 +157,14 @@ public class AccountController : Controller
                 }
             }
 
-            await _events.RaiseAsync(new UserLoginFailureEvent(model.Username, "invalid credentials", clientId: context?.Client.ClientId));
+            await _events.RaiseAsync(new UserLoginFailureEvent(model.Username,
+                result.IsLockedOut ? "locked out" : "invalid credentials", clientId: context?.Client.ClientId));
 
-            ModelState.AddModelError(string.Empty, AccountOptions.InvalidCredentialsErrorMessage);
+            // Only an existing account can be locked, but registration already tells whether a
+            // username is taken, so this says nothing new.
+            ModelState.AddModelError(string.Empty, result.IsLockedOut
+                ? AccountOptions.LockedOutErrorMessage
+                : AccountOptions.InvalidCredentialsErrorMessage);
         }
 
         // something went wrong, show form with error

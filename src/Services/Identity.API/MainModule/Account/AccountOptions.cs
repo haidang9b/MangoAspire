@@ -13,4 +13,6 @@ public class AccountOptions
     public static bool AutomaticRedirectAfterSignOut = false;
 
     public static string InvalidCredentialsErrorMessage = "Invalid username or password";
+
+    public static string LockedOutErrorMessage = "This account is locked after too many failed sign-in attempts. Try again later.";
 }

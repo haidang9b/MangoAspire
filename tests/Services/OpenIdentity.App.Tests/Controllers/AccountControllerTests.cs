@@ -40,6 +40,37 @@ public class AccountControllerTests
     }
 
     [Fact]
+    public async Task Login_When_PasswordIsWrong_Then_CountsTheFailureTowardsLockout()
+    {
+        // Arrange
+        _signInManager.Setup(m => m.PasswordSignInAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()))
+            .ReturnsAsync(SignInResult.Failed);
+        var model = new LoginViewModel { Username = "customer1@gmail.com", Password = "wrong" };
+
+        // Act
+        await _controller.Login(model);
+
+        // Assert
+        _signInManager.Verify(m => m.PasswordSignInAsync("customer1@gmail.com", "wrong", false, true), Times.Once);
+        _controller.ModelState[string.Empty]!.Errors.ShouldHaveSingleItem().ErrorMessage.ShouldBe("Invalid login attempt.");
+    }
+
+    [Fact]
+    public async Task Login_When_AccountIsLockedOut_Then_ShowsTheLockedOutMessage()
+    {
+        // Arrange
+        _signInManager.Setup(m => m.PasswordSignInAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>()))
+            .ReturnsAsync(SignInResult.LockedOut);
+        var model = new LoginViewModel { Username = "customer1@gmail.com", Password = "Customer123*" };
+
+        // Act
+        await _controller.Login(model);
+
+        // Assert
+        _controller.ModelState[string.Empty]!.Errors.ShouldHaveSingleItem().ErrorMessage.ShouldBe(AccountOptions.LockedOutErrorMessage);
+    }
+
+    [Fact]
     public async Task Register_When_Succeeded_Then_StoresNoRoleClaim()
     {
         // Arrange - the role comes from role membership when a token is issued; a stored copy
