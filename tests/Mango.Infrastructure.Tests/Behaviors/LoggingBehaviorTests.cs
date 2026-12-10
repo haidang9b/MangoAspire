@@ -84,6 +84,20 @@ public class LoggingBehaviorTests
         result.ShouldBeSameAs(response);
     }
 
+    [Fact]
+    public async Task HandleAsync_When_ResponseIsNull_Then_LogsIsErrorAsNull()
+    {
+        // Arrange - no handler returns null today; the behaviour must still not throw on one.
+        static Task<ResultModel<CustomerTestDto>> ReturnNull() => Task.FromResult<ResultModel<CustomerTestDto>>(null!);
+
+        // Act
+        var result = await _behavior.HandleAsync(new GetCustomerQuery(), ReturnNull, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeNull();
+        _logger.Entries.Where(e => e.Message.Contains("handled")).ShouldHaveSingleItem().Value("IsError").ShouldBeNull();
+    }
+
     private static CustomerTestDto CreateCustomer() => new()
     {
         Id = Guid.NewGuid(),
