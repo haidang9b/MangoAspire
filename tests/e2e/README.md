@@ -84,8 +84,9 @@ the orchestrator with `SagaTimeout__Timeout=00:00:30` and get a saga stuck (see
 ## Settings
 
 The accounts and the RabbitMQ password default to the committed local-dev values, read from
-`src/Services/OpenIdentity.App/appsettings.json` (`SeedUsers`, which Identity.API shares) and
-`src/Mango.AppHost/appsettings.json` (`Parameters`), so they can't drift.
+`src/Services/OpenIdentity.App/appsettings.json` (`SeedUsers`, which Identity.API shares; the
+passwords are in its `appsettings.Development.json`) and `src/Mango.AppHost/appsettings.json`
+(`Parameters`), so they can't drift.
 
 Every URL must point at this machine. The suite places real orders, so it refuses any other host
 unless `E2E_ALLOW_REMOTE=1` is set.

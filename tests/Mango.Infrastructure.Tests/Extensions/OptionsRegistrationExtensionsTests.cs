@@ -140,13 +140,12 @@ public class OptionsRegistrationExtensionsTests
     [Theory]
     [InlineData("Admin", "Id")]
     [InlineData("Admin", "UserName")]
-    [InlineData("Admin", "Password")]
     [InlineData("Admin", "Role")]
-    [InlineData("Customer", "Password")]
+    [InlineData("Customer", "Id")]
     [InlineData("Customer", "Role")]
     public async Task AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey(string account, string field)
     {
-        // Arrange - the message names the key an operator searches for, e.g. SeedUsers:Admin:Password.
+        // Arrange - the message names the key an operator searches for, e.g. SeedUsers:Admin:Role.
         using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:{field}"] = "" }),
             (services, configuration) => services.AddSeedUsersOptions(configuration));
 
@@ -156,6 +155,23 @@ public class OptionsRegistrationExtensionsTests
         // Assert
         exception.Message.ShouldContain($"SeedUsers:{account}:{field} is required.");
         exception.Failures.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Customer")]
+    public async Task AddSeedUsersOptions_When_AnAccountPasswordIsMissing_Then_ValidationPasses(string account)
+    {
+        // Arrange - BUGHUNT-001: passwords live only in appsettings.Development.json; outside
+        // Development the seeders skip an account without one, so start-up must not refuse it.
+        using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:Password"] = "" }),
+            (services, configuration) => services.AddSeedUsersOptions(configuration));
+
+        // Act
+        await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
+
+        // Assert
+        host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value.Admin.Role.ShouldBe("Admin");
     }
 
     [Fact]

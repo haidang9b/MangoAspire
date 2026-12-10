@@ -41,16 +41,17 @@ public class OpenIdentitySeedOptionsTests
     }
 
     [Fact]
-    public async Task AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_StartThrows()
+    public async Task AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_ValidationPasses()
     {
-        // Arrange
-        using var host = BuildHost(new() { ["SeedUsers:Admin:Password"] = "" });
+        // Arrange - outside Development the passwords are not in any tracked file (BUGHUNT-001);
+        // DbInitializer skips an account without one instead of the host refusing to start.
+        using var host = BuildHost(new() { ["SeedUsers:Admin:Password"] = null, ["SeedUsers:Customer:Password"] = "" });
 
         // Act
-        var exception = await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync());
+        await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         // Assert
-        exception.Message.ShouldContain("SeedUsers:Admin:Password is required.");
+        host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value.Admin.Password.ShouldBeEmpty();
     }
 
     [Fact]
