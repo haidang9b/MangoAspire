@@ -92,24 +92,13 @@
     margin-bottom: 32px;
 }
 
-.summary-row {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 12px;
-}
+/* .summary-row and .summary-row--total live in index.css (shared with CartPage and
+   OrderDetailsPage, which load separately). */
 
-.summary-row--total {
-    font-size: 1.3rem;
-    font-weight: 800;
-    margin-top: 20px;
-    padding-top: 20px;
-    border-top: 1px solid var(--border-color);
-}
-
+/* No height or font-size here: .btn-primary (ProductDetailsPage.css) always set them (50px, 1rem)
+   while this stylesheet sat before it in the main bundle; loaded lazily, this one would win. */
 .checkout-submit-btn {
     width: 100%;
-    height: 56px;
-    font-size: 1.1rem;
     text-transform: uppercase;
     letter-spacing: 1px;
     margin-top: 24px;
