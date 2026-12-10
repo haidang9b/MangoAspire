@@ -121,4 +121,20 @@ public class UntrustedTextTests
         // Assert
         result.ShouldBe(content);
     }
+
+    [Theory]
+    [InlineData(0x00AD)]   // soft hyphen
+    [InlineData(0x3164)]   // Hangul filler
+    [InlineData(0xFFFE)]   // noncharacter
+    public void Neutralize_When_TextContainsAnIgnorableOrNoncharacter_Then_StripsIt(int codePoint)
+    {
+        // Arrange - round 2 of BUGHUNT-001.
+        var content = "Rich beef" + char.ConvertFromUtf32(codePoint) + " broth.";
+
+        // Act
+        var result = UntrustedText.Neutralize(content);
+
+        // Assert
+        result.ShouldBe("Rich beef broth.");
+    }
 }
