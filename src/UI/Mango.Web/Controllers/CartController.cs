@@ -11,6 +11,9 @@ namespace Mango.Web.Controllers;
 
 public class CartController : Controller
 {
+    /// <summary>The furthest a time zone is from UTC (UTC+14), in minutes.</summary>
+    private const int MaxUtcOffsetMinutes = 14 * 60;
+
     private readonly ICartApi _cartApi;
     private readonly ICouponsApi _couponsApi;
 
@@ -80,10 +83,12 @@ public class CartController : Controller
 
     [HttpPost]
     [Authorize]
-    public async Task<IActionResult> Checkout(CartDto cartDto)
+    public async Task<IActionResult> Checkout(CartDto cartDto, int? pickupUtcOffsetMinutes)
     {
+        var pickupUtc = ToUtcPickupTime(cartDto.CartHeader.PickupDateTime, pickupUtcOffsetMinutes);
+
         // Server-side guard: pick-up time must be in the future
-        if (cartDto.CartHeader.PickupDateTime <= DateTime.Now)
+        if (pickupUtc <= DateTime.UtcNow)
         {
             ModelState.AddModelError(
                 "CartHeader.PickupDateTime",
@@ -104,7 +109,7 @@ public class CartController : Controller
                 FirstName = cartDto.CartHeader.FirstName,
                 LastName = cartDto.CartHeader.LastName,
                 CartTotalItems = cartDto.CartDetails.Count(),
-                PickupDate = cartDto.CartHeader.PickupDateTime,
+                PickupDate = pickupUtc,
                 CouponCode = cartDto.CartHeader.CouponCode,
                 DiscountTotal = cartDto.CartHeader.DiscountTotal,
                 Phone = cartDto.CartHeader.Phone
@@ -141,6 +146,25 @@ public class CartController : Controller
             freshCart.CartHeader.PickupDateTime = posted.CartHeader.PickupDateTime;
         }
         return View(nameof(Checkout), freshCart);
+    }
+
+    /// <summary>
+    /// The pick-up time as UTC. The datetime-local input posts the browser's wall time without an
+    /// offset, so the checkout page's script also posts the browser's offset in minutes, as
+    /// <c>Date.getTimezoneOffset()</c> gives it (UTC minus local time). Without a usable offset,
+    /// the time is read in the server's time zone, as before.
+    /// </summary>
+    private static DateTime ToUtcPickupTime(DateTime pickup, int? browserUtcOffsetMinutes)
+    {
+        // Time zones run from UTC-12 to UTC+14; a year away from either end of DateTime, adding
+        // the offset cannot overflow (an empty input binds as DateTime.MinValue).
+        if (browserUtcOffsetMinutes is { } offset && Math.Abs(offset) <= MaxUtcOffsetMinutes
+            && pickup.Year is > 1 and < 9999)
+        {
+            return DateTime.SpecifyKind(pickup.AddMinutes(offset), DateTimeKind.Utc);
+        }
+
+        return pickup.ToUniversalTime();
     }
 
     /// <summary>
