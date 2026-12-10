@@ -7,6 +7,9 @@ Our state is broadly distributed into specific concern providers wrapped around 
 - **`AuthProvider`**: Manages the OpenID Connect (OIDC) authentication process and user claims.
 - **`CartProvider`**: Manages the user's localized state for their shopping cart.
 - **`ThemeProvider`**: Globally toggles color schemes (e.g., Light vs Dark mode).
+- **`ToastProvider`**: Holds the short-lived notifications shown in the bottom-right corner and
+  renders their viewport. It sits inside `BrowserRouter`, so a toast's action can be a router link.
+  Components read it through `useToast()`; see [Toast](components.md#toast).
 
 ## Custom API Hooks
 The UI heavily utilizes custom abstract hooks (`useApi`, `useFetch`) to decouple component UI rendering from asynchronous data fetching logic.
