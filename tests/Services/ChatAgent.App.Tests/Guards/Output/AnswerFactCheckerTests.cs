@@ -195,6 +195,9 @@ public class AnswerFactCheckerTests
     [Theory]
     [InlineData("Loyalty members get 15% off every order.", "Members get 15% off.")]
     [InlineData("We open at 9:00am every day.", "We open at 9:00 am.")]
+    // Round 2 of BUGHUNT-001: the store's own hours table writes "09:00 – 23:00".
+    [InlineData("| Saturday | 09:00 – 23:00 | 22:30 |", "On Saturday we open at 9:00.")]
+    [InlineData("The kitchen closes at 10:00h on weekdays.", "The kitchen closes at 10:00.")]
     public void Check_When_PercentageOrTimeIsInTheGrounding_Then_Passes(string storeInfo, string answer)
     {
         // Arrange
@@ -205,5 +208,23 @@ public class AnswerFactCheckerTests
 
         // Assert
         result.Passed.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("12.50", "Take 50% off.")]
+    [InlineData("18.99", "Take 99% off.")]
+    [InlineData("50.5", "Take 50% off.")]
+    public void Check_When_PercentageMatchesOnlyPartOfADecimalPrice_Then_ReportsUngroundedPercentage(
+        string price,
+        string answer)
+    {
+        // Arrange - round 2 of BUGHUNT-001: the cents, or the whole part, of a price are not a discount.
+        var grounding = Grounding($$"""[{"Name":"Pho Bo","Price":{{price}}}]""");
+
+        // Act
+        var result = CreateChecker().Check(answer, grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-percentage");
     }
 }

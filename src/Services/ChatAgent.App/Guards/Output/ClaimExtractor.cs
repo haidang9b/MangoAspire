@@ -130,10 +130,16 @@ internal static partial class ClaimExtractor
     /// "12.5"), or a decimal mark between two digits the claim writes side by side ("15%" is not
     /// "1.5"). The pattern is literal characters with separator runs between them, so it cannot
     /// backtrack badly.
+    /// <para>
+    /// A claim that starts with a digit may match leading zeros ("9:00" is in "09:00") but not the
+    /// digits after a decimal mark ("50%" is not the cents of 12.50). One that ends with a digit may
+    /// be followed by a unit ("10:00" is in "10:00h") but not by more digits or a decimal part
+    /// ("50%" is not in "50.5").
+    /// </para>
     /// </remarks>
     public static bool GroundingContains(string flattenedGrounding, string claim)
     {
-        var pattern = new StringBuilder(@"(?<![\p{L}\p{N}])");
+        var pattern = new StringBuilder();
         var previous = '\0';
         var separated = false;
 
@@ -145,7 +151,13 @@ internal static partial class ClaimExtractor
                 continue;
             }
 
-            if (previous != '\0')
+            if (previous == '\0')
+            {
+                pattern.Append(char.IsDigit(c)
+                    ? @"(?<![\p{L}\p{N}])(?<!\p{N}[.,])0*"
+                    : @"(?<![\p{L}\p{N}])");
+            }
+            else
             {
                 pattern.Append(!separated && char.IsDigit(previous) && char.IsDigit(c)
                     ? @"[^\p{L}\p{N}.,]*"
@@ -163,7 +175,8 @@ internal static partial class ClaimExtractor
             return true;
         }
 
-        return Regex.IsMatch(flattenedGrounding, pattern.Append(@"(?![\p{L}\p{N}])").ToString());
+        pattern.Append(char.IsDigit(previous) ? @"(?![.,]?\p{N})" : @"(?![\p{L}\p{N}])");
+        return Regex.IsMatch(flattenedGrounding, pattern.ToString());
     }
 
     /// <summary>
