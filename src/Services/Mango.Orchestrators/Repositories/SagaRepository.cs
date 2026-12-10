@@ -17,9 +17,11 @@ public class SagaRepository(SagaDbContext dbContext) : ISagaRepository
 
     public async Task SaveAsync(CheckoutSagaState saga, CancellationToken cancellationToken)
     {
-        // Sagas are created only by TryStartAsync; this saves a transition of a loaded saga.
-        var existing = await dbContext.CheckoutSagaStates
-            .FirstOrDefaultAsync(s => s.Id == saga.Id, cancellationToken)
+        // Sagas are created only by TryStartAsync; this saves a transition of a loaded saga. The
+        // orchestrator passes the instance GetAsync tracked, which FindAsync returns without a query
+        // (a query would not refresh it either, so the xmin checked is still the one GetAsync read);
+        // only an untracked copy is read from the database.
+        var existing = await dbContext.CheckoutSagaStates.FindAsync([saga.Id], cancellationToken)
             ?? throw new InvalidOperationException($"Saga not found: {saga.Id}");
 
         existing.StatusId = saga.StatusId;

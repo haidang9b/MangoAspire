@@ -20,6 +20,8 @@ Human-facing doc: `docs/CHECKOUT_SAGA.md`.
 - `Repositories/SagaRepository.cs` — persistence to `SagaDbContext` (Postgres
   `sagaorchestratorsdb`): `GetAsync`, upsert `SaveAsync`, `FindBySourceEventIdAsync`, and
   `TryStartAsync` for the guarded insert. This service intentionally uses a repository, unlike the rest of the codebase.
+  `SaveAsync` gets the saga with `FindAsync`: the orchestrator passes `GetAsync`'s tracked instance,
+  so no SELECT; a re-query would not have refreshed it (or its `xmin`) either (PERF-API-001).
 - `Sagas/SagaCommandId.cs` — deterministic ids for published commands (see Idempotency).
 - `IntegrationHandlers/*` — thin adapters mapping each subscribed event to one orchestrator method.
   Subscriptions are wired in `builder.AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`),
@@ -53,6 +55,9 @@ Note the order: the order is created **before** stock is reserved.
   reserved or payment charged twice). REL-SAGA-001 closes that window.
 - Payments.API (`paymentdb`, REL-PAY-001) enqueues its result event with `Id = payment.Id`; see
   Idempotency → Payments.
+- `OutboxProcessor`'s `PruneAsync` still loads rows (500 per batch, hourly) to delete or redact them:
+  `ExecuteDelete`/`ExecuteUpdate` would leave it untested on EF InMemory, so the switch waits for
+  TEST-INT-001 (PERF-API-001 D5). A redacting `ExecuteUpdate` must also renew `concurrency_stamp`.
 - Each outbox row also stores the enqueuing span's W3C trace context, so the relay publishes in the
   checkout's trace (BUG-TRACE-001): `.agent/memory/domains/observability.md`.
 - Delivery is at least once with the original event `Id`; Orders/Products de-duplicate via
@@ -160,6 +165,12 @@ Note the order: the order is created **before** stock is reserved.
   token still applies the saga's half there; on Postgres the one `SaveChanges` rolls back whole.
 - Gotcha: `TimedOut` is in `FailedStatuses`, which builds the partial `cart_id` index filter —
   migration `AddSagaTimeout` (`NOT IN (4, 6, 8, 10)`).
+- Lookup indexes (PERF-API-001, `AddSagaLookupIndexes`): plain `ix_checkout_saga_states_cart_id_lookup`
+  for `TryStartAsync`'s pre-check (it counts legacy rows, so the partial index cannot serve it) and
+  `(status_id, updated_date)` for `FindStuckAsync` and the health counts. Gotcha: a second index on
+  an already-indexed column must be a named EF index, and EFCore.NamingConventions still renames it
+  to the default (`…_cart_id1`) unless `HasDatabaseName` is explicit. Tests that pick the cart index
+  by property must also filter `IsUnique`.
 
 ## Idempotency (REL-SAGA-001)
 
@@ -289,3 +300,6 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   (timestamps from the injected `TimeProvider`; reset by the channel's shutdown and the consumer's
   unregistration/shutdown). Acks go to the delivering channel. `RabbitMqStreamConsumer` is not
   covered.
+- The queue consumer sets `basic.qos` (`EventBus:PrefetchCount`, default 20, at least 1) right
+  before `basic.consume`, so each set-up retry sets it on its new channel (PERF-API-001); handlers
+  still run one at a time.

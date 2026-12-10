@@ -9,7 +9,12 @@ namespace ShoppingCart.API.Features.Carts;
 
 public class ApplyCoupon
 {
-    public class Command : ICommand<bool>
+    /// <summary>
+    /// Deliberately not an <see cref="ICommand{T}"/>, like the checkout: the handler calls Coupons.API
+    /// and then saves once, so <c>TxBehavior</c>'s transaction would only hold a connection idle
+    /// across the HTTP call. The validator still runs.
+    /// </summary>
+    public class Command : IRequest<ResultModel<bool>>
     {
         public required string CouponCode { get; init; }
     }

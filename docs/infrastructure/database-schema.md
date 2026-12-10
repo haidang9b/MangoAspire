@@ -8,11 +8,11 @@ The system explicitly abides by the database-per-service pattern. Sharing relati
 All relational stores are backed by **PostgreSQL** and modeled with Entity Framework Core (EF Core) via Code-First migrations.
 
 - **`identitydb`**: Schema dedicated to user accounts, roles, claims, and OAuth grants.
-- **`openidentitydb`**: Independent schema for the OpenIddict-based authentication service.
+- **`openidentitydb`**: Independent schema for the OpenIddict-based authentication service. An hourly OpenIddict Quartz job (in-memory scheduler) deletes tokens and authorizations that are no longer valid once they are older than 14 days (PERF-API-001).
 - **`productdb`**: Master schema for Products, Catalog Types and store-wide Settings (see [Store settings](#store-settings)).
 - **`shoppingcartdb`**: Extremely transient database for storing cart session data.
 - **`orderdb`**: Master transaction log managing order states. `order_headers.cart_id` (nullable; empty on orders from before BUG-COUPON-001) records the checkout's cart, which `OrderCancelledEvent` carries back to Coupons.API. `order_details.product_name` and `price` hold each line's product name and unit price as they were at checkout, copied from the `CartCheckedOutEvent` (BUG-ORDER-001); lines stored before that fix have a null name and a price of 0, and were not backfilled.
-- **`coupondb`**: Coupons (code, fixed discount amount, active flag, and the optional limits: minimum order, expiry, total and per-customer uses), managed by admins through Coupons.API. Codes are unique. `coupon_redemptions` holds one row per checkout that used a coupon, unique per `(coupon_id, cart_id)`; a row counts toward the limits while `released_at` is null and is released when the checkout's order is cancelled. `processed_messages` de-duplicates those cancellations.
+- **`coupondb`**: Coupons (code, fixed discount amount, active flag, and the optional limits: minimum order, expiry, total and per-customer uses), managed by admins through Coupons.API. Codes are unique. `coupon_redemptions` holds one row per checkout that used a coupon, unique per `(coupon_id, cart_id)`; a row counts toward the limits while `released_at` is null and is released when the checkout's order is cancelled. A partial index on `coupon_id` `WHERE released_at IS NULL` serves the count of a coupon's live uses, which redemption runs under the coupon's row lock (PERF-API-001). `processed_messages` de-duplicates those cancellations.
 - **`sagaorchestratorsdb`**: Saga state for `Mango.Orchestrators`.
 - **`paymentdb`**: One payment per checkout for `Payments.API`, plus its outbox (see [Payments](#payments)).
 - **`chatagentdb`**: Conversation history for `ChatAgent.App`.
