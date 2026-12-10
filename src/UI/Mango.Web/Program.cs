@@ -124,5 +124,27 @@ void ConfigurationServices(IServiceCollection services, IConfiguration configura
             options.Scope.Add(scope);
         }
         options.SaveTokens = oidcOptions.SaveTokens;
+        // [Authorize] on a POST action (remove a cart line, checkout, add to cart) challenges with
+        // that action's URL as the return address, which the browser GETs after signing in again:
+        // a 405. Return to the page the form was posted from instead, if it is on this site.
+        options.Events.OnRedirectToIdentityProvider = context =>
+        {
+            var request = context.Request;
+            if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
+            {
+                var referer = request.GetTypedHeaders().Referer;
+                var returnPath = referer is { IsAbsoluteUri: true }
+                    && string.Equals(referer.Scheme, request.Scheme, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(referer.Authority, request.Host.Value, StringComparison.OrdinalIgnoreCase)
+                        ? referer.PathAndQuery
+                        : "/";
+                // "//host" or "/\host" would be a protocol-relative redirect to another site.
+                context.Properties.RedirectUri =
+                    returnPath.StartsWith("//", StringComparison.Ordinal) || returnPath.StartsWith("/\\", StringComparison.Ordinal)
+                    ? "/"
+                    : returnPath;
+            }
+            return Task.CompletedTask;
+        };
     });
 }
