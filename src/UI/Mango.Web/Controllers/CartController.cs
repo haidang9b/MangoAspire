@@ -4,6 +4,8 @@ using Mango.Web.Models;
 using Mango.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Text.Json;
+using ApiException = Refit.ApiException;
 
 namespace Mango.Web.Controllers;
 
@@ -87,9 +89,7 @@ public class CartController : Controller
                 "CartHeader.PickupDateTime",
                 "Pick-up time must be a future date and time.");
             TempData["Error"] = "Please select a valid future pick-up time.";
-            var freshCart = await LoadCartDtoBasedOnLoggedInUser();
-            freshCart.CartHeader.PickupDateTime = cartDto.CartHeader.PickupDateTime;
-            return View(freshCart);
+            return await CheckoutAgainAsync(cartDto);
         }
 
         try
@@ -117,13 +117,60 @@ public class CartController : Controller
             }
             return RedirectToAction(nameof(Confirmation));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // A rejected checkout, such as the 400 for a missing card number or CVV, lands here.
-            TempData["Error"] = "We could not place your order. Please check your details, including the card number and CVV, and try again.";
-            return View(cartDto);
+            // A rejected checkout lands here. A refusal (400) says why, such as a missing card
+            // number or a coupon that is used up; show that rather than the generic message.
+            var reason = ex is ApiException apiException ? await ReadRefusalAsync(apiException) : null;
+            TempData["Error"] = reason
+                ?? "We could not place your order. Please check your details, including the card number and CVV, and try again.";
+            return await CheckoutAgainAsync(cartDto);
         }
     }
+
+    /// <summary>
+    /// The checkout page again after a refusal. The posted form carries no cart lines, so the cart
+    /// is reloaded (else the page says "Nothing to checkout"); the pick-up time entered is kept, and
+    /// the other fields come back from ModelState.
+    /// </summary>
+    private async Task<IActionResult> CheckoutAgainAsync(CartDto posted)
+    {
+        var freshCart = await LoadCartDtoBasedOnLoggedInUser();
+        if (freshCart?.CartHeader != null)
+        {
+            freshCart.CartHeader.PickupDateTime = posted.CartHeader.PickupDateTime;
+        }
+        return View(nameof(Checkout), freshCart);
+    }
+
+    /// <summary>
+    /// Why the service refused the call: the <c>errorMessage</c> of a business or validation
+    /// refusal (a <c>ResultModel</c> body) or a ProblemDetails <c>detail</c>. Null for a server
+    /// error, whose detail is an internal exception message, and for a body with neither.
+    /// </summary>
+    private static async Task<string?> ReadRefusalAsync(ApiException exception)
+    {
+        if ((int)exception.StatusCode >= 500 || !exception.HasContent)
+        {
+            return null;
+        }
+
+        try
+        {
+            var body = await exception.GetContentAsAsync<RefusalBody>();
+            if (!string.IsNullOrWhiteSpace(body?.ErrorMessage))
+            {
+                return body.ErrorMessage;
+            }
+            return string.IsNullOrWhiteSpace(body?.Detail) ? null : body.Detail;
+        }
+        catch (Exception readError) when (readError is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record RefusalBody(string? ErrorMessage, string? Detail);
 
     [Authorize]
     public async Task<IActionResult> Confirmation()
