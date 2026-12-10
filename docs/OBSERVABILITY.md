@@ -56,9 +56,10 @@ The stack starts with everything else — no extra step:
 dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj
 ```
 
-Then open **<http://localhost:3000>**. Grafana lets anonymous visitors in as Editors, so there
-is no login step and no credential stored in this repository. Editors can use Explore and save
-dashboards, but only an Admin can change data sources, users or settings. The provisioned dashboard is
+Then open **<http://localhost:3000>**. Grafana lets anonymous visitors in as Viewers, so there
+is no login step and no credential stored in this repository. `GF_USERS_VIEWERS_CAN_EDIT` lets them
+use Explore and try panel edits, but nobody can save a dashboard or change data sources, users,
+alerting or settings from the UI. The provisioned dashboard is
 **Mango → Mango - Services Overview**.
 
 ### The `UseGrafanaStack` flag
@@ -248,9 +249,9 @@ into a link to the trace.
 ### Adding a dashboard
 
 Drop a JSON file into `init-configs/observability/grafana/dashboards/`. The provisioner
-rescans every 30 seconds. `allowUiUpdates` is on, so edits made in the Grafana UI survive
-until the next restart, but the files on disk remain the source of truth — export and
-commit anything worth keeping.
+rescans every 30 seconds. Anonymous visitors are Viewers and cannot save, so change a dashboard
+by editing its JSON file: try the change in the UI, export the JSON (Share → Export) and commit it.
+The files on disk are the source of truth.
 
 ### Adding custom metrics
 

@@ -168,10 +168,12 @@ public class OptionsRegistrationExtensionsTests
             (services, configuration) => services.AddSeedUsersOptions(configuration));
 
         // Act
-        await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
+        await Should.NotThrowAsync(
+            () => host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None));
 
         // Assert
-        host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value.Admin.Role.ShouldBe("Admin");
+        var options = host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value;
+        (account == "Admin" ? options.Admin : options.Customer).Password.ShouldBeEmpty();
     }
 
     [Fact]

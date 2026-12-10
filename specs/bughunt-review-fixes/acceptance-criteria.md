@@ -32,7 +32,7 @@ The finding each AC covers is in parentheses; the IDs are defined in `spec.md`.
 - [ ] AC-15: (C2) Given an http identity authority in Development, when the JwtBearer options are resolved, then they resolve without the HTTPS-metadata error; outside Development HTTPS metadata stays required.
 - [ ] AC-16: (H1) Given an unhandled exception outside Development, when the global handler writes the 500, then the body does not contain the exception message; in Development it still does.
 - [ ] AC-17: (F6) Given a checkout request whose name, email, phone or other free-text field contains a control character or exceeds its column length, when it is validated, then it is rejected; a name with Vietnamese diacritics is accepted.
-- [ ] AC-18: (H3) Given the AppHost's Grafana resource, then anonymous visitors get the Viewer role.
+- [ ] AC-18: (H3) Given the AppHost's Grafana resource, then anonymous visitors get the Viewer role and cannot save dashboards or change data sources, users, alerting or settings.
 
 ## Chat agent
 - [ ] AC-19: (D1) Given the plugins imported into a kernel as `AgentService` does, then every runtime function name is in `ToolCatalog`, and every write function is classified as a write.

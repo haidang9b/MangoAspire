@@ -63,7 +63,7 @@ Known items the review found still present and small enough to fix here:
   zone; Back after sign-in goes back; a dead broker or a database blip no longer cancels paid
   orders or loses carts.
 - **Operators:** removing a role takes effect at the next token, accounts lock after repeated wrong
-  passwords, 500s no longer show internals, and Grafana is read-only for anonymous visitors.
+  passwords, 500s no longer show internals, and Grafana is read-only for anonymous visitors (Explore still works).
 - **The chat agent's guard rails** (write budget, quantity cap, stock check, kill switch,
   fact checker, history filter) do what `docs/CHAT_AGENT_RAG.md` says they do.
 

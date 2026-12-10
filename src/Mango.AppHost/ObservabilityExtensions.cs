@@ -70,12 +70,14 @@ internal static class ObservabilityExtensions
             .WithBindMount($"{ConfigDirectory}/grafana/dashboards", "/etc/grafana/dashboards", isReadOnly: true)
             .WithVolume("mango-grafana-data", "/var/lib/grafana")
             // Local-only convenience: no login screen, and therefore no credentials
-            // checked into the repository. Anonymous visitors are Editors: they can use Explore
-            // and save dashboard edits (docs/OBSERVABILITY.md), but not change data sources, users,
-            // plugins or settings, which only an Admin can. As Admin, anyone who could reach the
-            // port could do all of that (SEC-HARDEN-001 #3).
+            // checked into the repository. Anonymous visitors are Viewers (SEC-HARDEN-001 #3): as
+            // Admin anyone who could reach the port could change data sources, users and settings,
+            // and an Editor can still save over dashboards and add alert contact points that call
+            // any URL. VIEWERS_CAN_EDIT keeps Explore and unsaved panel edits for troubleshooting;
+            // dashboards change through the files in init-configs (docs/OBSERVABILITY.md).
             .WithEnvironment("GF_AUTH_ANONYMOUS_ENABLED", "true")
-            .WithEnvironment("GF_AUTH_ANONYMOUS_ORG_ROLE", "Editor")
+            .WithEnvironment("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer")
+            .WithEnvironment("GF_USERS_VIEWERS_CAN_EDIT", "true")
             .WithEnvironment("GF_AUTH_BASIC_ENABLED", "false")
             .WithEnvironment("GF_ANALYTICS_REPORTING_ENABLED", "false")
             .WithEnvironment("GF_ANALYTICS_CHECK_FOR_UPDATES", "false")
