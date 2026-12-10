@@ -11,7 +11,8 @@ public class DbInitializer(
     IOpenIddictApplicationManager applicationManager,
     IOpenIddictScopeManager scopeManager,
     IOptions<SeedUsersOptions> seedUsers,
-    IOptions<OpenIddictClientsOptions> clients) : IDbInitializer
+    IOptions<OpenIddictClientsOptions> clients,
+    ILogger<DbInitializer> logger) : IDbInitializer
 {
     // UserManager and RoleManager take no token; the OpenIddict managers do.
     public async Task InitializeAsync(CancellationToken cancellationToken)
@@ -40,14 +41,24 @@ public class DbInitializer(
             await roleManager.CreateAsync(new IdentityRole(customer.Role));
         }
 
-        await CreateSeedUserAsync(admin);
-        await CreateSeedUserAsync(customer);
+        await CreateSeedUserAsync(admin, nameof(SeedUsersOptions.Admin));
+        await CreateSeedUserAsync(customer, nameof(SeedUsersOptions.Customer));
     }
 
-    private async Task CreateSeedUserAsync(SeedUserOptions seedUser)
+    private async Task CreateSeedUserAsync(SeedUserOptions seedUser, string account)
     {
         if (await userManager.FindByNameAsync(seedUser.UserName) != null)
         {
+            return;
+        }
+
+        // The passwords live in appsettings.Development.json only (SEC-CRED-001), so elsewhere the
+        // account is not created until an operator sets one.
+        if (string.IsNullOrWhiteSpace(seedUser.Password))
+        {
+            logger.LogWarning(
+                "Seed user {UserName} was not created: {SettingKey} is not set.",
+                seedUser.UserName, $"{SeedUsersOptions.SectionName}:{account}:Password");
             return;
         }
 

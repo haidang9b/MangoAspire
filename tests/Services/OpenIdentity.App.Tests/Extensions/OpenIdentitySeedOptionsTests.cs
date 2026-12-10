@@ -95,7 +95,8 @@ public class OpenIdentitySeedOptionsTests
 
     private static IHost BuildHost(Dictionary<string, string?> overrides)
     {
-        // OpenIdentity.App/appsettings.json's seed accounts and client secrets.
+        // OpenIdentity.App's seed accounts and client secrets (the passwords come from
+        // appsettings.Development.json).
         var settings = new Dictionary<string, string?>
         {
             ["SeedUsers:Admin:Id"] = "a1111111-1111-1111-1111-111111111111",

@@ -12,15 +12,18 @@ public class DBInitializer : IDBInitializer
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<IdentityRole> _roleManager;
     private readonly SeedUsersOptions _seedUsers;
+    private readonly ILogger<DBInitializer> _logger;
 
     public DBInitializer(
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
-        IOptions<SeedUsersOptions> seedUsers)
+        IOptions<SeedUsersOptions> seedUsers,
+        ILogger<DBInitializer> logger)
     {
         _userManager = userManager;
         _roleManager = roleManager;
         _seedUsers = seedUsers.Value;
+        _logger = logger;
     }
 
     public async Task InitializesAsync()
@@ -38,12 +41,22 @@ public class DBInitializer : IDBInitializer
             return;
         }
 
-        await CreateSeedUserAsync(admin);
-        await CreateSeedUserAsync(customer);
+        await CreateSeedUserAsync(admin, nameof(SeedUsersOptions.Admin));
+        await CreateSeedUserAsync(customer, nameof(SeedUsersOptions.Customer));
     }
 
-    private async Task CreateSeedUserAsync(SeedUserOptions seedUser)
+    private async Task CreateSeedUserAsync(SeedUserOptions seedUser, string account)
     {
+        // The passwords live in appsettings.Development.json only (SEC-CRED-001), so elsewhere the
+        // account is not created until an operator sets one.
+        if (string.IsNullOrWhiteSpace(seedUser.Password))
+        {
+            _logger.LogWarning(
+                "Seed user {UserName} was not created: {SettingKey} is not set.",
+                seedUser.UserName, $"{SeedUsersOptions.SectionName}:{account}:Password");
+            return;
+        }
+
         var user = new ApplicationUser
         {
             Id = seedUser.Id,
