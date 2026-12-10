@@ -54,7 +54,7 @@ public class AuthorizationControllerTests
         // Assert
         principal.FindAll(Claims.Role).ShouldBeEmpty();
         principal.FindFirst("AspNet.Identity.SecurityStamp").ShouldBeNull();
-        principal.FindFirst(Claims.Subject)?.Value.ShouldBe(user.Id);
+        principal.FindFirst(Claims.Subject).ShouldNotBeNull().Value.ShouldBe(user.Id);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class AuthorizationControllerTests
 
         // Assert
         identity.FindAll(Claims.Role).ShouldBeEmpty();
-        identity.FindFirst(Claims.Subject)?.Value.ShouldBe("user-1");
+        identity.FindFirst(Claims.Subject).ShouldNotBeNull().Value.ShouldBe("user-1");
     }
 
     [Fact]
