@@ -251,6 +251,58 @@ public class SagaRepositoryTests
         (await _dbContext.CheckoutSagaStates.CountAsync()).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task SaveAsync_When_SagaIsAlreadyTracked_Then_DoesNotReadItAgain()
+    {
+        // Arrange - PERF-API-001. The row is deleted behind the tracked saga's back, so a re-read
+        // would find nothing ("Saga not found"); going straight to the UPDATE finds no row to change,
+        // which is reported like any lost race.
+        var (root, databaseName) = (new InMemoryDatabaseRoot(), Guid.NewGuid().ToString());
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await using (var seed = SharedContext(root, databaseName))
+        {
+            seed.CheckoutSagaStates.Add(saga);
+            await seed.SaveChangesAsync();
+        }
+
+        await using var dbContext = SharedContext(root, databaseName);
+        var repository = new SagaRepository(dbContext);
+        var loaded = await repository.GetAsync(saga.Id, CancellationToken.None);
+        loaded.StatusId = OrderStatus.OrderCreated;
+
+        await using (var other = SharedContext(root, databaseName))
+        {
+            other.CheckoutSagaStates.Remove(await other.CheckoutSagaStates.SingleAsync());
+            await other.SaveChangesAsync();
+        }
+
+        // Act
+        var act = () => repository.SaveAsync(loaded, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<DbUpdateConcurrencyException>();
+        dbContext.ChangeTracker.Entries().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SaveAsync_When_GivenAnUntrackedCopy_Then_LoadsTheSagaAndSavesTheTransition()
+    {
+        // Arrange - not how the orchestrator calls it (it passes GetAsync's instance), but supported.
+        var saga = NewSaga(Guid.NewGuid(), Guid.NewGuid());
+        await SeedAsync(saga);
+        var copy = NewSaga(saga.CartId, saga.SourceEventId!.Value, OrderStatus.OrderCreated);
+        copy.Id = saga.Id;
+        copy.OrderId = Guid.NewGuid();
+
+        // Act
+        await _repository.SaveAsync(copy, CancellationToken.None);
+
+        // Assert
+        var stored = await _dbContext.CheckoutSagaStates.AsNoTracking().SingleAsync();
+        stored.StatusId.ShouldBe(OrderStatus.OrderCreated);
+        stored.OrderId.ShouldBe(copy.OrderId);
+    }
+
     [Theory]
     [InlineData(nameof(CheckoutSagaState.SourceEventId))]
     [InlineData(nameof(CheckoutSagaState.CartId))]

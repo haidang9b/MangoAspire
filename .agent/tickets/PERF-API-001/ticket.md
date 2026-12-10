@@ -70,7 +70,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
 - [ ] **Step 2 — Execute**
   - [x] 1. Checkout / ApplyCoupon skip TxBehavior
   - [x] 2. Saga indexes + migration
-  - [ ] 3. SaveAsync without the extra SELECT
+  - [x] 3. SaveAsync without the extra SELECT
   - [ ] 4. RabbitMQ prefetch + routing-key map
   - [ ] 5. Outbox pruning with ExecuteDelete/ExecuteUpdate
   - [ ] 6. Coupon redemption partial index + migration
@@ -116,6 +116,16 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   `(cart_id, status_id)`: the `NOT IN` cannot be an index condition, so the extra column would buy
   nothing. No retention or deletion (product decision). Plain `CREATE INDEX` like every earlier
   migration; query plans were not checked (no database here).
+- **D3 — `SagaRepository.SaveAsync` uses `FindAsync` (finding 3).** The orchestrator always passes
+  the instance `GetAsync` tracked; `FindAsync` returns it from the change tracker with no query. The
+  old re-query did not refresh a tracked entity either (identity resolution keeps its values and its
+  `xmin` original value), so the concurrency check, the tracker clear and the
+  `DbUpdateConcurrencyException` on a lost race are unchanged; an untracked copy still gets one read,
+  and a missing saga still throws `InvalidOperationException`. The one observable difference: a row
+  deleted under a tracked saga is now a lost race (0 rows updated) instead of "Saga not found";
+  sagas are never deleted, and the orchestrator's reload then throws "Saga not found" anyway.
+  `SaveAsync_When_SagaIsAlreadyTracked_Then_DoesNotReadItAgain` failed against the old code and
+  passes now.
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default
