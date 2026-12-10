@@ -26,7 +26,7 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
         var context = new ValidationContext<TRequest>(request);
 
         // Type name only, never the request: the checkout command carries the card number.
-        _logger.LogInformation("Validating command {CommandName}", request!.GetGenericTypeName());
+        _logger.LogDebug("Validating command {CommandName}", request!.GetGenericTypeName());
 
         var validationResults = await Task.WhenAll(_validators.Select(v => v.ValidateAsync(context, cancellationToken)));
         var failures = validationResults.SelectMany(r => r.Errors).Where(f => f != null).ToList();

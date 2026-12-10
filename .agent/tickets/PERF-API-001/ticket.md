@@ -75,7 +75,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] ~~5. Outbox pruning with ExecuteDelete/ExecuteUpdate~~ — skipped: EF InMemory cannot run them and coverage cannot be kept honestly (D5); TEST-INT-001 follow-up
   - [x] 6. Coupon redemption partial index + migration
   - [x] 7. OpenIddict Quartz pruning
-  - [ ] 8. Log volume
+  - [x] 8. Log volume
 - [ ] **Step 3 — Verification**
   - [ ] Affected build/lint/tests passing
   - [ ] Zero compiler warnings (fix-warnings), if code changed
@@ -167,6 +167,16 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   enough: the only job is OpenIddict's, rebuilt at every start; several instances may prune at once
   (set-based deletes). No package change (both were referenced but unused). Duende (`Identity.API`)
   untouched.
+- **D8 — Log volume (finding 8).** `"Microsoft.EntityFrameworkCore.Database.Command": "Warning"` in
+  the `appsettings.json` of the nine services that use EF Core (ChatAgent.App, Coupons.API,
+  Identity.API, Mango.Orchestrators, OpenIdentity.App, Orders.API, Payments.API, Products.API,
+  ShoppingCart.API; the brief allows the appsettings edit in the out-of-scope services). Gateway,
+  Mango.Web and the AppHost run no EF Core and were left alone. The `appsettings.Development.json`
+  files set only `Default` and `Microsoft.AspNetCore`, so the base value applies in Development too
+  and they need no edit. A failed command still logs (EF writes it at Error); slow queries keep
+  `PerformanceInterceptor`'s own category. Every per-command line of `TxBehavior`,
+  `ValidationBehavior` and `IdentifiedBehavior` moved to Debug, including the redelivery skip,
+  which the code already called "acknowledge quietly". `LoggingBehavior` untouched (SEC-LOG-002).
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default
