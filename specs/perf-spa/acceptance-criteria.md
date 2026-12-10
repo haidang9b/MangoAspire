@@ -63,10 +63,10 @@ against the AppHost; ACs marked **(lead e2e)** or **(manual)** stay unticked unt
 - [x] AC-16: Given `pnpm --dir src/UI/mango-ui build`, when compared with the baseline at `4cb7b1c` (`index` 318.60 kB / 100.06 kB gzip), then the `index` chunk is smaller, and the ticket records the before and after sizes of every first-load chunk.
   - Evidence: re-run after the code-review fixes: `pnpm --dir src/UI/mango-ui build` -> `dist/assets/index-DKK4eVjK.js 199.39 kB │ gzip: 62.71 kB` (baseline 318.60 / 100.06). First-load JS (the entry plus its modulepreloads in `dist/index.html`): 458.05 kB / 146.52 kB gzip, from 516.79 kB / 163.24 kB; first-load CSS 22.46 kB / 5.81 kB gzip, from 31.56 kB / 7.37 kB. Every chunk is listed in the ticket's Session Log.
 
-## Added after approval (pending the owner's approval)
-- [ ] AC-17: Given a shopper does a direct visit or reload of a lazy shopper page, when its chunk is still downloading, then the translated 'Loading...' fallback shows, styled, until the page renders; on in-app navigation the chunk downloads on open and the current page stays until it arrives. (lead e2e)
-  - Added at code review on 2026-12-10 to supersede AC-9's second half; **PENDING** the repo owner's approval (the lead is asking), so it stays unticked.
-  - Passed, to tick once approved: lead e2e 2026-12-10, Duende, at `7789358`, `perf-spa.spec.ts` "a direct visit shows the styled, translated loading fallback until the page has downloaded" (orders module held: "Loading..." with `min-height` 400px and no "Your Orders" heading, then the heading after release) and "the catalogue loads without the shopper pages; the cart downloads its page when opened" passed.
+## Added after approval (approved by the owner, 2026-12-10)
+- [x] AC-17: Given a shopper does a direct visit or reload of a lazy shopper page, when its chunk is still downloading, then the translated 'Loading...' fallback shows, styled, until the page renders; on in-app navigation the chunk downloads on open and the current page stays until it arrives. (lead e2e)
+  - Added at code review on 2026-12-10 to supersede AC-9's second half; approved — Dang Phan (repo owner), 2026-12-10, Claude Code lead session: "3 Approve".
+  - Evidence: lead e2e 2026-12-10, Duende, at `7789358`, `perf-spa.spec.ts` "a direct visit shows the styled, translated loading fallback until the page has downloaded" (orders module held: "Loading..." with `min-height` 400px and no "Your Orders" heading, then the heading after release) and "the catalogue loads without the shopper pages; the cart downloads its page when opened" passed.
 
 ## Non-functional
 - [x] Performance: AC-1, AC-8, AC-11 and AC-16 (fewer requests, a smaller first load).

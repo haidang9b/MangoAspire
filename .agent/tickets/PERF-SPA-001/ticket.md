@@ -4,7 +4,7 @@ kind: bug
 status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-10T13:36:33Z
-updatedUtc: 2026-12-10T17:00:00Z
+updatedUtc: 2026-12-10T21:00:00Z
 completedUtc: null
 tags: [spa, performance, nginx, i18n, mango-web]
 ---
@@ -204,9 +204,9 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
   (`docker build` + `curl -I`); the config was checked against the nginx documentation only.
 - **AC-9 / AC-17 (code review, 2026-12-10)**: my in-place rewrite of the approved AC-9 is reverted;
   AC-9 keeps its approved text, stays unticked, and carries a note that it is not achievable as
-  approved (see Gotchas). **AC-17 was added after approval, at the lead's code review, and is
-  PENDING the repo owner's approval** (the lead is asking the user); it is not approved. The e2e
-  spec covers AC-9's download part and AC-17.
+  approved (see Gotchas). AC-17 was added after approval, at the lead's code review, and the repo
+  owner approved it on 2026-12-10 ("3 Approve"). The e2e spec covers AC-9's download part and
+  AC-17.
 - **Code review fixes (2026-12-10)**: `.checkout-submit-btn` loses `height`/`font-size` (W1, see
   Gotchas); the navbar's cart link moves into a memoized `CartBadge` that reads only `useCart()`,
   because `Navbar` reads `useAuth()`, whose value is rebuilt on every auth render (W5, AC-13);
@@ -219,7 +219,7 @@ Baseline build at `4cb7b1c`: `index` 318.60 kB / 100.06 kB gzip, `components` 19
 - **react-router v7 navigations run in a transition** (`BrowserRouter` wraps its state update in
   `React.startTransition`), so an in-app navigation to a lazy page keeps the current page until the
   chunk arrives; the `Suspense` fallback appears only on a direct visit or reload. AC-9 promised the
-  fallback on any open, which cannot happen this way; AC-17 (pending approval) states what does.
+  fallback on any open, which cannot happen this way; AC-17 (approved 2026-12-10) states what does.
 - **Lazy CSS also flips rules against the eager stylesheets that used to come after it** (found at
   code review): on master CheckoutPage.css sat before ProductDetailsPage.css, so `.btn-primary`'s
   `height: 50px; font-size: 1rem` beat `.checkout-submit-btn`'s `56px` / `1.1rem` on the submit
@@ -282,3 +282,5 @@ None.
   Ticket stays `awaiting_approval`.
 - Correction (lead): the curl output did show `Vary: Accept-Encoding` on `/`, `/orders` and the
   `/assets/` file (absent only on the 404); AC-5's evidence now cites it.
+- Owner approved AC-17 on 2026-12-10 ("3 Approve"); ticked with the lead's e2e evidence at
+  `7789358`. AC-9 stays unticked as superseded.
