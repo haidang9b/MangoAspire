@@ -89,7 +89,7 @@ test.describe('Mango.Web scripts', () => {
         await page.locator('#Password').fill(accounts.admin.password);
         await page.locator('button[value="login"]').click();
         await expect(page).toHaveURL(url => url.origin === webOrigin, { timeout: 60_000 });
-        await expect(page.getByRole('link', { name: /logout/i })).toBeVisible();
+        await expect(page.getByRole('button', { name: /logout/i })).toBeVisible();
         // The provider's own pages are covered by identity-pages.spec.ts; check Mango.Web from here.
         problems.errors.length = 0;
         problems.failedScripts.length = 0;
