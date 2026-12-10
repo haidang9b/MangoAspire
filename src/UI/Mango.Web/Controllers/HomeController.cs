@@ -2,6 +2,7 @@
 using Mango.RestApis.Requests;
 using Mango.Web.Models;
 using Mango.Web.Services;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
@@ -89,10 +90,27 @@ public class HomeController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    // POST only, so the antiforgery check applies: a GET logout could be fired by any page.
+    // POST only, so a GET from any page cannot sign the user out. The token is checked here rather
+    // than by the global filter: it is tied to the signed-in user, so once the local session has
+    // lapsed (sliding expiry, or an expired access token) the filter would answer a blank 400
+    // before SignOut runs, and the identity provider's session would never end. Forging the
+    // logout of a lapsed session gains nothing, so only a signed-in user's request is checked.
     [HttpPost]
-    public IActionResult Logout()
+    [IgnoreAntiforgeryToken]
+    public async Task<IActionResult> Logout([FromServices] IAntiforgery antiforgery)
     {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            try
+            {
+                await antiforgery.ValidateRequestAsync(HttpContext);
+            }
+            catch (AntiforgeryValidationException)
+            {
+                return BadRequest();
+            }
+        }
+
         return SignOut("Cookies", "oidc");
     }
 }
