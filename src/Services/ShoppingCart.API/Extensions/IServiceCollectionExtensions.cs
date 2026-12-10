@@ -41,9 +41,6 @@ public static class IServiceCollectionExtensions
             // by the relay after commit.
             services.AddOutbox<ShoppingCartDbContext>();
 
-            // Where the CDC stream reader keeps its position. Delete the row to replay the log.
-            services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();
-
             services.AddMediator(typeof(Program).Assembly);
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
             services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
