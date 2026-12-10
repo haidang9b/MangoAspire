@@ -1,4 +1,5 @@
-﻿using Mango.Core.Extensions;
+﻿using Mango.Core.Domain;
+using Mango.Core.Extensions;
 using Mediator.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +19,9 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
         // Type name only, never the request: the checkout command carries the card number.
         _logger.LogInformation("Handling command {CommandName}", request.GetGenericTypeName());
         TResponse val = await next();
-        _logger.LogInformation("Command {CommandName} handled - response: {@Response}", request.GetGenericTypeName(), val);
+        // The outcome only, never the response: a ResultModel is a record, and logging renders a
+        // record with every property, so an order's customer name, email and phone reached the logs.
+        _logger.LogInformation("Command {CommandName} handled - is error: {IsError}", request.GetGenericTypeName(), (val as IResultModel)?.IsError);
         return val;
     }
 }
