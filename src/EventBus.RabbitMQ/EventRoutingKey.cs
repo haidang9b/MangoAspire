@@ -13,9 +13,24 @@ namespace EventBus.RabbitMQ;
 internal static class EventRoutingKey
 {
     public static string For(Type eventType)
-        => eventType.GetCustomAttributes(typeof(EventNameAttribute), true).FirstOrDefault() is EventNameAttribute attribute
-            ? attribute.Name
-            : eventType.Name;
+    {
+        if (eventType.GetCustomAttributes(typeof(EventNameAttribute), true).FirstOrDefault() is EventNameAttribute attribute)
+        {
+            return attribute.Name;
+        }
+
+        if (!eventType.IsConstructedGenericType)
+        {
+            return eventType.Name;
+        }
+
+        // SyncEvent<ProductData> -> "SyncEvent.ProductData": the name without its arity, then each argument's key.
+        var name = eventType.Name;
+        var arityStart = name.IndexOf('`');
+        var baseName = arityStart < 0 ? name : name[..arityStart];
+
+        return $"{baseName}.{string.Join('.', eventType.GetGenericArguments().Select(For))}";
+    }
 
     public static string For(object @event) => For(@event.GetType());
 }
