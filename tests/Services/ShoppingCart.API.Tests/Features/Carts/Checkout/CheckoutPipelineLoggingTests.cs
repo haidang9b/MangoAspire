@@ -17,10 +17,11 @@ public class CheckoutPipelineLoggingTests
     private const string Cvv = "737";
 
     [Fact]
-    public async Task HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNothing()
+    public async Task HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNoCardData()
     {
         // Arrange - PERF-API-001: the checkout is not a transaction request, so the behaviour passes
-        // it straight on and has nothing to log, card data included.
+        // it straight on and logs nothing at all, card data included. (The name is the evidence
+        // specs/checkout-card-data AC-8 cites.)
         var logger = new RecordingLogger<TxBehavior<CheckoutDto, ResultModel<bool>>>();
         var behavior = new TxBehavior<CheckoutDto, ResultModel<bool>>(Mock.Of<IDbFacadeResolver>(), logger);
 
