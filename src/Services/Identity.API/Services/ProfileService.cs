@@ -30,8 +30,11 @@ public class ProfileService : IProfileService
             return;
         }
 
+        // Stored names are skipped: the FirstName and LastName columns below are authoritative, and
+        // accounts registered before BUGHUNT-001 store given_name and family_name swapped.
         List<Claim> claims = profile.Claims
-            .Where(claim => context.RequestedClaimTypes.Contains(claim.Type))
+            .Where(claim => context.RequestedClaimTypes.Contains(claim.Type)
+                && claim.Type is not (JwtClaimTypes.GivenName or JwtClaimTypes.FamilyName))
             .Select(claim => new Claim(claim.Type, claim.Value))
             .ToList();
 
