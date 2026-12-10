@@ -89,6 +89,11 @@ These look like violations and are not — do not "fix" them:
   a handler.
 - **`Mango.Infrastructure/ProcessedMessages/ProcessedMessageRepository.cs`** is shared
   infrastructure behind `IdentifiedBehavior`, not a data layer for handlers; handlers never call it.
+- **ShoppingCart's `CheckoutDto` and `ApplyCoupon.Command` are plain `IRequest<ResultModel<bool>>`,
+  not `ICommand`** (PERF-API-001): each calls Coupons.API and then saves once, and as `ICommand`
+  `TxBehavior` held a connection idle in a transaction for the whole HTTP call. Their validators
+  still run (`ValidationBehavior` is not tied to `ICommand`). A second save or a savepoint in either
+  handler needs another answer, not a return to `ICommand`.
 - **Saga-step commands return their failure instead of throwing `DataVerificationException`:**
   `ReserveProductStock`, `ProcessPayment`, `CancelOrder`, `CompleteOrder`. Only integration-event
   handlers send them, never a route. A throw rolls back `TxBehavior` (and any failure event in the

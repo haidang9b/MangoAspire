@@ -1,11 +1,11 @@
 ---
 id: PERF-API-001
 kind: chore
-status: in_progress
+status: completed
 priority: normal
 createdUtc: 2026-12-10T13:31:00Z
-updatedUtc: 2026-12-10T13:31:00Z
-completedUtc: null
+updatedUtc: 2026-12-10T13:56:00Z
+completedUtc: 2026-12-10T13:56:00Z
 tags: [performance, ef-core, migrations, rabbitmq, outbox, openiddict, logging]
 ---
 
@@ -42,7 +42,7 @@ delete them, OpenIddict tokens that are never pruned, and SQL logged at Informat
 ### Steps
 1. Checkout / ApplyCoupon: plain `IRequest<ResultModel<bool>>`, so `TxBehavior` opens no
    transaction around the Coupons.API call (validators kept).
-2. Saga indexes `(status_id, updated_date)` and `(cart_id, status_id)` + migration.
+2. Saga indexes `(status_id, updated_date)` and a plain `(cart_id)` lookup + migration.
 3. `SagaRepository.SaveAsync`: `FindAsync` instead of a query, so a tracked saga costs no SELECT.
 4. `EventBus:PrefetchCount` (default 20, validated) applied with `BasicQosAsync` before consuming;
    routing-key → type map built once.
@@ -67,7 +67,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] Define goal and scope
   - [x] Write the plan above
   - [x] Plan approved by the user — the lead's delegation brief
-- [ ] **Step 2 — Execute**
+- [x] **Step 2 — Execute**
   - [x] 1. Checkout / ApplyCoupon skip TxBehavior
   - [x] 2. Saga indexes + migration
   - [x] 3. SaveAsync without the extra SELECT
@@ -76,21 +76,36 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 6. Coupon redemption partial index + migration
   - [x] 7. OpenIddict Quartz pruning
   - [x] 8. Log volume
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
-- [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 10 projects, 1086
+    passed, 0 failed; `sync-agent-harness.ps1 -Check`: OK. `dotnet format --verify-no-changes`
+    exits 2 on 17 pre-existing CHARSET/FINALNEWLINE errors, none in a file this branch changed
+  - [x] Zero compiler warnings (fix-warnings), if code changed — no new ones: 154 unique warnings,
+    the same set as the `origin/master` baseline (0 errors)
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs`, if applicable
+  - [x] Conventional commit created
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
 
 ## Links
 - Branch: `perf/PERF-API-001-backend`
-- Commits:
+- Commits: `fb6a0a2` (1, Checkout/ApplyCoupon), `4c2df2d` (2, saga indexes), `4eeda07` (3,
+  SaveAsync), `7fea5a1` (4, prefetch + routing map), `c925fee` (6, coupon index), `9077728` (7,
+  OpenIddict pruning), `13e7200` (8, log volume), then the docs/memory commit that closes this
+  ticket
 - PRs: none (the lead opens it)
-- Files:
-- Docs:
-- Memory:
+- Files: `src/Services/ShoppingCart.API/Features/Carts/{ApplyCoupon.cs,Checkout/CheckoutDto.cs}`,
+  `src/Services/Mango.Orchestrators/{Data/SagaDbContext.cs,Repositories/SagaRepository.cs}`,
+  `src/EventBus.RabbitMQ/{EventBusOptions.cs,RabbitMQEventBus.cs}`,
+  `src/Services/Coupons.API/Data/EntityTypeConfigurations/CouponRedemptionConfiguration.cs`,
+  `src/Services/OpenIdentity.App/Extensions/WebApplicationBuilderExtensions.cs`,
+  `src/Shared/Mango.Infrastructure/Behaviors/{TxBehavior,ValidationBehavior,IdentifiedBehavior}.cs`,
+  nine `src/Services/*/appsettings.json`; migrations `20261210133723_AddSagaLookupIndexes`
+  (orchestrator) and `20261210134552_AddLiveRedemptionIndex` (Coupons)
+- Docs: `docs/EVENT_BUS.md`, `docs/CHECKOUT_SAGA.md`, `docs/infrastructure/database-schema.md`
+- Memory: `.agent/memory/architecture.md`, `.agent/memory/domains/checkout-saga.md`,
+  `.agent/memory/domains/identity.md`, `.agent/memory/domains/observability.md`,
+  `.agent/memory/index.md`
 
 ## Decisions
 - **D1 — Checkout and ApplyCoupon are plain `IRequest<ResultModel<bool>>` (finding 1).** Verified
@@ -103,7 +118,10 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   before. Side benefit: a transient database error is retried per statement by the execution
   strategy instead of re-running the whole handler, Coupons.API call included. The only pin found
   was `CheckoutPipelineLoggingTests`' TxBehavior case (it asserted TxBehavior logged something);
-  it now asserts that TxBehavior logs nothing. No new interface: two request types do not justify
+  it now asserts that TxBehavior logs nothing. Its name stays
+  `HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNoCardData`: shipped
+  `specs/checkout-card-data` AC-8 cites it as evidence (`-Check` flagged the rename), and logging
+  nothing still proves it. No new interface: two request types do not justify
   one.
 - **D2 — Saga indexes (finding 2): a plain `ix_checkout_saga_states_cart_id_lookup (cart_id)` and
   `ix_checkout_saga_states_status_id_updated_date (status_id, updated_date)`; migration
@@ -177,6 +195,10 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   `PerformanceInterceptor`'s own category. Every per-command line of `TxBehavior`,
   `ValidationBehavior` and `IdentifiedBehavior` moved to Debug, including the redelivery skip,
   which the code already called "acknowledge quietly". `LoggingBehavior` untouched (SEC-LOG-002).
+- **D9 — `.agent/state/current.json` left untouched.** It is a derived cache ("the tickets win"),
+  and setting then clearing `activeTicketId` on each of the lead's parallel branches would only
+  produce merge conflicts; `status: completed` here is the record.
+
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default
@@ -193,3 +215,12 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
 ### 2026-12-10
 - Ticket created from the lead's brief; branch `perf/PERF-API-001-backend` off `origin/master`
   (`4cb7b1c`).
+- Baseline build of `origin/master`: 154 unique warnings, 0 errors. One commit per finding (5
+  skipped, D5). After all commits: same 154 warnings, 1086 tests passing, harness check OK.
+- `dotnet format --verify-no-changes MangoAspire.sln` fails on master already: 17 CHARSET /
+  FINALNEWLINE errors in untouched files (Identity.API view models, OpenIdentity.App models and
+  `Program.cs`, ChatAgent.App, Products.API `CatalogTypeDto`, Mango.Web, Mango.Core
+  `OpenIdConnectOptions`). Every file this branch changed passes `--include` verification. Not
+  fixed here (unrelated files).
+- Not verified here (no database, no AppHost): query plans for the new indexes, and the e2e run
+  (the lead runs it).
