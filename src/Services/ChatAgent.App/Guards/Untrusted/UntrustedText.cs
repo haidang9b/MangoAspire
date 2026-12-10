@@ -1,4 +1,5 @@
 ﻿using ChatAgent.App.Guards.Input;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace ChatAgent.App.Guards.Untrusted;
@@ -60,39 +61,41 @@ public static partial class UntrustedText
     /// <see cref="PromptFormatValidator.Normalise"/> also applies.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Normalise exists for <em>comparison</em> - it deliberately destroys information so two
     /// spellings of the same thing match. This exists for <em>display</em>: the result is still
     /// shown to the model and quoted back to the customer, so casing, line breaks and formatting
     /// have to survive.
+    /// </para>
+    /// <para>
+    /// By rune, with <see cref="PromptFormatValidator"/>'s set, so astral characters such as Tag
+    /// characters are seen whole and the two layers cannot drift apart (BUGHUNT-001). Never longer
+    /// than the input: a rune is dropped, copied, or (a control character) replaced by one space.
+    /// </para>
     /// </remarks>
     private static string StripInvisible(string text)
     {
         Span<char> buffer = text.Length <= 512 ? stackalloc char[text.Length] : new char[text.Length];
         var length = 0;
 
-        foreach (var c in text)
+        foreach (var rune in text.EnumerateRunes())
         {
-            if (IsInvisible(c))
+            if (PromptFormatValidator.IsInvisible(rune))
             {
                 continue;
             }
 
-            buffer[length++] = char.IsControl(c) && c is not ('\t' or '\r' or '\n') ? ' ' : c;
+            if (Rune.IsControl(rune) && rune.Value is not ('\t' or '\r' or '\n'))
+            {
+                buffer[length++] = ' ';
+                continue;
+            }
+
+            length += rune.EncodeToUtf16(buffer[length..]);
         }
 
         return new string(buffer[..length]);
     }
-
-    /// <summary>
-    /// Mirrors <see cref="PromptFormatValidator"/>'s set. Compared as code points so this file
-    /// contains none of the characters it removes.
-    /// </summary>
-    private static bool IsInvisible(char c)
-        => (int)c is (>= 0x200B and <= 0x200F)
-            or (>= 0x202A and <= 0x202E)
-            or (>= 0x2060 and <= 0x2064)
-            or (>= 0x2066 and <= 0x2069)
-            or 0xFEFF;
 
     [GeneratedRegex(
         @"<\|(?:im_start|im_end|system|user|assistant|endoftext)\|>|\[/?INST\]|<</?SYS>>|</s>",
