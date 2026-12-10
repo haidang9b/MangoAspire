@@ -60,6 +60,12 @@ public class VectorIndexer : IVectorIndexer
         {
             existing.Embedding = null;
             existing.EmbeddedAt = null;
+
+            // Written even when the row was read as not yet embedded: the backfill may have stored
+            // the old text's vector since, and EF skips a column it sees no change to, which would
+            // leave the row marked embedded for good (BUGHUNT-001). The NULL re-queues it, and the
+            // next pass overwrites the vector.
+            _dbContext.Entry(existing).Property(x => x.EmbeddedAt).IsModified = true;
         }
     }
 

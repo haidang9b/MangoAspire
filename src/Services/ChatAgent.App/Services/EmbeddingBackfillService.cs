@@ -72,7 +72,10 @@ public class EmbeddingBackfillService : BackgroundService
         }
     }
 
-    /// <returns>How many documents were embedded, or 0 when the queue is empty or stalled.</returns>
+    /// <returns>
+    /// How many documents were embedded or left queued because their text changed meanwhile, or 0
+    /// when the queue is empty or stalled.
+    /// </returns>
     private async Task<int> ProcessBatchAsync(CancellationToken cancellationToken)
     {
         using var scope = _scopeFactory.CreateScope();
@@ -129,9 +132,42 @@ public class EmbeddingBackfillService : BackgroundService
             return 0;
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Embedded {Count} knowledge documents.", embedded);
+        // The embedding call is slow, and a CDC update may have replaced a row's text during it.
+        // UpdatedAt is a concurrency token, so such a row fails its UPDATE instead of keeping the old
+        // text's vector with EmbeddedAt set, which would never be retried (BUGHUNT-001). It is
+        // dropped from the save and stays queued; everything else is saved.
+        var changed = 0;
+        while (true)
+        {
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0)
+            {
+                foreach (var entry in ex.Entries)
+                {
+                    entry.State = EntityState.Detached;
+                    changed++;
+                }
+            }
+        }
 
-        return embedded;
+        embedded -= changed;
+
+        if (changed > 0)
+        {
+            _logger.LogInformation(
+                "{Count} knowledge documents changed while being embedded; left queued for their new text.", changed);
+        }
+
+        if (embedded > 0)
+        {
+            _logger.LogInformation("Embedded {Count} knowledge documents.", embedded);
+        }
+
+        // A changed row is work waiting now, not after the interval.
+        return embedded + changed;
     }
 }

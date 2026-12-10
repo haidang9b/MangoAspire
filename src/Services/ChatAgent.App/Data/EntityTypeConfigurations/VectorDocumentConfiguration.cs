@@ -33,8 +33,11 @@ public class VectorDocumentConfiguration : IEntityTypeConfiguration<VectorDocume
         builder.Property(x => x.Embedding)
             .HasColumnType($"vector({EmbeddingDimensions})");
 
+        // A concurrency token: every write of new text moves it, so the backfill's UPDATE applies
+        // only while the row still holds the text it embedded. No schema change.
         builder.Property(x => x.UpdatedAt)
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
 
         // Maintained by Postgres, never assigned in code. Raw SQL, so it refers to the
         // physical column name produced by the snake_case naming convention.
