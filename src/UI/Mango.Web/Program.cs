@@ -6,6 +6,7 @@ using Mango.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Refit;
+using System.Globalization;
 using OpenIdConnectOptions = Mango.Core.Options.OpenIdConnectOptions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -90,7 +91,23 @@ void ConfigurationServices(IServiceCollection services, IConfiguration configura
         options.DefaultScheme = "Cookies";
         options.DefaultChallengeScheme = "oidc";
     })
-    .AddCookie("Cookies", c => c.ExpireTimeSpan = TimeSpan.FromMinutes(oidcOptions.CookieExpireMinutes))
+    .AddCookie("Cookies", c =>
+    {
+        c.ExpireTimeSpan = TimeSpan.FromMinutes(oidcOptions.CookieExpireMinutes);
+        // The saved access token goes to the APIs as is and is never refreshed, while sliding
+        // expiration keeps this cookie alive. Once the token has expired every API call is
+        // refused, so end the session then and let the next request sign in again.
+        c.Events.OnValidatePrincipal = async context =>
+        {
+            var expiresAt = context.Properties.GetTokenValue("expires_at");
+            if (DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var expiry)
+                && expiry <= DateTimeOffset.UtcNow)
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync("Cookies");
+            }
+        };
+    })
     .AddOpenIdConnect("oidc", options =>
     {
         options.Authority = oidcOptions.Authority;
