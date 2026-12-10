@@ -583,8 +583,13 @@ public sealed class RabbitMqStreamConsumer(
             => JsonSerializer.Deserialize(message, eventType, options) as IntegrationEvent;
 
         private static ResiliencePipeline BuildHandlerPipeline(int retryCount, CancellationToken stopping)
-            => new ResiliencePipelineBuilder()
-                .AddRetry(new RetryStrategyOptions
+        {
+            var builder = new ResiliencePipelineBuilder();
+
+            // Polly needs at least one retry; 0 turns retrying off.
+            if (retryCount > 0)
+            {
+                builder.AddRetry(new RetryStrategyOptions
                 {
                     // Everything but the shutdown itself: a handler's own timeout is transient.
                     ShouldHandle = new PredicateBuilder().Handle<Exception>(
@@ -592,7 +597,10 @@ public sealed class RabbitMqStreamConsumer(
                     MaxRetryAttempts = retryCount,
                     DelayGenerator = context => ValueTask.FromResult(
                         (TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, context.AttemptNumber), 30)))
-                })
-                .Build();
+                });
+            }
+
+            return builder.Build();
+        }
     }
 }

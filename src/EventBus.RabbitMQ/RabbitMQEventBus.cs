@@ -755,9 +755,15 @@ public sealed class RabbitMQEventBus(
         // Each attempt is bounded inside PublishAsync (PublishAttemptTimeout), after it has taken
         // the publish semaphore, so a broker that never confirms (a resource alarm, say) cannot hold
         // the semaphore indefinitely and time spent waiting for another publish does not count.
-        return new ResiliencePipelineBuilder()
-            .AddRetry(retryOptions)
-            .Build();
+        var builder = new ResiliencePipelineBuilder();
+
+        // Polly needs at least one retry; 0 turns retrying off.
+        if (retryCount > 0)
+        {
+            builder.AddRetry(retryOptions);
+        }
+
+        return builder.Build();
 
         // Capped like the connection retry in StartAsync. Uncapped, the default 10 retries could hold
         // one publish for over half an hour. Capped, the worst case is 11 attempts x

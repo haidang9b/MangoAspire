@@ -193,6 +193,26 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
     }
 
     [Fact]
+    public async Task ProcessDelivery_When_HandlerRetryCountIsZero_Then_DeadLettersAfterOneAttempt()
+    {
+        // Arrange - 0 passes validation, but Polly refuses a retry strategy with no retries, so the
+        // reader could not even be created.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("HTTP timeout"));
+        var streamConsumer = CreateStreamConsumer(handlerRetryCount: 0);
+        var consumer = await StartAsync(streamConsumer);
+
+        // Act
+        await DeliverAsync(consumer, offset: 5);
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        _channel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(StreamTestEvent), false,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _channel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task CheckHealthAsync_When_TheServiceReadsNoStream_Then_ReportsHealthy()
     {
         // Arrange - every service registers the check; most read no stream and start nothing.

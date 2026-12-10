@@ -206,7 +206,7 @@ Configure the connection settings.
 
 Both sections are validated when the host starts (`ValidateOnStart` with data annotations):
 `DomainName` and `SubscriptionClientName` are required, `RetryCount` and both `HandlerRetryCount`s must be
-0 or more, both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the two durations positive.
+0 or more (`0` turns that retry off: one attempt only), both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the two durations positive.
 A missing or invalid value stops the service with an `OptionsValidationException` that names the key,
 for example `EventBus:SubscriptionClientName is required: the queue this service consumes from.`
 
