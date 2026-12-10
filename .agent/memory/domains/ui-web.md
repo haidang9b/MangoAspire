@@ -89,6 +89,13 @@ and `Home/Details.cshtml` did that, and showed `&` as `&amp;` until BUGHUNT-001.
   needs the token. Forms rendered with `asp-action` carry it. A JS POST must send the
   `RequestVerificationToken` header (`site.js` reads the token `_ChatWidget.cshtml` renders). Logout
   and cart Remove are `[HttpPost]` and posted by forms; a GET link to them no longer works.
+- Gotcha: an antiforgery token is bound to the signed-in user, so once the cookie lapses a form
+  rendered while signed in fails the global check with a blank 400. Logout is therefore
+  `[IgnoreAntiforgeryToken]` and validates by hand only while still signed in; otherwise a lapsed
+  session could never end the IdP session.
+- A sign-in challenged by a non-GET request (a lapsed session posting a form) returns to the form's
+  page, taken from a same-scheme, same-host Referer (`OnRedirectToIdentityProvider`), else `/`; the
+  default would replay the POST URL as a GET and land on a 405.
 - The cookie session ends when the saved access token's `expires_at` passes (`OnValidatePrincipal`
   rejects and signs out). The token is never refreshed, and sliding expiration used to keep the
   cookie alive while every API call got 401.
