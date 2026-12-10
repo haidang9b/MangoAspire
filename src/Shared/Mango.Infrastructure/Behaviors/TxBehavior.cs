@@ -32,8 +32,8 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
 
         // Type name only, never the request body: commands carry customer data (names, email,
         // the payment token).
-        _logger.LogInformation("{Prefix} Handled command {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
-        _logger.LogInformation("{Prefix} Open the transaction for {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
+        _logger.LogDebug("{Prefix} Handled command {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
+        _logger.LogDebug("{Prefix} Open the transaction for {MediatRRequest}", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
         if (_dbFacadeResolver.Database.CurrentTransaction != null)
         {
@@ -54,7 +54,7 @@ public class TxBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResp
             await using var transaction = await _dbFacadeResolver.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
             var response = await next();
-            _logger.LogInformation("{Prefix} Executed the {MediatRRequest} request", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
+            _logger.LogDebug("{Prefix} Executed the {MediatRRequest} request", nameof(TxBehavior<TRequest, TResponse>), typeof(TRequest).FullName);
 
             await transaction.CommitAsync(ct);
 

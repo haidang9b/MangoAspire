@@ -5,7 +5,7 @@ namespace EventBus.RabbitMQ.Tests;
 
 /// <summary>
 /// REFACTOR-CONFIG-001: <c>AddRabbitMQEventBus</c> validates the <c>EventBus</c> and
-/// <c>EventBus:Stream</c> settings when the host starts.
+/// <c>EventBus:Stream</c> settings when the host starts (PERF-API-001 added <c>EventBus:PrefetchCount</c>).
 /// </summary>
 public class EventBusOptionsValidationTests
 {
@@ -30,6 +30,7 @@ public class EventBusOptionsValidationTests
     [Theory]
     [InlineData("EventBus:RetryCount", "-1")]
     [InlineData("EventBus:PublishAttemptTimeout", "00:00:00")]
+    [InlineData("EventBus:PrefetchCount", "0")]
     [InlineData("EventBus:Stream:PrefetchCount", "0")]
     [InlineData("EventBus:Stream:CheckpointEveryMessages", "0")]
     [InlineData("EventBus:Stream:CheckpointInterval", "00:00:00")]
@@ -59,6 +60,7 @@ public class EventBusOptionsValidationTests
         // Assert
         var stream = host.Services.GetRequiredService<IOptions<StreamConsumerOptions>>().Value;
         stream.PrefetchCount.ShouldBe((ushort)100);
+        host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.PrefetchCount.ShouldBe((ushort)20);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.SubscriptionClientName
             .ShouldBe("orders-domain.queue");
     }

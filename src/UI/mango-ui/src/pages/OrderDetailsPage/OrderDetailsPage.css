@@ -3,18 +3,7 @@
     margin: 0 auto;
 }
 
-.back-link {
-    color: var(--brand-primary);
-    text-decoration: none;
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    transition: transform 0.2s ease;
-}
-
-.back-link:hover {
-    transform: translateX(-5px);
-}
+/* .back-link lives in index.css (ProductDetailsPage has one too). */
 
 .details-header {
     display: flex;
@@ -137,25 +126,7 @@
     border-radius: 12px;
 }
 
-.summary-row {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 0.5rem;
-    color: var(--text-sub);
-}
-
-.summary-row.discount {
-    color: var(--status-success);
-}
-
-.summary-row.total {
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--border-color);
-    color: var(--text-main);
-    font-weight: 800;
-    font-size: 1.2rem;
-}
+/* .summary-row and its modifiers live in index.css (shared with CartPage and CheckoutPage). */
 
 .cancel-notice {
     padding: 1rem;

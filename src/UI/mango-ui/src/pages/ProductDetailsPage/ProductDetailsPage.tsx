@@ -72,7 +72,10 @@ export function ProductDetailsPage() {
                         src={product.imageUrl || placeholder}
                         alt={product.name}
                         className="product-details__image"
-                        onError={(e) => { (e.target as HTMLImageElement).src = placeholder; }}
+                        // Fall back once: if the placeholder fails too, setting it again would loop.
+                        onError={(e) => {
+                            if (e.currentTarget.getAttribute('src') !== placeholder) e.currentTarget.src = placeholder;
+                        }}
                     />
                 </div>
 

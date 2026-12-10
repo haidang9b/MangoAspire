@@ -235,6 +235,66 @@ public sealed class RabbitMQEventBusTests : IDisposable
         span.ParentSpanId.ShouldBe(publishSpanId);
     }
 
+    [Fact]
+    public async Task OnMessageReceived_When_NoSubscriptionHasTheRoutingKey_Then_AcksWithoutCallingAHandler()
+    {
+        // Arrange (PERF-API-001: routing keys are now looked up in a map built once)
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+        var delivery = new BasicDeliverEventArgs(
+            consumerTag: "payments-tests",
+            deliveryTag: 1,
+            redelivered: false,
+            exchange: "mango",
+            routingKey: "SomeUnsubscribedEvent",
+            properties: new BasicProperties(),
+            body: Encoding.UTF8.GetBytes("{}"));
+
+        // Act
+        await bus.OnMessageReceived(consumer, delivery);
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Never);
+        _logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning && e.Text.Contains("SomeUnsubscribedEvent"));
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_TheEventTypeHasAnEventName_Then_ResolvesItByThatRoutingKey()
+    {
+        // Arrange - the map is keyed like the bindings: the EventName attribute, not the type name.
+        var namedHandler = new Mock<IIntegrationEventHandler>();
+        var services = new ServiceCollection();
+        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(NamedTestEvent), (_, _) => namedHandler.Object);
+        using var provider = services.BuildServiceProvider();
+        var rabbitMQInfo = new RabbitMQInfo();
+        rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
+        rabbitMQInfo.EventTypes.Add(("cdc", typeof(NamedTestEvent)));
+        using var bus = new RabbitMQEventBus(
+            _logger,
+            provider,
+            Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
+            Options.Create(new EventBusSubscriptionInfo()),
+            Options.Create(rabbitMQInfo),
+            new RabbitMQTelemetry());
+        var delivery = new BasicDeliverEventArgs(
+            consumerTag: "payments-tests",
+            deliveryTag: 1,
+            redelivered: false,
+            exchange: "cdc",
+            routingKey: NamedTestEvent.RoutingKey,
+            properties: new BasicProperties(),
+            body: Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new NamedTestEvent { Name = "Ada" })));
+
+        // Act
+        await bus.OnMessageReceived(this, delivery);
+
+        // Assert
+        namedHandler.Verify(h => h.HandleAsync(It.Is<IntegrationEvent>(e => ((NamedTestEvent)e).Name == "Ada"),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private RabbitMQEventBus CreateBus()
     {
         var rabbitMQInfo = new RabbitMQInfo();
@@ -276,4 +336,12 @@ public sealed record CardPaymentRequestedTestEvent : IntegrationEvent
     public required string ExpiryMonthYear { get; init; }
 
     public required string FirstName { get; init; }
+}
+
+[EventName(RoutingKey)]
+public sealed record NamedTestEvent : IntegrationEvent
+{
+    public const string RoutingKey = "mango.public.named_test";
+
+    public required string Name { get; init; }
 }

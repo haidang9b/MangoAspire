@@ -49,8 +49,10 @@ this:
     -   It creates a **Queue** (specific to the service, e.g., `orders-queue`).
     -   It **binds** the Queue to the Exchange using the Routing Keys of all registered subscriptions.
 3.  **Consuming**: A background listener waits for messages on the Queue. The start-up (waiting
-    for the broker, declaring and binding the queue, `basic.consume`) runs in the background so it
+    for the broker, declaring and binding the queue, `basic.qos`, `basic.consume`) runs in the background so it
     never holds host start-up, but its outcome is recorded: see [Consumer health](#consumer-health).
+    The consumer holds at most `EventBus:PrefetchCount` unacknowledged messages (default 20); the rest
+    of a backlog stays in the queue. Messages are still handled one at a time.
 4.  **Processing**:
     -   When a message arrives, it is deserialized back to the C# Event object.
     -   A DI scope is created.
@@ -170,6 +172,7 @@ Configure the connection settings.
   "SubscriptionClientName": "orders-queue", // Queue Name
   "RetryCount": 5,
   "PublishAttemptTimeout": "00:00:30",      // Optional; per publish attempt
+  "PrefetchCount": 20,                      // Optional; unacknowledged messages the queue consumer holds at a time
   "UnroutableEvents": [ "SomeUnsubscribedEvent" ], // Optional; published events nobody subscribes to
 
   // Optional; stream consumers only. Defaults shown.
@@ -184,7 +187,7 @@ Configure the connection settings.
 
 Both sections are validated when the host starts (`ValidateOnStart` with data annotations):
 `DomainName` and `SubscriptionClientName` are required, `RetryCount` and `HandlerRetryCount` must be
-0 or more, `PrefetchCount` and `CheckpointEveryMessages` at least 1, and the two durations positive.
+0 or more, both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the two durations positive.
 A missing or invalid value stops the service with an `OptionsValidationException` that names the key,
 for example `EventBus:SubscriptionClientName is required: the queue this service consumes from.`
 
@@ -211,7 +214,8 @@ graph LR
    state (and never changes that row) — use it in any handler a redelivered message can replay.
 2. **Wake** — `OutboxInterceptor` signals the relay once rows are committed: on `TransactionCommitted`
    inside `TxBehavior`, or straight after `SaveChanges` when no
-   transaction is open (the saga's repository).
+   transaction is open (the saga's repository, and ShoppingCart's checkout, which is deliberately not
+   a transaction request so that no transaction stays open during its Coupons.API call).
 3. **Relay** — `OutboxRelay<TDbContext>`, a `BackgroundService` per service, claims due rows
    (`Pending`, or `InProgress` with an expired claim), publishes each with the relay's stopping
    token and a `PublishTimeout`, and marks it `Published`. A failed or timed-out publish goes back to

@@ -23,6 +23,14 @@ public class EventBusOptions
     public int RetryCount { get; set; } = 10;
 
     /// <summary>
+    /// How many unacknowledged messages the broker hands this service's queue consumer at a time
+    /// (<c>basic.qos</c>). Messages are still handled one at a time; the window only bounds how much
+    /// of a backlog sits in the service's memory instead of in the queue.
+    /// </summary>
+    [Range(1, ushort.MaxValue, ErrorMessage = "EventBus:PrefetchCount must be at least 1: 0 means no limit, and the broker would push the whole queue to this service.")]
+    public ushort PrefetchCount { get; set; } = 20;
+
+    /// <summary>
     /// How long one publish attempt may take, counted from when it has the publish channel (waiting
     /// for another publish does not count), before it is retried.
     /// </summary>

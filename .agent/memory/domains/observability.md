@@ -23,6 +23,12 @@ with `trace_id` as structured metadata (`{service_name=~".+"} | trace_id="<32 he
 
 ## Gotchas
 
+- SQL is not logged by default: every EF service's `appsettings.json` sets
+  `Microsoft.EntityFrameworkCore.Database.Command` to `Warning` (failed commands still log at Error),
+  and `TxBehavior`/`ValidationBehavior`/`IdentifiedBehavior` log per command at Debug (PERF-API-001);
+  only a skipped duplicate ("already processed") stays at Information. Lower those categories
+  locally to see them.
+
 - `RabbitMQTelemetry` reads `Propagators.DefaultTextMapPropagator` once, when constructed. It is a
   no-op until the OpenTelemetry SDK's static constructor runs; in the services the logger provider
   triggers that while the host builds, before hosted services (checked in a scratch host). Unit

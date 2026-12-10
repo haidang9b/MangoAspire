@@ -7,18 +7,24 @@ import { Navbar } from '@/components/Navbar';
 import { ChatPopup } from '@/components/ChatPopup';
 import { RouteErrorBoundary } from '@/components/RouteErrorBoundary';
 import { ROUTES } from '@/constants';
-import {
-  ProductsPage,
-  CartPage,
-  ProductDetailsPage,
-  CheckoutPage,
-  ConfirmationPage,
-  OrdersPage,
-  OrderDetailsPage
-} from '@/pages';
+import { ProductsPage, ProductDetailsPage } from '@/pages';
 import { ThemeProvider } from '@/context/ThemeContext';
 import './index.css';
 import './App.css';
+
+// The signed-in shopper pages load on first visit, so the catalogue's first load leaves them (and
+// react-hook-form) out. Like the admin pages below, they are kept out of the '@/pages' barrel.
+// Classes they share with each other live in index.css: their own stylesheets load with them.
+const CartPage = lazy(() =>
+  import('@/pages/CartPage').then(module => ({ default: module.CartPage })));
+const CheckoutPage = lazy(() =>
+  import('@/pages/CheckoutPage').then(module => ({ default: module.CheckoutPage })));
+const ConfirmationPage = lazy(() =>
+  import('@/pages/ConfirmationPage').then(module => ({ default: module.ConfirmationPage })));
+const OrdersPage = lazy(() =>
+  import('@/pages/OrdersPage').then(module => ({ default: module.OrdersPage })));
+const OrderDetailsPage = lazy(() =>
+  import('@/pages/OrderDetailsPage').then(module => ({ default: module.OrderDetailsPage })));
 
 // Admin pages load on first visit, so customers never download them. They are kept out of
 // the '@/pages' barrel: a static import there would pull them back into the main chunk.

@@ -114,6 +114,14 @@ OpenIddict's own userinfo endpoint (Duende cannot revoke JWT access tokens at al
   "Redirecting you back" text the user clicks "Return to mango-spa". OpenIdentity.App always asks
   "Do you want to end your session?", then redirects. `tests/e2e/tests/auth-logout.spec.ts` covers both.
 
+## Token pruning (OpenIddict, PERF-API-001)
+
+OpenIdentity.App registers Quartz (in-memory store, `AddQuartzHostedService` with
+`WaitForJobsToComplete`) and `UseQuartz()` on OpenIddict's core, the documented setup: an hourly job
+deletes tokens and authorizations that are no longer valid once older than 14 days (OpenIddict's
+defaults). Until then nothing pruned them; both packages were referenced but never registered. The
+OpenIddict 7.10.1 upgrade needs Quartz 4 (below), so re-check this wiring then.
+
 ## JwtBearer claim mapping in the APIs (SEC-CHAT-001)
 
 No service sets `MapInboundClaims`, and JwtBearer's default (still `true` in .NET 11) renames the
