@@ -280,3 +280,5 @@ None.
   summary, totals and checkout button by eye), AC-12–14 and AC-15's on-screen check (manual),
   AC-17 (passed, but PENDING the owner's approval), Accessibility (Vietnamese fallback unchecked).
   Ticket stays `awaiting_approval`.
+- Correction (lead): the curl output did show `Vary: Accept-Encoding` on `/`, `/orders` and the
+  `/assets/` file (absent only on the 404); AC-5's evidence now cites it.
