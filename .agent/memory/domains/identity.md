@@ -25,9 +25,11 @@ invalidates existing tokens and any data keyed by `sub`.
 
 Both register it with `AddSeedUsersOptions` (validated at start-up: `Id`, `UserName`, `Role` per
 account). Seed passwords live only in each provider's `appsettings.Development.json` (BUGHUNT-001);
-a seeder skips an account with no password and logs a warning naming the key. Duende's
-`DBInitializer` seeds only while the Admin role is missing, so a password set after the first start
-creates nothing there; OpenIddict's checks each account on every start. OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
+a seeder skips an account with no password and logs a warning naming the key. Both seeders check
+each role and each account on every start, so an account skipped for a missing password is created
+once the password is set; an existing account is never touched. Duende issues `given_name` and
+`family_name` from the user's FirstName/LastName columns only, never from stored claims (accounts
+registered before BUGHUNT-001 stored them swapped). OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
 (`OpenIddict:Clients`, validated; defaults = the old inline fallbacks), so both client secrets are now
 required at every start, not only when the client row is first created; client ids must not be blank
 and redirect/post-logout URIs must be absolute http(s) (REFACTOR-CONFIG-001).
