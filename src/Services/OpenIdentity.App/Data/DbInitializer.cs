@@ -47,8 +47,22 @@ public class DbInitializer(
 
     private async Task CreateSeedUserAsync(SeedUserOptions seedUser, string account)
     {
-        if (await userManager.FindByNameAsync(seedUser.UserName) != null)
+        // An existing account is never touched. It is looked up by both keys: an Id or a user name
+        // that already belongs to a different account means the settings no longer match the
+        // database (a renamed seed user, or the name registered by someone else); creating it would
+        // clash on a key and stop the provider on every start.
+        var byName = await userManager.FindByNameAsync(seedUser.UserName);
+        var byId = await userManager.FindByIdAsync(seedUser.Id);
+        if (byName is not null && string.Equals(byName.Id, seedUser.Id, StringComparison.OrdinalIgnoreCase))
         {
+            return;
+        }
+
+        if (byName is not null || byId is not null)
+        {
+            logger.LogWarning(
+                "Seed user {UserName} was not created: its Id or user name already belongs to another account. Check {SettingKey}.",
+                seedUser.UserName, $"{SeedUsersOptions.SectionName}:{account}");
             return;
         }
 

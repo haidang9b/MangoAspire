@@ -73,6 +73,47 @@ public class DbInitializerTests
             It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
     }
 
+    [Fact]
+    public async Task InitializeAsync_When_TheSeedIdBelongsToAnotherUserName_Then_LeavesItAndLogsAWarning()
+    {
+        // Arrange - the admin was seeded once, then SeedUsers:Admin:UserName changed. Creating it
+        // again would clash on the primary key and stop the provider on every start.
+        _userManager.Setup(m => m.FindByIdAsync("a1111111-1111-1111-1111-111111111111"))
+            .ReturnsAsync(new ApplicationUser { Id = "a1111111-1111-1111-1111-111111111111", UserName = "old-admin@gmail.com" });
+        var initializer = CreateInitializer(SeedUsers());
+
+        // Act
+        await initializer.InitializeAsync(CancellationToken.None);
+
+        // Assert
+        _userManager.Verify(m => m.CreateAsync(It.Is<ApplicationUser>(u => u.UserName == "admin1@gmail.com"), It.IsAny<string>()), Times.Never);
+        VerifyWarningNaming("SeedUsers:Admin");
+    }
+
+    [Fact]
+    public async Task InitializeAsync_When_TheSeedUserNameBelongsToAnotherAccount_Then_LeavesItAndLogsAWarning()
+    {
+        // Arrange - someone registered the seed user name before the seed ran.
+        _userManager.Setup(m => m.FindByNameAsync("admin1@gmail.com"))
+            .ReturnsAsync(new ApplicationUser { Id = "b9999999-9999-9999-9999-999999999999", UserName = "admin1@gmail.com" });
+        var initializer = CreateInitializer(SeedUsers());
+
+        // Act
+        await initializer.InitializeAsync(CancellationToken.None);
+
+        // Assert
+        _userManager.Verify(m => m.CreateAsync(It.Is<ApplicationUser>(u => u.UserName == "admin1@gmail.com"), It.IsAny<string>()), Times.Never);
+        VerifyWarningNaming("SeedUsers:Admin");
+    }
+
+    private void VerifyWarningNaming(string settingKey)
+        => _logger.Verify(l => l.Log(
+            LogLevel.Warning,
+            It.IsAny<EventId>(),
+            It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains(settingKey)),
+            It.IsAny<Exception?>(),
+            It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+
     private DbInitializer CreateInitializer(SeedUsersOptions seedUsers)
         => new(
             _userManager.Object,
