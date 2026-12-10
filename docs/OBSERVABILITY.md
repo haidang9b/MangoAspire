@@ -59,7 +59,8 @@ dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj
 Then open **<http://localhost:3000>**. Grafana lets anonymous visitors in as Viewers, so there
 is no login step and no credential stored in this repository. `GF_USERS_VIEWERS_CAN_EDIT` lets them
 use Explore and try panel edits, but nobody can save a dashboard or change data sources, users,
-alerting or settings from the UI. The provisioned dashboard is
+alerting or settings from the UI. The login form and basic auth are off, so Grafana's built-in
+`admin` account cannot be used either. The provisioned dashboard is
 **Mango → Mango - Services Overview**.
 
 ### The `UseGrafanaStack` flag

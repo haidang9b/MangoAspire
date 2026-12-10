@@ -74,10 +74,13 @@ internal static class ObservabilityExtensions
             // Admin anyone who could reach the port could change data sources, users and settings,
             // and an Editor can still save over dashboards and add alert contact points that call
             // any URL. VIEWERS_CAN_EDIT keeps Explore and unsaved panel edits for troubleshooting;
-            // dashboards change through the files in init-configs (docs/OBSERVABILITY.md).
+            // dashboards change through the files in init-configs (docs/OBSERVABILITY.md). The login
+            // form and basic auth are off: otherwise Grafana's built-in admin/admin account on a
+            // fresh volume would hand anyone the Admin role back.
             .WithEnvironment("GF_AUTH_ANONYMOUS_ENABLED", "true")
             .WithEnvironment("GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer")
             .WithEnvironment("GF_USERS_VIEWERS_CAN_EDIT", "true")
+            .WithEnvironment("GF_AUTH_DISABLE_LOGIN_FORM", "true")
             .WithEnvironment("GF_AUTH_BASIC_ENABLED", "false")
             .WithEnvironment("GF_ANALYTICS_REPORTING_ENABLED", "false")
             .WithEnvironment("GF_ANALYTICS_CHECK_FOR_UPDATES", "false")
