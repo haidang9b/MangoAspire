@@ -5,7 +5,11 @@ public class PaginatedItems<TEntity>(int pageIndex, int pageSize, long count, IE
 {
     public int PageIndex { get; } = pageIndex;
 
-    public int PageSize { get; } = pageSize;
+    /// <summary>
+    /// The size <see cref="PaginationExtensions.Paginate{T}"/> used, not the one requested, so the
+    /// metadata matches the rows returned.
+    /// </summary>
+    public int PageSize { get; } = PaginationExtensions.EffectivePageSize(pageSize);
 
     public long Count { get; } = count;
 
