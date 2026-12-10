@@ -292,14 +292,24 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 - `RabbitMQEventBus.StartAsync` keeps the consumer start-up task (it never faults) and records
   Starting / Consuming / Failed; `rabbitmq-consumer` health check (no `live` tag: `/health` only)
   reports Degraded / Healthy / Unhealthy (also when the consumer channel is closed). Start-up is
-  not awaited: its connection wait retries for ever. A lost connection during the declares goes back
-  to the wait (only 320/541, library-initiated closes, socket/IO, unreachable broker, continuation
-  timeouts); every other refusal (403/404/405/406, 503/530/540) stays Failed. "Consuming" = channel
+  not awaited: it retries for ever while the failure is transient (only 320/541, library-initiated
+  closes, socket/IO, unreachable broker, continuation timeouts); every other refusal
+  (403/404/405/406, 503/530/540) stays Failed. `IConnection` is resolved **inside** that retry loop
+  (BUGHUNT-001): Aspire's singleton factory throws `BrokerUnreachableException` once its own connect
+  retries are spent, the container does not cache the failure, and resolving it once outside the
+  loop made a broker that was down at start-up stop the consumer for good. "Consuming" = channel
   open and the consumer's `IsRunning` (broker consume-ok); the queue is consumed only after its
   bindings. It also exposes `IEventBusConsumerStatus.ConsumingSince`
   (timestamps from the injected `TimeProvider`; reset by the channel's shutdown and the consumer's
-  unregistration/shutdown). Acks go to the delivering channel. `RabbitMqStreamConsumer` is not
-  covered.
+  unregistration/shutdown). Acks go to the delivering channel.
+- `RabbitMqStreamConsumer` has the same shape since BUGHUNT-001: background start-up retrying
+  transient broker errors and transient DB errors of the offset read, and its own
+  `rabbitmq-stream-consumer` check (no `live` tag; Healthy in a service that reads no stream).
+- Queue handler retry (BUGHUNT-001): `IsTransientHandlerFailure` (a `DbException` with `IsTransient`
+  or a `TimeoutException` anywhere in the inner chain) reruns the handler in a new DI scope, up to
+  `EventBus:HandlerRetryCount` (default 6, waits 1–30 s, about a minute), then dead-letters. Before,
+  a DB blip dead-lettered at once and the sweeper later cancelled paid orders. A retrying message
+  blocks the rest of the queue for that window.
 - The queue consumer sets `basic.qos` (`EventBus:PrefetchCount`, default 20, at least 1) right
   before `basic.consume`, so each set-up retry sets it on its new channel (PERF-API-001); handlers
   still run one at a time.

@@ -23,8 +23,11 @@ and `OpenIdentity.App` (OpenIddict). The AppHost starts exactly one.
 IDs**, which keeps the OIDC `sub` claim stable across a provider switch. Changing those IDs
 invalidates existing tokens and any data keyed by `sub`.
 
-Both register it with `AddSeedUsersOptions` (validated at start-up: `Id`, `UserName`, `Password`,
-`Role` per account). OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
+Both register it with `AddSeedUsersOptions` (validated at start-up: `Id`, `UserName`, `Role` per
+account). Seed passwords live only in each provider's `appsettings.Development.json` (BUGHUNT-001);
+a seeder skips an account with no password and logs a warning naming the key. Duende's
+`DBInitializer` seeds only while the Admin role is missing, so a password set after the first start
+creates nothing there; OpenIddict's checks each account on every start. OpenIdentity.App's seeded clients come from `OpenIddictClientsOptions`
 (`OpenIddict:Clients`, validated; defaults = the old inline fallbacks), so both client secrets are now
 required at every start, not only when the client row is first created; client ids must not be blank
 and redirect/post-logout URIs must be absolute http(s) (REFACTOR-CONFIG-001).
@@ -84,6 +87,25 @@ Accounts created that way before SEC-AUTH-001 still hold the role. `RequireRole`
 ordinally, so the casing in `SeedUsers` must be exactly `Admin`. JwtBearer maps the inbound `role`
 claim to `ClaimTypes.Role`. Duende's register action also adds a stray `role: User` claim. It grants
 nothing.
+
+Role removal (BUGHUNT-001):
+- **OpenIddict:** tokens carry only current role membership: `ApplyRoleClaims` replaces every
+  `role` claim, removing all when the user has none. Stored `role` user claims (`role: Admin` on
+  pre-SEC-AUTH-001 registrations) are ignored and no longer written. The principal also drops the
+  security stamp, which `GetDestinations` would otherwise put in the access token.
+- **Duende:** `mango` and `mango-spa` set `UpdateAccessTokenClaimsOnRefresh` in `sd.json`, so a
+  refresh re-reads roles. A removed role still lasts up to the 5-minute `UserProfileCache` (nothing
+  invalidates it on Duende), and an issued access token keeps it until it expires.
+
+## Sign-in throttling (BUGHUNT-001, SEC-CRED-001)
+
+- Both providers: lockout after 5 failed passwords for 15 minutes (`AddIdentity` options plus
+  `lockoutOnFailure: true`); the login page then shows `AccountOptions.LockedOutErrorMessage`.
+- Both providers: rate-limiter policy `account`, a fixed window of 10 per minute per client IP, on
+  the Login and Register POSTs only; it answers 429. `UseRateLimiter()` sits after `UseRouting()`
+  because the policy is endpoint metadata. Browsers reach the IdP directly, so the remote
+  IP is the client's; behind a proxy without forwarded headers all clients would share one bucket.
+- The token and authorize endpoints are not limited.
 
 ## Client configuration shapes differ
 

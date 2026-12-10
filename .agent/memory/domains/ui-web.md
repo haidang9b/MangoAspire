@@ -68,17 +68,32 @@ plain `name=` attribute plus an explicit ISO value:
 <input type="datetime-local"
        name="CartHeader.PickupDateTime"
        value="@(model.PickupDateTime > DateTime.MinValue ? model.PickupDateTime.ToString("yyyy-MM-ddTHH:mm") : "")" />
+<!-- filled on submit with Date.getTimezoneOffset() for the picked time -->
+<input id="pickup-utc-offset" name="pickupUtcOffsetMinutes" type="hidden" />
 ```
 
-Always pair this with server-side future-date validation — never rely on the client `min` alone.
+The input posts browser wall time with no offset, so the server cannot tell the instant without
+the hidden offset (BUGHUNT-001; see `.agent/memory/domains/cart-checkout.md`). Always pair this
+with server-side future-date validation in UTC — never rely on the client `min` alone.
 
 ### Product descriptions are plain text
 
 Products.API validators reject markup in a description (SEC-XSS-001), so views print it with
 Razor's encoded `@(...)`; `Html.Raw` on product data was the stored-XSS sink. `@` already
-HTML-encodes a string, so the `@HtmlEncoder.Default.Encode(Regex.Replace(…))` still in
-`Home/Index.cshtml` and `Home/Details.cshtml` encodes twice (`&` shows as `&amp;`): a display
-bug, not a security hole.
+HTML-encodes a string, so an explicit HtmlEncoder call inside it encodes twice: `Home/Index.cshtml`
+and `Home/Details.cshtml` did that, and showed `&` as `&amp;` until BUGHUNT-001.
+
+### Antiforgery, session expiry, product version (BUGHUNT-001)
+
+- `Program.cs` adds `AutoValidateAntiforgeryTokenAttribute` globally: every POST/PUT/PATCH/DELETE
+  needs the token. Forms rendered with `asp-action` carry it. A JS POST must send the
+  `RequestVerificationToken` header (`site.js` reads the token `_ChatWidget.cshtml` renders). Logout
+  and cart Remove are `[HttpPost]` and posted by forms; a GET link to them no longer works.
+- The cookie session ends when the saved access token's `expires_at` passes (`OnValidatePrincipal`
+  rejects and signs out). The token is never refreshed, and sliding expiration used to keep the
+  cookie alive while every API call got 401.
+- The product edit form posts a hidden `Version`, so Products.API refuses an edit from a stale form;
+  `RefitExceptionFilter` shows a `ResultModel` refusal's `errorMessage`.
 
 ### CSS `line-clamp`
 

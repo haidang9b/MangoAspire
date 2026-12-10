@@ -67,8 +67,9 @@ All use xUnit + Moq + Shouldly.
   `Mango.Core` with `IsAspireProjectResource="false"`. Values must never change (a renamed database is
   created empty on the shared volume); `ResourceNamesTests` pins them.
 - `IIntegrationEventHandler.HandleAsync(event, CancellationToken)` gets the consumer's stopping token.
-  A stop-caused `OperationCanceledException` is neither acked nor dead-lettered (queue) and neither
-  dead-lettered nor checkpointed (stream); a handler's own timeout is still a failure.
+  A stop-caused `OperationCanceledException` (also one during a queue retry wait) is neither acked
+  nor dead-lettered (queue) and neither dead-lettered nor checkpointed (stream); a handler's own
+  timeout is still a failure (the queue retries it only if a `TimeoutException` is in its chain).
 - Routes bind the request token. Exceptions that pass `CancellationToken.None` because they change
   something outside their transaction: the checkout route (coupon use counted in Coupons.API first),
   OpenIdentity's role-delete cache invalidation, and ChatAgent's assistant-answer save (already in
