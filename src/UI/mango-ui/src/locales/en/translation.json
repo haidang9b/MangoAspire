@@ -73,7 +73,10 @@
     "loadFailed": "Failed to load cart.",
     "addedToast": "Added {{quantity}} × {{name}} to your cart",
     "addFailedToast": "Couldn't add to cart, please try again.",
-    "viewCart": "View cart"
+    "viewCart": "View cart",
+    "removeFailedToast": "Couldn't remove that item. Your cart has been reloaded.",
+    "applyCouponFailedToast": "Couldn't apply that coupon. Check the code and try again.",
+    "removeCouponFailedToast": "Couldn't remove the coupon. Your cart has been reloaded."
   },
   "checkout": {
     "title": "Checkout",

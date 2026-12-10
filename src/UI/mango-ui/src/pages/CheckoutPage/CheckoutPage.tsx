@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { isAxiosError } from 'axios';
@@ -22,13 +22,20 @@ interface CheckoutFormData {
 
 export function CheckoutPage() {
     const { user } = useAuth();
-    const { cart } = useCart();
+    const { cart, isLoading, refresh } = useCart();
     const { cart: cartService } = useApi();
     const navigate = useNavigate();
     const { t } = useTranslation();
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<UiMessage | null>(null);
+    const [orderPlaced, setOrderPlaced] = useState(false);
+
+    // The server charges the cart as it is now (prices, coupon, another tab), so show that one.
+    // The cart already loaded stays on screen while this reloads it.
+    useEffect(() => {
+        refresh();
+    }, [refresh]);
 
     const {
         register,
@@ -46,6 +53,12 @@ export function CheckoutPage() {
             expiryMonthYear: '',
         }
     });
+
+    // After an order the reloaded cart is empty; keep "cart empty" off screen until the
+    // confirmation page replaces this one.
+    if (orderPlaced || (isLoading && !cart)) {
+        return <div className="page-loading">{t('common.loading')}</div>;
+    }
 
     if (!cart || cart.cartDetails.length === 0) {
         return (
@@ -75,6 +88,9 @@ export function CheckoutPage() {
             const result = await cartService.checkout(request);
 
             if (!result.isError) {
+                // The server deleted the cart; reload it so the navbar and cart page stop showing it.
+                setOrderPlaced(true);
+                refresh();
                 navigate(ROUTES.CONFIRMATION);
             } else {
                 setSubmitError({ text: result.errorMessage, key: 'checkout.placeOrderFailed' });
