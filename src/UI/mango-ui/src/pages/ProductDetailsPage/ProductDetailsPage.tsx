@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useApi, useFetch, useAuth, useCart } from '@/hooks';
+import { useApi, useFetch, useAuth, useCart, useToast } from '@/hooks';
 import { fetchFailure } from '@/hooks/useFetch';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components';
@@ -14,6 +14,7 @@ export function ProductDetailsPage() {
     const navigate = useNavigate();
     const { user, login } = useAuth();
     const { addToCart } = useCart();
+    const { showToast } = useToast();
     const { t } = useTranslation();
 
     const [quantity, setQuantity] = useState(1);
@@ -33,8 +34,14 @@ export function ProductDetailsPage() {
         if (!product) return;
         if (!user) { login(); return; }
         setAdding(true);
-        await addToCart(product.id, quantity);
+        const added = await addToCart(product.id, quantity);
         setAdding(false);
+        showToast(added
+            ? {
+                message: t('cart.addedToast', { quantity, name: product.name }),
+                action: { label: t('cart.viewCart'), to: ROUTES.CART },
+            }
+            : { message: t('cart.addFailedToast'), variant: 'error' });
     };
 
     if (isLoading) {

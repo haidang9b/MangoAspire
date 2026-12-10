@@ -33,6 +33,50 @@ Recent UI refactorings have extracted monolithic structures into distinct, cohes
   - `AppErrorBoundary` wraps `<App />` in `main.tsx`. It catches what the route boundary can't, such
     as a render error in the navbar, the chat or a context provider, and shows a full-page message
     instead of a blank page (SPA-DEBT-001).
+- `Toast`: see [Toast](#toast).
+
+## Toast
+`components/Toast/ToastViewport.tsx` shows short notifications in the bottom-right corner. The
+viewport is fixed above the chat button (`bottom: 104px; right: 30px`), on a layer over the open
+chat window (`z-index: 2100`). On screens 480px wide or less, it spans the width with 16px margins.
+`ToastProvider` (`context/ToastContext.tsx`) renders it; components never render it themselves.
+
+```tsx
+import { useToast } from '@/hooks';
+
+const { showToast } = useToast();
+showToast({ message: t('cart.addedToast', { quantity, name }), action: { label: t('cart.viewCart'), to: ROUTES.CART } });
+showToast({ message: t('cart.addFailedToast'), variant: 'error' });
+```
+
+`useToast()` reads `ToastContext` and throws outside `ToastProvider`. It returns
+`ToastContextType` (`context/ToastContextObject.ts`):
+
+```tsx
+interface ToastOptions {
+  message: string;
+  variant?: 'success' | 'error'; // default 'success'
+  action?: { label: string; to: string }; // a router link; clicking it closes the toast
+}
+
+interface ToastContextType {
+  showToast: (options: ToastOptions) => void;
+  dismissToast: (id: number) => void;
+}
+```
+
+- A success toast closes after 3 s and an error toast after 5 s (`TOAST_DURATION_MS`). The timer
+  pauses while a mouse moves over the toast or it has focus, then restarts from the full time.
+  Movement is what counts (`pointermove` from a mouse, not `mouseenter`): a toast that appears
+  under a resting pointer, such as over the button just clicked, still closes, and a tap on a touch
+  screen doesn't pause it.
+- At most three toasts show at once (`MAX_TOASTS`). The newest is at the bottom, and a fourth
+  replaces the oldest.
+- Success toasts have `role="status"` and error toasts `role="alert"`. The close button is labelled
+  with `common.close`. The slide-in animation is off under `prefers-reduced-motion: reduce`.
+- Pass translated text: the toast renders `message` as plain text and doesn't translate it.
+- Used by Add to Cart on `ProductDetailsPage` (CART-TOAST-001). End-to-end coverage is in
+  `tests/e2e/tests/cart-toast.spec.ts`.
 
 ## Lazy routes
 The admin pages and the signed-in shopper pages (cart, checkout, confirmation, orders, order

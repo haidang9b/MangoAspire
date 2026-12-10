@@ -69,7 +69,10 @@
     "emptyHint": "Hãy thêm vài trái xoài thơm ngon nhé!",
     "orderDiscount": "Giảm giá đơn hàng",
     "removeCoupon": "Gỡ mã giảm giá",
-    "loadFailed": "Không tải được giỏ hàng."
+    "loadFailed": "Không tải được giỏ hàng.",
+    "addedToast": "Đã thêm {{quantity}} × {{name}} vào giỏ hàng",
+    "addFailedToast": "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
+    "viewCart": "Xem giỏ hàng"
   },
   "checkout": {
     "title": "Thanh toán",
