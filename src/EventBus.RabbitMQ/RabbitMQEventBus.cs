@@ -12,6 +12,7 @@ using Polly.Retry;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
@@ -244,7 +245,7 @@ public sealed class RabbitMQEventBus(
     internal Task ConsumerStartupTask => _consumerStartup;
 
     /// <summary>A set-up attempt that fails for a transient reason waits this long before the next one.</summary>
-    private static TimeSpan SetupRetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt - 1), 30));
+    internal static TimeSpan SetupRetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt - 1), 30));
 
     /// <inheritdoc />
     /// <remarks>
@@ -286,9 +287,10 @@ public sealed class RabbitMQEventBus(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Not awaited: the connection wait retries for as long as the broker is unreachable, and host
-        // start-up (HTTP, /health) must not wait for it. Unlike the fire-and-forget task this
-        // replaces, the outcome is kept and reported by the rabbitmq-consumer health check.
+        // Not awaited: the start-up retries for as long as the broker is unreachable (when the
+        // connection is first created, and while it is not open), and host start-up (HTTP, /health)
+        // must not wait for it. Unlike the fire-and-forget task this replaces, the outcome is kept and
+        // reported by the rabbitmq-consumer health check.
         _consumerStartup = Task.Run(() => StartConsumingAsync(_stopping.Token), CancellationToken.None);
 
         return Task.CompletedTask;
@@ -300,22 +302,24 @@ public sealed class RabbitMQEventBus(
         {
             logger.LogInformation("Starting RabbitMQ connection on a background thread");
 
-            _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
-
             for (var attempt = 1; ; attempt++)
             {
-                await WaitForConnectionAsync(_rabbitMQConnection, cancellationToken);
                 try
                 {
+                    // Inside the retry: Aspire creates the connection lazily, in the IConnection
+                    // singleton's factory, which throws BrokerUnreachableException once its own connect
+                    // retries are spent. The container does not cache that, so the next resolve connects again.
+                    _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
+                    await WaitForConnectionAsync(_rabbitMQConnection, cancellationToken);
                     await DeclareAndConsumeAsync(_rabbitMQConnection, cancellationToken);
                     break;
                 }
                 catch (Exception ex) when (IsTransientSetupFailure(ex) && !cancellationToken.IsCancellationRequested)
                 {
-                    // The connection dropped between the wait and the declares: not a configuration
-                    // error, so wait for the connection again instead of giving up for good.
+                    // The broker was unreachable, or the connection dropped between the wait and the
+                    // declares: not a configuration error, so try again instead of giving up for good.
                     var delay = SetupRetryDelay(attempt);
-                    logger.LogWarning(ex, "RabbitMQ connection lost while starting the consumer for queue {QueueName}; retrying in {Delay}s",
+                    logger.LogWarning(ex, "Could not reach RabbitMQ while starting the consumer for queue {QueueName}; retrying in {Delay}s",
                         _queueName, delay.TotalSeconds);
                     await DiscardConsumerChannelAsync();
                     await Task.Delay(delay, _timeProvider, cancellationToken);
@@ -354,6 +358,26 @@ public sealed class RabbitMQEventBus(
         BrokerUnreachableException or SocketException or IOException or TimeoutException => true,
         _ => false,
     };
+
+    /// <summary>
+    /// True when database work (a handler, the stream reader's offset read) failed for a reason worth
+    /// trying again: the exception, or one it wraps, is a <see cref="DbException"/> its provider reports
+    /// as transient (a failover, a dropped connection) or a <see cref="TimeoutException"/>. The inner
+    /// exceptions are walked because EF Core wraps the provider's error, in <c>DbUpdateException</c> or,
+    /// once its own retries are spent, in <c>RetryLimitExceededException</c>.
+    /// </summary>
+    internal static bool IsTransientHandlerFailure(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is DbException { IsTransient: true } or TimeoutException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private async Task WaitForConnectionAsync(IConnection connection, CancellationToken cancellationToken)
     {

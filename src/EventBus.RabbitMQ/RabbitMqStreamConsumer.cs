@@ -67,48 +67,96 @@ public sealed class RabbitMqStreamConsumer(
     private readonly CancellationTokenSource _stopping = new();
     private bool _disposed;
 
+    // The start-up runs in the background (see StartAsync); these record how it went for the
+    // rabbitmq-stream-consumer health check. The error is written before the state.
+    private Task _startup = Task.CompletedTask;
+    private volatile ConsumerStartupState _state = ConsumerStartupState.Starting;
+    private Exception? _error;
+
+    /// <summary>True when the service reads at least one stream; otherwise nothing is started.</summary>
+    internal bool HasSubscriptions => _subscriptions.EventTypes.Count > 0;
+
+    /// <summary>Where the start-up stands, and why it failed; read by the health check.</summary>
+    internal (ConsumerStartupState State, Exception? Error) Startup => (_state, _error);
+
+    /// <summary>The start-up; it never faults (a failure is recorded in <see cref="Startup"/>).</summary>
+    internal Task StartupTask => _startup;
+
+    /// <summary>
+    /// True while every stream's channel is open and the broker has its consumer registered. Read only
+    /// once <see cref="Startup"/> is <see cref="ConsumerStartupState.Consuming"/>, when no reader is added any more.
+    /// </summary>
+    internal bool IsConsuming => _readers.TrueForAll(reader => reader.IsConsuming);
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_subscriptions.EventTypes.Count == 0)
+        if (!HasSubscriptions)
         {
             return Task.CompletedTask;
         }
 
-        // Same shape as RabbitMQEventBus.StartAsync: connecting must not block host startup,
-        // because the broker may still be coming up.
-        _ = Task.Factory.StartNew(
-            async () =>
-            {
-                try
-                {
-                    await RunAsync(_stopping.Token);
-                }
-                catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
-                {
-                    // Shutting down.
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error starting the RabbitMQ stream consumer");
-                }
-            },
-            TaskCreationOptions.LongRunning);
+        // Same shape as RabbitMQEventBus.StartAsync: not awaited, because the broker or the database
+        // may still be coming up and host start-up must not wait for them; the outcome is kept and
+        // reported by the rabbitmq-stream-consumer health check.
+        _startup = Task.Run(() => RunAsync(_stopping.Token), CancellationToken.None);
 
         return Task.CompletedTask;
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        var connection = _serviceProvider.GetRequiredService<IConnection>();
-
-        await WaitForConnectionAsync(connection, cancellationToken);
-
-        // One reader per stream, each with its own channel, offset and ordering guarantee.
-        foreach (var streamName in _subscriptions.EventTypes.Select(x => x.StreamName).Distinct())
+        try
         {
-            var reader = new StreamReader(streamName, this);
-            _readers.Add(reader);
-            await reader.StartAsync(connection, cancellationToken);
+            // One reader per stream, each with its own channel, offset and ordering guarantee.
+            foreach (var streamName in _subscriptions.EventTypes.Select(x => x.StreamName).Distinct())
+            {
+                var reader = new StreamReader(streamName, this);
+                _readers.Add(reader);
+                await StartReaderAsync(reader, streamName, cancellationToken);
+            }
+
+            _state = ConsumerStartupState.Consuming;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutting down.
+        }
+        catch (Exception ex)
+        {
+            // A configuration error (the stream does not exist, access refused, no ICdcOffsetStore)
+            // or anything unexpected: retrying would not help, so the service keeps serving and reports it.
+            _error = ex;
+            _state = ConsumerStartupState.Failed;
+            _logger.LogError(ex, "Error starting the RabbitMQ stream consumer; the rabbitmq-stream-consumer health check reports Unhealthy");
+        }
+    }
+
+    /// <summary>
+    /// Starts one reader, trying again with a capped backoff while the failure is transient: the
+    /// broker is unreachable or the connection dropped (<see cref="RabbitMQEventBus.IsTransientSetupFailure"/>),
+    /// or the offset read hit a transient database error (<see cref="RabbitMQEventBus.IsTransientHandlerFailure"/>).
+    /// </summary>
+    private async Task StartReaderAsync(StreamReader reader, string streamName, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                // Resolved here, like RabbitMQEventBus does: Aspire's IConnection factory throws while the
+                // broker is unreachable, and the next resolve connects again.
+                var connection = _serviceProvider.GetRequiredService<IConnection>();
+                await WaitForConnectionAsync(connection, cancellationToken);
+                await reader.StartAsync(connection, cancellationToken);
+                return;
+            }
+            catch (Exception ex) when ((RabbitMQEventBus.IsTransientSetupFailure(ex) || RabbitMQEventBus.IsTransientHandlerFailure(ex))
+                && !cancellationToken.IsCancellationRequested)
+            {
+                var delay = RabbitMQEventBus.SetupRetryDelay(attempt);
+                _logger.LogWarning(ex, "Could not start reading stream {StreamName}; retrying in {Delay}s", streamName, delay.TotalSeconds);
+                await reader.DiscardChannelAsync();
+                await Task.Delay(delay, cancellationToken);
+            }
         }
     }
 
@@ -141,7 +189,16 @@ public sealed class RabbitMqStreamConsumer(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        // Ends a start-up still retrying, so it cannot add a reader or open a channel after this.
         await _stopping.CancelAsync();
+        try
+        {
+            await _startup.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // The host's stop timeout ran out first.
+        }
 
         // Flush positions so a clean shutdown does not replay the last batch on next start.
         foreach (var reader in _readers)
@@ -179,10 +236,14 @@ public sealed class RabbitMqStreamConsumer(
         private readonly SemaphoreSlim _processingGate = new(1, 1);
 
         private IChannel? _channel;
+        private AsyncEventingBasicConsumer? _consumer;
         private long _lastProcessedOffset = -1;
         private long _lastCheckpointedOffset = -1;
         private int _sinceCheckpoint;
         private DateTimeOffset _lastCheckpointAt = DateTimeOffset.MinValue;
+
+        /// <summary>True while the channel is open and the broker has the consumer registered.</summary>
+        public bool IsConsuming => _channel?.IsOpen == true && _consumer?.IsRunning == true;
 
         public async Task StartAsync(IConnection connection, CancellationToken cancellationToken)
         {
@@ -203,6 +264,7 @@ public sealed class RabbitMqStreamConsumer(
 
             var consumer = new AsyncEventingBasicConsumer(_channel);
             consumer.ReceivedAsync += OnMessageReceivedAsync;
+            _consumer = consumer;
 
             await _channel.BasicConsumeAsync(
                 queue: streamName,
@@ -213,6 +275,32 @@ public sealed class RabbitMqStreamConsumer(
                 arguments: new Dictionary<string, object?> { ["x-stream-offset"] = startOffset },
                 consumer: consumer,
                 cancellationToken: cancellationToken);
+        }
+
+        /// <summary>
+        /// Drops a channel left half set up by a failed start, before a retry. Consuming is the last
+        /// step of a start, so a failed one has received nothing on it.
+        /// </summary>
+        public async Task DiscardChannelAsync()
+        {
+            var channel = _channel;
+            _channel = null;
+            _consumer = null;
+
+            if (channel is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await channel.AbortAsync();
+                await channel.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                parent._logger.LogDebug(ex, "Error disposing the {StreamName} consumer channel", streamName);
+            }
         }
 
         /// <summary>

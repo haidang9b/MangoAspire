@@ -127,6 +127,31 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task StartAsync_When_BrokerUnreachableWhenTheConnectionIsFirstCreated_Then_RetriesAndConsumes()
+    {
+        // Arrange - Aspire creates the connection lazily, in the IConnection singleton's factory, which
+        // throws BrokerUnreachableException once its own connect retries are spent. The container does
+        // not cache a factory's exception, so resolving the connection again connects again.
+        var resolves = 0;
+        var services = new ServiceCollection();
+        services.AddSingleton<IConnection>(_ => ++resolves == 1
+            ? throw new BrokerUnreachableException(new IOException("Connection refused"))
+            : _connection.Object);
+        using var provider = services.BuildServiceProvider();
+        using var bus = CreateBus(provider: provider);
+
+        // Act
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - before this change the consumer was Failed for good, so ConsumingSince stayed null
+        // and the saga timeout sweeper stayed paused until someone restarted the service.
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Healthy);
+        bus.ConsumingSince.ShouldBe(_clock.Start);
+        resolves.ShouldBe(2);
+    }
+
     [Theory]
     [InlineData(403, "ACCESS_REFUSED")]
     [InlineData(406, "PRECONDITION_FAILED")]
@@ -285,9 +310,9 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         return check.CheckHealthAsync(context);
     }
 
-    private RabbitMQEventBus CreateBus(RabbitMQInfo? rabbitMQInfo = null) => new(
+    private RabbitMQEventBus CreateBus(RabbitMQInfo? rabbitMQInfo = null, IServiceProvider? provider = null) => new(
         _logger,
-        _provider,
+        provider ?? _provider,
         Options.Create(new EventBusOptions { SubscriptionClientName = "orders-domain.queue", DomainName = "orders-domain.events" }),
         Options.Create(new EventBusSubscriptionInfo()),
         Options.Create(rabbitMQInfo ?? new RabbitMQInfo()),

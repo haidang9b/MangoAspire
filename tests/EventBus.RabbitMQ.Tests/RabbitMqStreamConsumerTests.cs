@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+﻿using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using RabbitMQ.Client;
 using System.Text;
 using System.Text.Json;
@@ -27,11 +29,17 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
         connection.SetupGet(c => c.IsOpen).Returns(true);
         connection.Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_channel.Object);
+        _channel.SetupGet(c => c.IsOpen).Returns(true);
+
+        // The broker answers basic.consume with consume-ok, which marks the consumer as running.
         _channel.Setup(c => c.BasicConsumeAsync(StreamName, false, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(),
                 It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()))
-            .Callback<string, bool, string, bool, bool, IDictionary<string, object?>?, IAsyncBasicConsumer, CancellationToken>(
-                (_, _, _, _, _, _, consumer, _) => _consumer.TrySetResult(consumer))
-            .ReturnsAsync("consumer-tag");
+            .Returns(async (string _, bool _, string _, bool _, bool _, IDictionary<string, object?>? _, IAsyncBasicConsumer consumer, CancellationToken _) =>
+            {
+                await consumer.HandleBasicConsumeOkAsync("consumer-tag");
+                _consumer.TrySetResult(consumer);
+                return "consumer-tag";
+            });
         _offsetStore.Setup(s => s.GetAsync(StreamName, It.IsAny<CancellationToken>())).ReturnsAsync((long?)null);
 
         var services = new ServiceCollection();
@@ -140,6 +148,93 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
         VerifyNotDeadLetteredAckedOrCheckpointed();
     }
 
+    [Fact]
+    public async Task StartAsync_When_StreamSetupFailsTransiently_Then_RetriesAndStartsConsuming()
+    {
+        // Arrange - the offset read is the reader's first database call, and at start-up the
+        // database may still be coming up.
+        _offsetStore.SetupSequence(s => s.GetAsync(StreamName, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("the database system is starting up", isTransient: true))
+            .ReturnsAsync((long?)null);
+        var streamConsumer = CreateStreamConsumer();
+
+        // Act - the retry waits 1 s, so the first check runs while it waits.
+        await streamConsumer.StartAsync(CancellationToken.None);
+        var whileRetrying = await CheckAsync(streamConsumer);
+        await streamConsumer.StartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - before this change the reader gave up after logging once, and the read-model froze
+        // while the service reported Healthy.
+        _offsetStore.Verify(s => s.GetAsync(StreamName, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _channel.Verify(c => c.BasicConsumeAsync(StreamName, false, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(),
+            It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()), Times.Once);
+        whileRetrying.Status.ShouldBe(HealthStatus.Degraded);
+        (await CheckAsync(streamConsumer)).Status.ShouldBe(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task StartAsync_When_StreamSetupFailsForAReasonThatIsNotTransient_Then_ReportsUnhealthyWithoutRetrying()
+    {
+        // Arrange - e.g. the offsets table was never migrated: retrying would not help.
+        var failure = new TestDbException("relation \"cdc_stream_offsets\" does not exist", isTransient: false);
+        _offsetStore.Setup(s => s.GetAsync(StreamName, It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        var streamConsumer = CreateStreamConsumer();
+
+        // Act
+        await streamConsumer.StartAsync(CancellationToken.None);
+        await streamConsumer.StartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await CheckAsync(streamConsumer);
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Exception.ShouldBeSameAs(failure);
+        _offsetStore.Verify(s => s.GetAsync(StreamName, It.IsAny<CancellationToken>()), Times.Once);
+        _consumer.Task.IsCompleted.ShouldBeFalse(); // never consumed
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_When_TheServiceReadsNoStream_Then_ReportsHealthy()
+    {
+        // Arrange - every service registers the check; most read no stream and start nothing.
+        var streamConsumer = CreateStreamConsumer(subscribed: false);
+        await streamConsumer.StartAsync(CancellationToken.None);
+
+        // Act
+        var result = await CheckAsync(streamConsumer);
+
+        // Assert
+        result.Status.ShouldBe(HealthStatus.Healthy);
+    }
+
+    [Fact]
+    public void AddRabbitMQEventBus_When_Registered_Then_AddsTheStreamConsumerCheckToHealthButNotToAlive()
+    {
+        // Arrange
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        builder.Configuration["ConnectionStrings:eventbus"] = "amqp://guest:guest@localhost:5672";
+
+        // Act
+        builder.AddRabbitMQEventBus("eventbus");
+        using var provider = builder.Services.BuildServiceProvider();
+
+        // Assert - like rabbitmq-consumer: a reader that could not start fails readiness, not liveness.
+        var registration = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+            .Where(r => r.Name == RabbitMqStreamConsumerHealthCheck.Name)
+            .ShouldHaveSingleItem();
+        registration.Tags.ShouldNotContain("live");
+        registration.FailureStatus.ShouldBe(HealthStatus.Unhealthy);
+    }
+
+    private static Task<HealthCheckResult> CheckAsync(RabbitMqStreamConsumer streamConsumer)
+    {
+        var check = new RabbitMqStreamConsumerHealthCheck(streamConsumer);
+        var context = new HealthCheckContext
+        {
+            Registration = new HealthCheckRegistration(RabbitMqStreamConsumerHealthCheck.Name, check, failureStatus: null, tags: null)
+        };
+        return check.CheckHealthAsync(context);
+    }
+
     private void VerifyNotDeadLetteredAckedOrCheckpointed()
     {
         _channel.Verify(c => c.BasicPublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
@@ -148,10 +243,13 @@ public sealed class RabbitMqStreamConsumerTests : IDisposable
         _offsetStore.Verify(s => s.SaveAsync(It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private RabbitMqStreamConsumer CreateStreamConsumer(int handlerRetryCount = 5)
+    private RabbitMqStreamConsumer CreateStreamConsumer(int handlerRetryCount = 5, bool subscribed = true)
     {
         var subscriptions = new StreamSubscriptionInfo();
-        subscriptions.EventTypes.Add((StreamName, typeof(StreamTestEvent)));
+        if (subscribed)
+        {
+            subscriptions.EventTypes.Add((StreamName, typeof(StreamTestEvent)));
+        }
 
         _streamConsumer = new RabbitMqStreamConsumer(
             NullLogger<RabbitMqStreamConsumer>.Instance,

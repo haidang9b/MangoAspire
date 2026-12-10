@@ -2,16 +2,19 @@
 
 namespace EventBus.RabbitMQ;
 
-/// <summary>How far <see cref="RabbitMQEventBus"/>'s consumer start-up has got.</summary>
+/// <summary>
+/// How far a consumer's start-up has got: <see cref="RabbitMQEventBus"/>'s queue consumer, or
+/// <see cref="RabbitMqStreamConsumer"/>'s stream readers.
+/// </summary>
 internal enum ConsumerStartupState
 {
-    /// <summary>Waiting for the broker, or declaring and binding the queue.</summary>
+    /// <summary>Waiting for the broker (or the database), or declaring and binding the queue.</summary>
     Starting,
 
-    /// <summary>The queue is declared, bound and consumed.</summary>
+    /// <summary>The queue is declared, bound and consumed (every stream is read).</summary>
     Consuming,
 
-    /// <summary>The start-up threw after the connection opened; nothing is consumed.</summary>
+    /// <summary>The start-up failed for a reason that is not transient; nothing is consumed.</summary>
     Failed
 }
 

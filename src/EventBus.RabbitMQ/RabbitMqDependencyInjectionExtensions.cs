@@ -56,6 +56,13 @@ public static class RabbitMQDependencyInjectionExtensions
         builder.Services.AddSingleton<RabbitMqStreamConsumer>();
         builder.Services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<RabbitMqStreamConsumer>());
 
+        // Likewise for the stream consumer; Healthy in a service that reads no stream.
+        builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
+            RabbitMqStreamConsumerHealthCheck.Name,
+            sp => new RabbitMqStreamConsumerHealthCheck(sp.GetRequiredService<RabbitMqStreamConsumer>()),
+            failureStatus: null,
+            tags: null));
+
         return new RabbitMQEventBusBuilder(builder.Services);
     }
 
