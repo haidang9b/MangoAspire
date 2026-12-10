@@ -10,8 +10,8 @@ namespace Mango.Infrastructure.Tests.Behaviors;
 
 /// <summary>
 /// PERF-API-001: the transaction, validation and idempotency behaviours write their per-command lines
-/// at Debug, so a service at the default Information level logs none of them. (LoggingBehavior is
-/// owned by SEC-LOG-002 and not covered here.)
+/// at Debug, so a service at the default Information level logs none of them; only a skipped duplicate
+/// stays at Information. (LoggingBehavior is owned by SEC-LOG-002 and not covered here.)
 /// </summary>
 public class BehaviorLogLevelTests
 {
@@ -47,20 +47,11 @@ public class BehaviorLogLevelTests
         logger.Levels.ShouldAllBe(level => level == LogLevel.Debug);
     }
 
-    [Theory]
-    [InlineData(false)] // a new command
-    [InlineData(true)]  // a redelivery, acknowledged quietly
-    public async Task HandleAsync_When_IdentifiedBehaviorChecksACommand_Then_LogsOnlyAtDebug(bool alreadyProcessed)
+    [Fact]
+    public async Task HandleAsync_When_IdentifiedBehaviorRunsANewCommand_Then_LogsOnlyAtDebug()
     {
         // Arrange
-        var command = new ReserveTestCommand { Id = Guid.NewGuid() };
-        var repository = new Mock<IProcessedMessageRepository>();
-        repository.Setup(r => r.ExistsAsync(command.Id)).ReturnsAsync(alreadyProcessed);
-        repository.Setup(r => r.TryCreateAsync(command.Id, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var services = new ServiceCollection();
-        services.AddSingleton(repository.Object);
-        var logger = new LevelRecordingLogger<IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>>>();
-        var behavior = new IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>>(logger, services.BuildServiceProvider());
+        var (behavior, logger, command) = CreateIdentifiedBehavior(alreadyProcessed: false);
 
         // Act
         await behavior.HandleAsync(command, Succeed, CancellationToken.None);
@@ -68,6 +59,33 @@ public class BehaviorLogLevelTests
         // Assert
         logger.Levels.ShouldNotBeEmpty();
         logger.Levels.ShouldAllBe(level => level == LogLevel.Debug);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_IdentifiedBehaviorSkipsADuplicate_Then_LogsTheSkipAtInformation()
+    {
+        // Arrange - a redelivery: rare, and the line that shows at-least-once delivery at work.
+        var (behavior, logger, command) = CreateIdentifiedBehavior(alreadyProcessed: true);
+
+        // Act
+        await behavior.HandleAsync(command, Succeed, CancellationToken.None);
+
+        // Assert - the existence check stays at Debug.
+        logger.Levels.ShouldBe([LogLevel.Debug, LogLevel.Information]);
+    }
+
+    private static (IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>> Behavior,
+        LevelRecordingLogger<IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>>> Logger,
+        ReserveTestCommand Command) CreateIdentifiedBehavior(bool alreadyProcessed)
+    {
+        var command = new ReserveTestCommand { Id = Guid.NewGuid() };
+        var repository = new Mock<IProcessedMessageRepository>();
+        repository.Setup(r => r.ExistsAsync(command.Id)).ReturnsAsync(alreadyProcessed);
+        repository.Setup(r => r.TryCreateAsync(command.Id, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var services = new ServiceCollection();
+        services.AddSingleton(repository.Object);
+        var logger = new LevelRecordingLogger<IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>>>();
+        return (new IdentifiedBehavior<ReserveTestCommand, ResultModel<bool>>(logger, services.BuildServiceProvider()), logger, command);
     }
 
     private static Task<ResultModel<bool>> Succeed() => Task.FromResult(ResultModel<bool>.Create(true));

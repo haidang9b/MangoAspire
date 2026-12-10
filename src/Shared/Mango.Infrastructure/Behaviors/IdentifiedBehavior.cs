@@ -41,8 +41,10 @@ public class IdentifiedBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
             if (await _processedMessageRepository.ExistsAsync(identifiedCommand.Id, cancellationToken)
                 || !await _processedMessageRepository.TryCreateAsync(identifiedCommand.Id, typeName, cancellationToken))
             {
-                // Expected on redelivery: acknowledge quietly with the command's own default result.
-                _logger.LogDebug("Command {CommandType} {CommandId} has already been processed", typeName, identifiedCommand.Id);
+                // Expected on redelivery: acknowledge with the command's own default result. Logged at
+                // Information, unlike the per-command lines: duplicates are rare and show at-least-once
+                // delivery at work when diagnosing it.
+                _logger.LogInformation("Command {CommandType} {CommandId} has already been processed", typeName, identifiedCommand.Id);
                 return (TResponse)identifiedCommand.CreateDefaultResult();
             }
 
