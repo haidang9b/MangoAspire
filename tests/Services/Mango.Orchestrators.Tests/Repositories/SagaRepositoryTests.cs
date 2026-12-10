@@ -252,7 +252,7 @@ public class SagaRepositoryTests
     }
 
     [Fact]
-    public async Task SaveAsync_When_SagaIsAlreadyTracked_Then_DoesNotReadItAgain()
+    public async Task SaveAsync_When_TrackedSagaRowWasDeleted_Then_ThrowsConcurrencyExceptionAndClearsTracker()
     {
         // Arrange - PERF-API-001. The row is deleted behind the tracked saga's back, so a re-read
         // would find nothing ("Saga not found"); going straight to the UPDATE finds no row to change,
