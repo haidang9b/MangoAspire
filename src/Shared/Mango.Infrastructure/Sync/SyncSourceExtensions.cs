@@ -1,4 +1,7 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using EventBus.Abstractions;
+using EventBus.Events;
+using EventBus.RabbitMQ;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -28,5 +31,28 @@ public static class SyncSourceExtensions
             sp.GetRequiredService<TimeProvider>()));
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers <see cref="ISyncSource{TData}"/> publishing as above, plus the snapshot publisher, and
+    /// subscribes <see cref="SyncSnapshotRequestedEventHandler{TDbContext}"/> to
+    /// <see cref="SyncSnapshotRequestedEvent"/> from each of <paramref name="consumerExchanges"/>, the
+    /// exchanges of the services that replicate this context's data.
+    /// </summary>
+    public static IEventBusBuilder AddSyncSource<TDbContext>(this IEventBusBuilder builder, params string[] consumerExchanges)
+        where TDbContext : DbContext
+    {
+        builder.Services.AddSyncSource<TDbContext>();
+        builder.Services.AddScoped<ISyncSnapshotPublisher<TDbContext>>(sp => new SyncSnapshotPublisher<TDbContext>(
+            sp.GetRequiredService<TDbContext>(),
+            sp.GetRequiredService<SyncEpochCache>(),
+            sp.GetRequiredService<TimeProvider>()));
+
+        foreach (var exchange in consumerExchanges)
+        {
+            builder.AddSubscription<SyncSnapshotRequestedEvent, SyncSnapshotRequestedEventHandler<TDbContext>>(exchange);
+        }
+
+        return builder;
     }
 }

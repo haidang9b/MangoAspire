@@ -70,9 +70,8 @@ public static class RabbitMQDependencyInjectionExtensions
     ) where T : IntegrationEvent
         where TH : class, IIntegrationEventHandler<T>
     {
-        // Use keyed services to register multiple handlers for the same event type
-        // the consumer can use IKeyedServiceProvider.GetKeyedService<IIntegrationEventHandler>(typeof(T)) to get all
-        // handlers for the event type.
+        // Keyed by event type. Dispatch resolves exactly one handler (GetRequiredKeyedService, the last
+        // registered), so subscribing the same handler from several exchanges still runs it once.
         eventBusBuilder.Services.AddKeyedTransient<IIntegrationEventHandler, TH>(typeof(T));
 
         eventBusBuilder.Services.Configure<RabbitMQInfo>(o =>

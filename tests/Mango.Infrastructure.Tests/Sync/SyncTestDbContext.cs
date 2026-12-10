@@ -9,6 +9,8 @@ public sealed class SyncTestDbContext(DbContextOptions<SyncTestDbContext> option
 {
     public DbSet<TestItem> Items => Set<TestItem>();
 
+    public DbSet<TestNote> Notes => Set<TestNote>();
+
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     public static DbContextOptions<SyncTestDbContext> Options(string databaseName, params IInterceptor[] interceptors)
@@ -42,6 +44,26 @@ public class TestItem : ISyncSource<TestItemData>
 }
 
 public sealed record TestItemData(Guid Id, string Name) : ISyncData
+{
+    [JsonIgnore]
+    public string SyncKey => Id.ToString();
+}
+
+/// <summary>A second synced entity, for tests that need two data types.</summary>
+public class TestNote : ISyncSource<TestNoteData>
+{
+    public Guid Id { get; set; }
+
+    public string Text { get; set; } = string.Empty;
+
+    public long Revision { get; set; }
+
+    public bool IsDeleted { get; set; }
+
+    public TestNoteData ToSyncData() => new(Id, Text);
+}
+
+public sealed record TestNoteData(Guid Id, string Text) : ISyncData
 {
     [JsonIgnore]
     public string SyncKey => Id.ToString();
