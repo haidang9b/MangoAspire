@@ -1,4 +1,5 @@
-﻿using ChatAgent.App.Guards.Authorization;
+﻿using ChatAgent.App.Configurations;
+using ChatAgent.App.Guards.Authorization;
 using ChatAgent.App.Plugins;
 using Microsoft.SemanticKernel;
 using Shouldly;
@@ -72,7 +73,7 @@ public class ToolCatalogTests
     [Theory]
     [InlineData("AddProductAsync")]
     [InlineData("ApplyCouponAsync")]
-    [InlineData("CheckoutAsync")]
+    [InlineData("RemoveCouponAsync")]
     public void IsWrite_When_FunctionChangesState_Then_IsTrue(string functionName)
         => ToolCatalog.IsWrite(functionName).ShouldBeTrue();
 
@@ -80,7 +81,26 @@ public class ToolCatalogTests
     [InlineData("SearchProductsAsync")]
     [InlineData("GetAllProductsAsync")]
     [InlineData("SearchStoreInfoAsync")]
+    // Only tells the customer to check out themselves; it places no order (BUGHUNT-001).
+    [InlineData("CheckoutAsync")]
     [InlineData(null)]
     public void IsWrite_When_FunctionOnlyReads_Then_IsFalse(string? functionName)
         => ToolCatalog.IsWrite(functionName).ShouldBeFalse();
+
+    [Fact]
+    public void EnabledWriteTools_When_NotConfigured_Then_EnableEveryWriteFunction()
+    {
+        // Arrange - BUGHUNT-001: a write tool missing from the default kill switch is refused on
+        // every call, which is how checkout stopped working once authorization started running.
+        var enabled = new ToolAuthorizationOptions().EnabledWriteTools;
+
+        // Act
+        var disabled = ToolCatalog.WriteFunctions
+            .Where(name => !enabled.Contains(name, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+
+        // Assert
+        disabled.ShouldBeEmpty(
+            $"These write tools are refused unless configured: {string.Join(", ", disabled)}");
+    }
 }

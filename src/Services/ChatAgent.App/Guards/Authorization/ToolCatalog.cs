@@ -22,12 +22,17 @@ public static class ToolCatalog
     /// <summary>
     /// Functions that mutate state and therefore require authorization before they run.
     /// </summary>
+    /// <remarks>
+    /// Not <c>CheckoutAsync</c>: it places no order, it only tells the customer to check out
+    /// themselves. As a write it was refused on every call, because the default
+    /// <see cref="ToolAuthorizationOptions.EnabledWriteTools"/> never listed it (BUGHUNT-001). The
+    /// day it changes state it belongs here, and in that list.
+    /// </remarks>
     public static readonly FrozenSet<string> WriteFunctions = new[]
     {
         "AddProductAsync",
         "ApplyCouponAsync",
         "RemoveCouponAsync",
-        "CheckoutAsync",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
