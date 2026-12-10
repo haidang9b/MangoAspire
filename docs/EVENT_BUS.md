@@ -58,8 +58,8 @@ this:
     -   A DI scope is created.
     -   The handler registered for that event type is resolved and executed. Handlers are keyed by event type, so there is **exactly one handler per event type** per service.
     -   **Ack**: on success the message is acknowledged and removed from the queue. On failure it is republished to the service's `.dlx` dead-letter exchange and then acked, so the broker never redelivers it.
-    -   **Retry**: a transient failure runs the handler again first, each time in a new DI scope, so a failed `DbContext` is never reused (BUGHUNT-001). Transient means a `DbException` whose `IsTransient` is true (a failover, a dropped connection) or a `TimeoutException`, anywhere in the inner-exception chain, because EF Core wraps the provider's error. There are up to `EventBus:HandlerRetryCount` retries (default 6), with waits of 1, 2, 4, 8, 16 and 30 s, about a minute in all; `0` turns retrying off. The message is dead-lettered when the retries run out. Any other exception, such as a poison message that does not deserialize or a validation or business error, is dead-lettered at once.
-    -   **Head-of-line wait**: handlers run one at a time, so while one message waits to be retried, the rest of the queue waits too, for at most that retry window.
+    -   **Retry**: a transient failure runs the handler again first, each time in a new DI scope, so a failed `DbContext` is never reused (BUGHUNT-001). Transient means a `DbException` whose `IsTransient` is true (a failover, a dropped connection) or a `TimeoutException`, anywhere in the inner-exception chain, because EF Core wraps the provider's error. There are up to `EventBus:HandlerRetryCount` retries (default 6), with waits of 1, 2, 4, 8, 16 and 30 s, about a minute in all; `0` turns retrying off. No retry starts once `EventBus:HandlerRetryBudget` (default 2 minutes) has passed since the first attempt: every attempt already includes EF Core's own retries (`EnableRetryOnFailure`, about 20 s or more), so in a long outage the budget, not the count, ends the retries. The message is dead-lettered when the retries run out. Any other exception, such as a poison message that does not deserialize or a validation or business error, is dead-lettered at once.
+    -   **Head-of-line wait**: handlers run one at a time, so while one message waits to be retried, the rest of the queue waits too, for at most that retry window: the budget plus the last attempt. The prefetched messages behind it are unacknowledged all that time, so the budget also keeps a delivery inside the broker's `consumer_timeout` (30 minutes by default); if one exceeds it anyway, the broker closes the channel and the bus subscribes again (see [Consumer health](#consumer-health)).
     -   **Cancellation**: the handler receives the consumer's stopping token (`HandleAsync(event, cancellationToken)`) and passes it on to the mediator, the saga orchestrator or EF Core. If the service stops while a handler runs or waits to be retried, the resulting `OperationCanceledException` is neither acked nor dead-lettered: the message stays unacknowledged and the broker redelivers it when the channel closes. Handlers are idempotent (`IdentifiedBehavior`, the outbox's stored id, the saga's state guards), so running one again is safe. Any other cancellation (a handler's own HTTP timeout, say) is an ordinary failure: retried only if a `TimeoutException` is in its chain, otherwise dead-lettered (REFACTOR-CONFIG-001).
 
 ### Consumer health
@@ -72,9 +72,10 @@ the service (its HTTP API keeps working).
 | Consumer state | Health |
 | --- | --- |
 | Waiting for the broker (also while it is unreachable when the connection is first created), or still declaring and binding | `Degraded` |
+| Subscribing again after the broker or a dropped connection closed the consumer channel | `Degraded` |
 | Consuming | `Healthy` |
 | Start-up failed for a reason that is not transient (e.g. `ACCESS_REFUSED`, a queue declared with other arguments) | `Unhealthy`, with the exception; also logged at Error |
-| Consumer channel closed (e.g. the broker restarted, until the client recovers it) | `Unhealthy` |
+| Consumer channel closed, before the bus has handled its shutdown | `Unhealthy` |
 
 "Consuming" means the consumer channel is open **and** the broker has the consumer registered
 (`basic.consume-ok`); a consumer the broker cancelled (e.g. its queue was deleted) is Unhealthy
@@ -91,6 +92,15 @@ not retried, because it is a configuration error or unexpected: 403 access refus
 405 resource locked, 406 precondition failed, 503/530/540. Fix the cause and restart the service.
 `RabbitMqStreamConsumer` (CDC) has its own check, `rabbitmq-stream-consumer`; see
 [Stream subscribing flow](#3-stream-subscribing-flow-cdc).
+
+Once consuming, a consumer channel that closes without the bus closing it (the broker closing it,
+e.g. 406 when a delivery stayed unacknowledged past `consumer_timeout`, or a dropped connection)
+sends the bus back through the same start-up, which drops the old channel first and subscribes again
+on a new one (BUGHUNT-001). RabbitMQ.Client recovers channels only with their connection, never one
+the broker closed, so without this the service would consume nothing until restarted. Only one
+restart runs at a time, and none once the service is stopping; the broker redelivers the old
+channel's unacknowledged messages. Health is `Degraded` until it consumes again, and
+`ConsumingSince` starts a new period then.
 
 Messages are acked (or dead-lettered) on the channel that delivered them, so a handler still running
 when a set-up retry replaced the consumer channel cannot ack with a delivery tag from another
@@ -192,6 +202,7 @@ Configure the connection settings.
   "PublishAttemptTimeout": "00:00:30",      // Optional; per publish attempt
   "PrefetchCount": 20,                      // Optional; unacknowledged messages the queue consumer holds at a time
   "HandlerRetryCount": 6,                   // Optional; retries of a transient handler failure before dead-lettering (0 = off)
+  "HandlerRetryBudget": "00:02:00",         // Optional; no handler retry starts after this long since the first attempt
   "UnroutableEvents": [ "SomeUnsubscribedEvent" ], // Optional; published events nobody subscribes to
 
   // Optional; stream consumers only. Defaults shown.
@@ -206,7 +217,7 @@ Configure the connection settings.
 
 Both sections are validated when the host starts (`ValidateOnStart` with data annotations):
 `DomainName` and `SubscriptionClientName` are required, `RetryCount` and both `HandlerRetryCount`s must be
-0 or more (`0` turns that retry off: one attempt only), both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the two durations positive.
+0 or more (`0` turns that retry off: one attempt only), both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the three durations positive.
 A missing or invalid value stops the service with an `OptionsValidationException` that names the key,
 for example `EventBus:SubscriptionClientName is required: the queue this service consumes from.`
 

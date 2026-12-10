@@ -48,6 +48,16 @@ public class EventBusOptions
     public int HandlerRetryCount { get; set; } = 6;
 
     /// <summary>
+    /// The longest a message's handler retries may go on: no retry starts once this long has passed
+    /// since the first attempt. Each attempt already includes EF Core's own retries, so in a long
+    /// database outage the time, not <see cref="HandlerRetryCount"/>, is what ends the retries. That
+    /// keeps a delivery, and the prefetched ones queued behind it, well inside the broker's
+    /// <c>consumer_timeout</c> (30 minutes by default).
+    /// </summary>
+    [PositiveTimeSpan(ErrorMessage = "EventBus:HandlerRetryBudget must be positive.")]
+    public TimeSpan HandlerRetryBudget { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
     /// Routing keys of events this service publishes that no service subscribes to. The broker
     /// returns them as unroutable; these are logged and counted as published. Any other unroutable
     /// event throws <see cref="EventBus.Abstractions.UnroutableEventException"/>, so the outbox retries it until a

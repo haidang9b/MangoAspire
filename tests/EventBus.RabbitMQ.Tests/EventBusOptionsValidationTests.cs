@@ -32,6 +32,7 @@ public class EventBusOptionsValidationTests
     [InlineData("EventBus:PublishAttemptTimeout", "00:00:00")]
     [InlineData("EventBus:PrefetchCount", "0")]
     [InlineData("EventBus:HandlerRetryCount", "-1")]
+    [InlineData("EventBus:HandlerRetryBudget", "00:00:00")]
     [InlineData("EventBus:Stream:PrefetchCount", "0")]
     [InlineData("EventBus:Stream:CheckpointEveryMessages", "0")]
     [InlineData("EventBus:Stream:CheckpointInterval", "00:00:00")]
@@ -62,6 +63,7 @@ public class EventBusOptionsValidationTests
         var stream = host.Services.GetRequiredService<IOptions<StreamConsumerOptions>>().Value;
         stream.PrefetchCount.ShouldBe((ushort)100);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryCount.ShouldBe(6);
+        host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryBudget.ShouldBe(TimeSpan.FromMinutes(2));
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.PrefetchCount.ShouldBe((ushort)20);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.SubscriptionClientName
             .ShouldBe("orders-domain.queue");

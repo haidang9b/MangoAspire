@@ -217,7 +217,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
             .Returns(Task.CompletedTask);
         var deliveringChannel = new Mock<IChannel>();
         var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
-        using var bus = CreateBus(new ImmediateTimeProvider());
+        using var bus = CreateBus(new FastForwardTimeProvider());
 
         // Act
         await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
@@ -238,7 +238,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
             .ThrowsAsync(new TestDbException("duplicate key value violates unique constraint", isTransient: false));
         var deliveringChannel = new Mock<IChannel>();
         var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
-        using var bus = CreateBus(new ImmediateTimeProvider());
+        using var bus = CreateBus(new FastForwardTimeProvider());
 
         // Act
         await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
@@ -289,7 +289,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
             .ThrowsAsync(new TestDbException("the database system is shutting down", isTransient: true));
         var deliveringChannel = new Mock<IChannel>();
         var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
-        using var bus = CreateBus(new ImmediateTimeProvider(), handlerRetryCount: 0);
+        using var bus = CreateBus(new FastForwardTimeProvider(), handlerRetryCount: 0);
 
         // Act
         await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
@@ -298,6 +298,52 @@ public sealed class RabbitMQEventBusTests : IDisposable
         _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Once);
         deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
             It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerKeepsFailingTransiently_Then_DeadLettersAfterHandlerRetryCountPlusOneAttempts()
+    {
+        // Arrange - quick attempts, so only the retry count bounds them.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("the database system is shutting down", isTransient: true));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(new FastForwardTimeProvider(), handlerRetryCount: 2);
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_TransientFailuresOutlastTheRetryBudget_Then_StopsRetryingAndDeadLetters()
+    {
+        // Arrange - each attempt spends 50 s in EF's own retries before it fails. Unbounded, 7 such
+        // attempts would hold this delivery (and the prefetched ones queued behind it) for about 7 minutes.
+        var clock = new FastForwardTimeProvider();
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(50));
+                throw new TestDbException("the database system is shutting down", isTransient: true);
+            });
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(clock);
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert - attempts end at 50 s, 101 s and 153 s; no retry starts after the 2-minute budget.
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     public static TheoryData<Exception, bool> HandlerFailures => new()
@@ -435,11 +481,30 @@ public sealed class RabbitMQEventBusTests : IDisposable
             timeProvider);
     }
 
-    /// <summary>Fires every timer at once, so a handler retry's backoff does not slow the test down.</summary>
-    private sealed class ImmediateTimeProvider : TimeProvider
+    /// <summary>
+    /// A clock that moves only when told to or when a timer is set: every timer fires at once and moves
+    /// the clock on by its delay, so a retry's backoff takes no real time but still counts as time spent.
+    /// </summary>
+    private sealed class FastForwardTimeProvider : TimeProvider
     {
+        private long _elapsedTicks;
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _elapsedTicks, by.Ticks);
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _elapsedTicks);
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-            => base.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, period);
+        {
+            if (dueTime == Timeout.InfiniteTimeSpan)
+            {
+                return base.CreateTimer(callback, state, dueTime, period);
+            }
+
+            Advance(dueTime);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private static CardPaymentRequestedTestEvent PaymentRequested(string firstName) => new()
