@@ -242,7 +242,7 @@ public class AuthorizationController(
         return (parts[0], string.Join(' ', parts.Skip(1)));
     }
 
-    private async Task<ClaimsPrincipal> CreatePrincipalAsync(ApplicationUser user)
+    internal async Task<ClaimsPrincipal> CreatePrincipalAsync(ApplicationUser user)
     {
         var principal = await signInManager.CreateUserPrincipalAsync(user);
         var subject = principal.GetClaim(Claims.Subject);
