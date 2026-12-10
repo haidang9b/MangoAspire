@@ -72,8 +72,8 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 2. Saga indexes + migration
   - [x] 3. SaveAsync without the extra SELECT
   - [x] 4. RabbitMQ prefetch + routing-key map
-  - [ ] 5. Outbox pruning with ExecuteDelete/ExecuteUpdate
-  - [ ] 6. Coupon redemption partial index + migration
+  - [x] ~~5. Outbox pruning with ExecuteDelete/ExecuteUpdate~~ — skipped: EF InMemory cannot run them and coverage cannot be kept honestly (D5); TEST-INT-001 follow-up
+  - [x] 6. Coupon redemption partial index + migration
   - [ ] 7. OpenIddict Quartz pruning
   - [ ] 8. Log volume
 - [ ] **Step 3 — Verification**
@@ -139,6 +139,26 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   registration wins as in the old scan. `StreamSubscriptionInfo.cs`'s remark that classic queues
   leave the prefetch unset is now stale but was left alone: that file goes with the stream consumer
   on the other branch. `RabbitMqStreamConsumer.cs` untouched.
+- **D5 — Outbox pruning left as is (finding 5); TEST-INT-001 follow-up.** `ExecuteDeleteAsync` /
+  `ExecuteUpdateAsync` throw on EF InMemory, the only provider the unit tests may use
+  (`.claude/rules/backend-testing.md`), so the two `PruneAsync` tests would have to go: the
+  published-row filter and the payload redaction would be left untested. The ways to keep them are
+  all ruled out: a provider check that keeps the old path for InMemory (the lead excluded it: the
+  tests would cover code production never runs), SQLite (a new test provider and package, against
+  the rule), or testing only the extracted predicates (the redaction would then be written twice,
+  as `RedactContent()` and as SQL setters for `content` and `concurrency_stamp`). The cost being
+  fixed is small: one pass per `PruneInterval` (1 h) loading at most 500 rows per batch. Do it
+  under TEST-INT-001, with a real-Postgres test of both statements (batching by `id IN (SELECT …
+  LIMIT 500)`, and a fresh `concurrency_stamp` per redacted row so a relay's claim still conflicts).
+- **D6 — Coupons partial index `ix_coupon_redemptions_coupon_id (coupon_id) WHERE released_at IS
+  NULL` (finding 6); migration `20261210134552_AddLiveRedemptionIndex`.** It serves the total count
+  (`MaxUses`), which grows with the coupon's popularity; EF drops `@userId IS NULL OR …` for a null
+  parameter, so that SQL is `coupon_id = @id AND released_at IS NULL`, implied by the index
+  predicate (index-only when the visibility map allows). The per-shopper count keeps the existing
+  `(coupon_id, user_id)` index: it touches one shopper's rows. Not `(coupon_id, user_id) WHERE …`:
+  same property set as the existing unnamed index, so it would need the named-index workaround
+  (D2 gotcha) for little gain. Query plans not checked (no database). Also added a
+  `HasPendingModelChanges` test for Coupons, which had none.
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default

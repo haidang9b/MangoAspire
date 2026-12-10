@@ -22,5 +22,10 @@ public class CouponRedemptionConfiguration : IEntityTypeConfiguration<CouponRede
 
         // The per-shopper count.
         builder.HasIndex(x => new { x.CouponId, x.UserId });
+
+        // The total count of uses still held, which RedeemCoupon runs under the coupon's row lock:
+        // only live uses are in this index, so the count reads it alone instead of every use ever
+        // counted for the coupon.
+        builder.HasIndex(x => x.CouponId).HasFilter("released_at IS NULL");
     }
 }

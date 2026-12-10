@@ -134,6 +134,10 @@ namespace Coupons.API.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_coupon_redemptions");
 
+                    b.HasIndex("CouponId")
+                        .HasDatabaseName("ix_coupon_redemptions_coupon_id")
+                        .HasFilter("released_at IS NULL");
+
                     b.HasIndex("CouponId", "CartId")
                         .IsUnique()
                         .HasDatabaseName("ix_coupon_redemptions_coupon_id_cart_id");
