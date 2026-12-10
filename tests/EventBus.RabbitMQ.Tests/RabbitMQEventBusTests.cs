@@ -19,6 +19,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
 
     private readonly RecordingLogger<RabbitMQEventBus> _logger = new();
     private readonly Mock<IIntegrationEventHandler> _handler = new();
+    private readonly List<IServiceProvider> _handlerScopes = [];
     private readonly List<Activity> _spans = [];
     private readonly ActivityListener _listener;
     private readonly ServiceProvider _provider;
@@ -26,7 +27,11 @@ public sealed class RabbitMQEventBusTests : IDisposable
     public RabbitMQEventBusTests()
     {
         var services = new ServiceCollection();
-        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (_, _) => _handler.Object);
+        services.AddKeyedTransient<IIntegrationEventHandler>(typeof(CardPaymentRequestedTestEvent), (scope, _) =>
+        {
+            _handlerScopes.Add(scope);
+            return _handler.Object;
+        });
         _provider = services.BuildServiceProvider();
 
         _listener = new ActivityListener
@@ -204,6 +209,121 @@ public sealed class RabbitMQEventBusTests : IDisposable
     }
 
     [Fact]
+    public async Task OnMessageReceived_When_HandlerFailsTransientlyThenSucceeds_Then_AcksWithoutDeadLettering()
+    {
+        // Arrange - e.g. a Postgres failover that outlasts EF's own retries; the next attempt succeeds.
+        _handler.SetupSequence(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("the database system is shutting down", isTransient: true))
+            .Returns(Task.CompletedTask);
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(new ImmediateTimeProvider());
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert - before this change the reply was dead-lettered and the saga later timed out.
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _handlerScopes.Distinct().Count().ShouldBe(2); // a new DI scope, so a broken DbContext is not reused
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicPublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerFailsNonTransiently_Then_DeadLettersAtOnce()
+    {
+        // Arrange - a poison message (here a constraint violation) fails the same way every time.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("duplicate key value violates unique constraint", isTransient: false));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(new ImmediateTimeProvider());
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_StoppedDuringATransientFailuresRetryDelay_Then_NeitherAcksNorDeadLetters()
+    {
+        // Arrange - the first attempt fails transiently; the service stops while the retry waits (1 s).
+        // As for a stop mid-handler, the unacked message is redelivered when the channel closes.
+        Task? stopping = null;
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus();
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                stopping = Task.Run(async () =>
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100));
+                    await bus.StopAsync(CancellationToken.None);
+                });
+                throw new TestDbException("the database system is shutting down", isTransient: true);
+            });
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+        await stopping!;
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicAckAsync(It.IsAny<ulong>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        deliveringChannel.Verify(c => c.BasicPublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task OnMessageReceived_When_HandlerRetryCountIsZero_Then_DeadLettersATransientFailureAtOnce()
+    {
+        // Arrange - Polly refuses a retry strategy with no retries, so 0 must leave it out.
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("the database system is shutting down", isTransient: true));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(new ImmediateTimeProvider(), handlerRetryCount: 0);
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    public static TheoryData<Exception, bool> HandlerFailures => new()
+    {
+        { new TestDbException("connection reset by peer", isTransient: true), true },
+        // EF Core wraps the provider's error, e.g. in RetryLimitExceededException once its retries are spent.
+        { new InvalidOperationException("Maximum number of retries (5) exceeded", new TestDbException("connection reset by peer", isTransient: true)), true },
+        { new TimeoutException("The operation has timed out."), true },
+        { new TestDbException("duplicate key value violates unique constraint", isTransient: false), false },
+        { new InvalidOperationException("Payment gateway unavailable"), false },
+    };
+
+    [Theory]
+    [MemberData(nameof(HandlerFailures))]
+    public void IsTransientHandlerFailure_When_AHandlerFails_Then_OnlyTransientDatabaseErrorsAndTimeoutsAtAnyDepthCount(Exception failure, bool expected)
+    {
+        // Arrange - see HandlerFailures
+
+        // Act
+        var transient = RabbitMQEventBus.IsTransientHandlerFailure(failure);
+
+        // Assert
+        transient.ShouldBe(expected);
+    }
+
+    [Fact]
     public async Task OnMessageReceived_When_TraceparentHeaderPresent_Then_ReceiveSpanIsAConsumerInThatTrace()
     {
         // Arrange - BUG-TRACE-001: the header as the publisher injects it on .NET 11 (flags 03: sampled
@@ -295,18 +415,31 @@ public sealed class RabbitMQEventBusTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private RabbitMQEventBus CreateBus()
+    private RabbitMQEventBus CreateBus(TimeProvider? timeProvider = null, int? handlerRetryCount = null)
     {
         var rabbitMQInfo = new RabbitMQInfo();
         rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
+        var options = new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" };
+        if (handlerRetryCount is int retries)
+        {
+            options.HandlerRetryCount = retries;
+        }
 
         return new RabbitMQEventBus(
             _logger,
             _provider,
-            Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
+            Options.Create(options),
             Options.Create(new EventBusSubscriptionInfo()),
             Options.Create(rabbitMQInfo),
-            new RabbitMQTelemetry());
+            new RabbitMQTelemetry(),
+            timeProvider);
+    }
+
+    /// <summary>Fires every timer at once, so a handler retry's backoff does not slow the test down.</summary>
+    private sealed class ImmediateTimeProvider : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => base.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, period);
     }
 
     private static CardPaymentRequestedTestEvent PaymentRequested(string firstName) => new()

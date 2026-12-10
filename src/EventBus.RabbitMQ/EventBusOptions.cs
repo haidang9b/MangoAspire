@@ -38,6 +38,16 @@ public class EventBusOptions
     public TimeSpan PublishAttemptTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// How many more times the queue consumer runs a handler that failed for a transient reason (a
+    /// database error its provider reports as transient, such as a failover, or a timeout), each time
+    /// in a new DI scope, before it dead-letters the message. The waits double from 1 s up to 30 s, so
+    /// the default of 6 waits about a minute in all. Any other failure is dead-lettered at once; 0 turns
+    /// the retry off.
+    /// </summary>
+    [Range(0, int.MaxValue, ErrorMessage = "EventBus:HandlerRetryCount must be 0 or more.")]
+    public int HandlerRetryCount { get; set; } = 6;
+
+    /// <summary>
     /// Routing keys of events this service publishes that no service subscribes to. The broker
     /// returns them as unroutable; these are logged and counted as published. Any other unroutable
     /// event throws <see cref="EventBus.Abstractions.UnroutableEventException"/>, so the outbox retries it until a

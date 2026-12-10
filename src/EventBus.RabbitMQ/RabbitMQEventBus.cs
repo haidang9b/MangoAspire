@@ -36,6 +36,7 @@ public sealed class RabbitMQEventBus(
     private readonly EventBusSubscriptionInfo _eventBusSubscriptionInfo = subscriptionOptions.Value;
     private readonly ActivitySource _activitySource = rabbitMQTelemetry.ActivitySource;
     private readonly ResiliencePipeline _pipeline = CreateResiliencePipeline(options.Value.RetryCount);
+    private readonly ResiliencePipeline _handlerPipeline = CreateHandlerPipeline(options.Value.HandlerRetryCount, timeProvider ?? TimeProvider.System, logger);
     private readonly TimeSpan _publishAttemptTimeout = options.Value.PublishAttemptTimeout;
     private readonly HashSet<string> _unroutableEvents = new(options.Value.UnroutableEvents, StringComparer.Ordinal);
     private readonly TextMapPropagator _propagator = rabbitMQTelemetry.Propagator;
@@ -578,10 +579,17 @@ public sealed class RabbitMQEventBus(
         // Ack (or dead-letter) on the channel that delivered the message: a delivery tag means nothing
         // on any other channel, e.g. one a set-up retry created after this delivery started.
         var channel = (sender as IAsyncBasicConsumer)?.Channel;
+
+        // Keyed by the event name, so a retry's warning says which event it retries.
+        var context = ResilienceContextPool.Shared.Get(eventName, _stopping.Token);
         try
         {
-            // The stopping token reaches the handler, so a shutdown stops the work in progress.
-            await ProcessEventAsync(eventName, message, _stopping.Token);
+            // The stopping token reaches the handler, so a shutdown stops the work in progress. A
+            // transient failure (a database failover, a timeout) runs the handler again, in a new DI
+            // scope (ProcessEventAsync creates one per call) so a failed DbContext is never reused;
+            // handlers are idempotent, so that is safe.
+            await _handlerPipeline.ExecuteAsync(
+                async ctx => await ProcessEventAsync(eventName, message, ctx.CancellationToken), context);
 
             if (channel != null)
             {
@@ -590,9 +598,9 @@ public sealed class RabbitMQEventBus(
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
-            // Stopped mid-handler: neither ack nor dead-letter. The broker redelivers an unacked
-            // message when its channel closes, and the handlers are idempotent; dead-lettering it here
-            // would turn every restart into lost messages.
+            // Stopped mid-handler or while waiting to retry it: neither ack nor dead-letter. The broker
+            // redelivers an unacked message when its channel closes, and the handlers are idempotent;
+            // dead-lettering it here would turn every restart into lost messages.
             logger.LogInformation("Stopping: {EventName} was left unacknowledged for redelivery", eventName);
         }
         catch (Exception ex)
@@ -602,6 +610,10 @@ public sealed class RabbitMQEventBus(
             activity?.SetExceptionTags(ex);
 
             await HandleDeadLetterMessageAsync(channel, eventArgs, ex);
+        }
+        finally
+        {
+            ResilienceContextPool.Shared.Return(context);
         }
     }
 
@@ -755,6 +767,40 @@ public sealed class RabbitMQEventBus(
         {
             return TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt), 30));
         }
+    }
+
+    /// <summary>
+    /// Runs a handler again while it fails for a transient reason (<see cref="IsTransientHandlerFailure"/>),
+    /// up to <paramref name="retryCount"/> times with the stream consumer's backoff (1 s, 2 s, 4 s … 30 s),
+    /// so a database failover longer than EF's own retries does not dead-letter the message. Never once
+    /// the service is stopping: that leaves the message unacknowledged for redelivery, as before.
+    /// </summary>
+    private static ResiliencePipeline CreateHandlerPipeline(int retryCount, TimeProvider timeProvider, ILogger logger)
+    {
+        var builder = new ResiliencePipelineBuilder { TimeProvider = timeProvider };
+
+        // Polly needs at least one retry; 0 turns retrying off.
+        if (retryCount > 0)
+        {
+            builder.AddRetry(new RetryStrategyOptions
+            {
+                ShouldHandle = args => ValueTask.FromResult(
+                    !args.Context.CancellationToken.IsCancellationRequested
+                    && args.Outcome.Exception is { } ex
+                    && IsTransientHandlerFailure(ex)),
+                MaxRetryAttempts = retryCount,
+                DelayGenerator = args => ValueTask.FromResult(
+                    (TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, args.AttemptNumber), 30))),
+                OnRetry = args =>
+                {
+                    logger.LogWarning(args.Outcome.Exception, "Transient failure handling {EventName}; retry {Attempt} of {RetryCount} in {Delay}s",
+                        args.Context.OperationKey, args.AttemptNumber + 1, retryCount, args.RetryDelay.TotalSeconds);
+                    return ValueTask.CompletedTask;
+                }
+            });
+        }
+
+        return builder.Build();
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
