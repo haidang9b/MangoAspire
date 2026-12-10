@@ -33,7 +33,8 @@ public class ChatHistoryRepository : IChatHistoryRepository
                 UserId = m.UserId,
                 Role = m.Role,
                 Content = m.Content,
-                CreatedAt = m.CreatedAt
+                CreatedAt = m.CreatedAt,
+                ReviewVerdict = m.ReviewVerdict,
             })
             .AsNoTracking()
             .ToListAsync(cancellationToken);

@@ -93,7 +93,10 @@ public sealed class ChatHistoryMemoryStorage : IChatHistoryMemoryStorage, IDispo
 
             foreach (var message in result.Data)
             {
-                if (message.Role == ChatMessageRole.User)
+                // A question the relevance guard blocked stays out of the prompt after a reload too.
+                if (message.Role == ChatMessageRole.User && message.ReviewVerdict == ReviewVerdictKind.Blocked)
+                    chatHistory.Add(ChatHistoryWindow.BlockedUserMessage(message.Content));
+                else if (message.Role == ChatMessageRole.User)
                     chatHistory.AddUserMessage(message.Content);
                 else if (message.Role == ChatMessageRole.Assistant)
                     chatHistory.AddAssistantMessage(message.Content);
