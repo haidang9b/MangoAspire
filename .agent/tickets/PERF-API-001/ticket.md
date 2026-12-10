@@ -74,7 +74,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 4. RabbitMQ prefetch + routing-key map
   - [x] ~~5. Outbox pruning with ExecuteDelete/ExecuteUpdate~~ — skipped: EF InMemory cannot run them and coverage cannot be kept honestly (D5); TEST-INT-001 follow-up
   - [x] 6. Coupon redemption partial index + migration
-  - [ ] 7. OpenIddict Quartz pruning
+  - [x] 7. OpenIddict Quartz pruning
   - [ ] 8. Log volume
 - [ ] **Step 3 — Verification**
   - [ ] Affected build/lint/tests passing
@@ -159,6 +159,14 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   same property set as the existing unnamed index, so it would need the named-index workaround
   (D2 gotcha) for little gain. Query plans not checked (no database). Also added a
   `HasPendingModelChanges` test for Coupons, which had none.
+- **D7 — OpenIddict pruning through Quartz, as OpenIddict documents it (finding 7):**
+  `AddQuartz(UseSimpleTypeLoader, UseInMemoryStore)`, `AddQuartzHostedService(WaitForJobsToComplete
+  = true)` and `UseQuartz()` on `AddCore`. Defaults kept: an hourly job prunes tokens and
+  authorizations that are no longer valid once they are older than 14 days (the minimum lifespan,
+  equal to the refresh tokens' 14-day lifetime), retried twice on failure. The in-memory store is
+  enough: the only job is OpenIddict's, rebuilt at every start; several instances may prune at once
+  (set-based deletes). No package change (both were referenced but unused). Duende (`Identity.API`)
+  untouched.
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default

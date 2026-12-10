@@ -2,6 +2,7 @@
 using Mango.Infrastructure.Extensions;
 using Mango.ServiceDefaults;
 using OpenIdentity.App.Services;
+using Quartz;
 
 namespace OpenIdentity.App.Extensions;
 
@@ -32,11 +33,24 @@ public static class WebApplicationBuilderExtensions
             });
         });
 
+        // Runs OpenIddict's pruning job, which deletes tokens and authorizations that are no longer
+        // valid (expired, revoked, redeemed) once they are older than 14 days, the OpenIddict
+        // default. Without it every sign-in and refresh left its rows in the database for good. The
+        // in-memory store is enough: the schedule is rebuilt at start-up and nothing else is queued.
+        builder.Services.AddQuartz(options =>
+        {
+            options.UseSimpleTypeLoader();
+            options.UseInMemoryStore();
+        });
+        builder.Services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
+
         builder.Services.AddOpenIddict()
             .AddCore(options =>
             {
                 options.UseEntityFrameworkCore()
                        .UseDbContext<ApplicationDbContext>();
+
+                options.UseQuartz();
             })
             .AddServer(options =>
             {
