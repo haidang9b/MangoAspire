@@ -91,8 +91,10 @@ and `Home/Details.cshtml` did that, and showed `&` as `&amp;` until BUGHUNT-001.
   and cart Remove are `[HttpPost]` and posted by forms; a GET link to them no longer works.
 - Gotcha: an antiforgery token is bound to the signed-in user, so once the cookie lapses a form
   rendered while signed in fails the global check with a blank 400. Logout is therefore
-  `[IgnoreAntiforgeryToken]` and validates by hand only while still signed in; otherwise a lapsed
-  session could never end the IdP session.
+  `[IgnoreAntiforgeryToken]` and validates the token by hand while still signed in; otherwise a
+  lapsed session could never end the IdP session. Without a signed-in user it requires a
+  same-origin request (`Sec-Fetch-Site`, else `Origin`), because a cross-site form post also
+  arrives without the SameSite=Lax auth cookie and would look like a lapsed session.
 - A sign-in challenged by a non-GET request (a lapsed session posting a form) returns to the form's
   page, taken from a same-scheme, same-host Referer (`OnRedirectToIdentityProvider`), else `/`; the
   default would replay the POST URL as a GET and land on a 405.
