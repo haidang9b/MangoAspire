@@ -64,6 +64,8 @@ sub-item, with each test or command in backticks:
     `HandleAsync_When_ValidationBehaviorRunsCheckoutCommand_Then_LogsNoCardData`.
     `dotnet test tests/Services/Orders.API.Tests/Orders.API.Tests.csproj` -> Passed: 20, Failed: 0.
     xUnit `HandleAsync_When_CommandRuns_Then_LogsTypeNameButNoRequestBody`.
+    Since PERF-API-001 the checkout is not a transaction request;
+    `HandleAsync_When_TxBehaviorRunsCheckoutCommand_Then_LogsNoCardData` proves TxBehavior logs nothing for it.
 - [x] AC-9: Given a saga started before the change (scrubbed state, no payment token), when its
   stock is reserved, then the orchestrator publishes no `CreatePaymentCommand`; it releases the
   stock, cancels the order with the reason `Saga started before SEC-PCI-001: no payment token` and

@@ -1,11 +1,11 @@
 ---
 id: PERF-API-001
 kind: chore
-status: completed
+status: in_progress
 priority: normal
 createdUtc: 2026-12-10T13:31:00Z
-updatedUtc: 2026-12-10T13:56:00Z
-completedUtc: 2026-12-10T13:56:00Z
+updatedUtc: 2026-12-10T14:10:00Z
+completedUtc: null
 tags: [performance, ef-core, migrations, rabbitmq, outbox, openiddict, logging]
 ---
 
@@ -76,12 +76,17 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 6. Coupon redemption partial index + migration
   - [x] 7. OpenIddict Quartz pruning
   - [x] 8. Log volume
-- [x] **Step 3 — Verification**
+- [ ] **Step 3 — Verification**
   - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 10 projects, 1086
     passed, 0 failed; `sync-agent-harness.ps1 -Check`: OK. `dotnet format --verify-no-changes`
     exits 2 on 17 pre-existing CHARSET/FINALNEWLINE errors, none in a file this branch changed
   - [x] Zero compiler warnings (fix-warnings), if code changed — no new ones: 154 unique warnings,
     the same set as the `origin/master` baseline (0 errors)
+  - [ ] e2e run on this branch (the lead; AppHost and `tests/e2e` are not run by the implementer)
+  - [ ] Manual `EXPLAIN` on Postgres (the lead): `TryStartAsync` → BitmapOr with
+    `ix_checkout_saga_states_cart_id_lookup`; `FindStuckAsync` →
+    `ix_checkout_saga_states_status_id_updated_date`; RedeemCoupon's total count → index-only scan of
+    `ix_coupon_redemptions_coupon_id`
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable
   - [x] Conventional commit created
@@ -142,7 +147,8 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   and a missing saga still throws `InvalidOperationException`. The one observable difference: a row
   deleted under a tracked saga is now a lost race (0 rows updated) instead of "Saga not found";
   sagas are never deleted, and the orchestrator's reload then throws "Saga not found" anyway.
-  `SaveAsync_When_SagaIsAlreadyTracked_Then_DoesNotReadItAgain` failed against the old code and
+  `SaveAsync_When_TrackedSagaRowWasDeleted_Then_ThrowsConcurrencyExceptionAndClearsTracker` (renamed
+  in review from `…_SagaIsAlreadyTracked_Then_DoesNotReadItAgain`) failed against the old code and
   passes now.
 - **D4 — `EventBus:PrefetchCount` (finding 4): `ushort`, default 20, `[Range(1, ushort.MaxValue)]`,
   validated at start-up like the other `EventBus` keys.** It lives on `EventBusOptions` (bound from
@@ -193,11 +199,13 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   files set only `Default` and `Microsoft.AspNetCore`, so the base value applies in Development too
   and they need no edit. A failed command still logs (EF writes it at Error); slow queries keep
   `PerformanceInterceptor`'s own category. Every per-command line of `TxBehavior`,
-  `ValidationBehavior` and `IdentifiedBehavior` moved to Debug, including the redelivery skip,
-  which the code already called "acknowledge quietly". `LoggingBehavior` untouched (SEC-LOG-002).
+  `ValidationBehavior` and `IdentifiedBehavior` moved to Debug, except `IdentifiedBehavior`'s
+  "already processed" line (a skipped duplicate), which stays at Information at the review's request:
+  duplicates are rare and that line is what shows at-least-once delivery when diagnosing it.
+  `LoggingBehavior` untouched (SEC-LOG-002).
 - **D9 — `.agent/state/current.json` left untouched.** It is a derived cache ("the tickets win"),
   and setting then clearing `activeTicketId` on each of the lead's parallel branches would only
-  produce merge conflicts; `status: completed` here is the record.
+  produce merge conflicts; the ticket's `status` is the record.
 
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
@@ -206,6 +214,13 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
 - `dotnet ef migrations remove` connects to the database (to check whether the migration was
   applied); without one, delete the two files and `git checkout` the snapshot instead.
 ## Open Questions
+
+## Follow-ups
+- `RabbitMQEventBus.HandleDeadLetterMessageAsync` has no try/catch: if the dead-letter publish or its
+  ack throws while the channel stays open, the message is never acked and, with the new prefetch of
+  20, holds a window slot until the channel is recycled. Pre-existing, low probability; found in the
+  PERF-API-001 review, not changed here.
+- Outbox pruning with `ExecuteDelete`/`ExecuteUpdate` under TEST-INT-001 (D5).
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
@@ -224,3 +239,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   fixed here (unrelated files).
 - Not verified here (no database, no AppHost): query plans for the new indexes, and the e2e run
   (the lead runs it).
+- Review (approved, no Critical/Warning) asked for four small changes: AC-8 evidence note in
+  `specs/checkout-card-data`, a clearer saga test name, the duplicate-skip line back at Information,
+  and the dead-letter follow-up above. Status back to `in_progress`: the lead completes the ticket
+  after e2e and the `EXPLAIN` checks.
