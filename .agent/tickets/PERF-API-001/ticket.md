@@ -71,7 +71,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 1. Checkout / ApplyCoupon skip TxBehavior
   - [x] 2. Saga indexes + migration
   - [x] 3. SaveAsync without the extra SELECT
-  - [ ] 4. RabbitMQ prefetch + routing-key map
+  - [x] 4. RabbitMQ prefetch + routing-key map
   - [ ] 5. Outbox pruning with ExecuteDelete/ExecuteUpdate
   - [ ] 6. Coupon redemption partial index + migration
   - [ ] 7. OpenIddict Quartz pruning
@@ -126,6 +126,19 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   sagas are never deleted, and the orchestrator's reload then throws "Saga not found" anyway.
   `SaveAsync_When_SagaIsAlreadyTracked_Then_DoesNotReadItAgain` failed against the old code and
   passes now.
+- **D4 — `EventBus:PrefetchCount` (finding 4): `ushort`, default 20, `[Range(1, ushort.MaxValue)]`,
+  validated at start-up like the other `EventBus` keys.** It lives on `EventBusOptions` (bound from
+  `EventBus`), not next to `StreamConsumerOptions.PrefetchCount`, because another branch deletes the
+  stream consumer. 0 is refused: for `basic.qos` it means "no limit", the very problem. Applied with
+  `BasicQosAsync(0, n, global: false)` after the bindings and right before `basic.consume`, so a
+  set-up retry on a new channel sets it again; a failure there goes through the same transient /
+  configuration classification as the declares. Handlers still run one at a time
+  (`ConsumerDispatchConcurrency` is the client default of 1; nothing overrides it), so 20 only bounds
+  the client-side buffer. The routing-key → type map is built once in the constructor from
+  `RabbitMQInfo` (complete by then: `AddSubscription` runs before the provider is built), first
+  registration wins as in the old scan. `StreamSubscriptionInfo.cs`'s remark that classic queues
+  leave the prefetch unset is now stale but was left alone: that file goes with the stream consumer
+  on the other branch. `RabbitMqStreamConsumer.cs` untouched.
 ## Gotchas
 - A second index on a column that already has an unnamed one must be a *named* index in EF, and
   EFCore.NamingConventions still rewrites a named index's database name to the default
