@@ -91,8 +91,8 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
 - Branch: `perf/PERF-API-001-backend`
 - Commits: `fb6a0a2` (1, Checkout/ApplyCoupon), `4c2df2d` (2, saga indexes), `4eeda07` (3,
   SaveAsync), `7fea5a1` (4, prefetch + routing map), `c925fee` (6, coupon index), `9077728` (7,
-  OpenIddict pruning), `13e7200` (8, log volume), then the docs/memory commit that closes this
-  ticket
+  OpenIddict pruning), `13e7200` (8, log volume), `a943075` (AC-8 test name kept), `1f7450b`
+  (docs, memory, ticket close-out)
 - PRs: none (the lead opens it)
 - Files: `src/Services/ShoppingCart.API/Features/Carts/{ApplyCoupon.cs,Checkout/CheckoutDto.cs}`,
   `src/Services/Mango.Orchestrators/{Data/SagaDbContext.cs,Repositories/SagaRepository.cs}`,
