@@ -43,7 +43,8 @@ sub-item, with each test or command in backticks:
   `Role` missing, when a host using the shared seed-user registration starts, then start throws
   `OptionsValidationException` naming the key; the values in both identity providers'
   `appsettings.json` validate. (OQ-1)
-  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   120` Mango.Infrastructure.Tests); `Passed!  - Failed:     0, Passed:    14` OpenIdentity.App.Tests. xUnit `AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey` (6 cases, asserts e.g. `SeedUsers:Admin:Password is required.`), `ValidateAsync_When_TheIdentityProvidersSeedAccounts_Then_SeedUsersPass`, `AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_StartThrows`.
+  - Evidence: `dotnet test MangoAspire.sln` after the code-review fixes -> 1,034 passed, 0 failed (`Passed!  - Failed:     0, Passed:   120` Mango.Infrastructure.Tests); `Passed!  - Failed:     0, Passed:    14` OpenIdentity.App.Tests. xUnit `AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey` (asserts e.g. `SeedUsers:Admin:Role is required.`), `ValidateAsync_When_TheIdentityProvidersSeedAccounts_Then_SeedUsersPass`.
+  - Amended by BUGHUNT-001 (`specs/bughunt-review-fixes/` AC-8), 2026-12-11: `Password` is no longer required. The seed passwords moved to each provider's `appsettings.Development.json`, and both seeders skip an account without one, so start must not refuse it. xUnit `AddSeedUsersOptions_When_AnAccountPasswordIsMissing_Then_ValidationPasses`, `AddOpenIdentitySeedOptions_When_ASeedAccountPasswordIsMissing_Then_ValidationPasses`.
 - [x] AC-8: Given OpenIdentity.App with `OpenIddict:Clients:MangoWeb:ClientSecret` or
   `OpenIddict:Clients:MangoServices:ClientSecret` missing, or a redirect or post-logout URI that is
   not an absolute `http`/`https` URL, when the host starts, then start throws

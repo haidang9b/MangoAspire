@@ -208,9 +208,10 @@ merges into the cart that won.
 looks every `SweepInterval` for sagas that have waited in `Started`, `OrderCreated`,
 `StockReserved` or `CompletingOrder` for longer than `Timeout` (by `updated_date`, oldest first, at
 most `BatchSize` per sweep) and hands each to `ICheckoutSagaOrchestrator.TimeOutAsync` in its own
-DI scope. Typical causes are a command that was dead-lettered (a zero-total coupon rejected by
-Payments' validation, a database outage longer than the consumer's transient retries) or an outbox
-row that ended `Failed`.
+DI scope. Typical causes are a command that was dead-lettered (a message its handler cannot
+process, or a database outage longer than the consumer's transient retries) or an outbox row that
+ended `Failed`. A zero-total payment no longer dead-letters: since #68 Payments answers it with
+`PaymentFailedEvent`.
 
 **It sweeps only after the orchestrator's consumer has been consuming without a break for a whole
 `Timeout`** (`IEventBusConsumerStatus.ConsumingSince`, reset whenever the consumer channel closes).
