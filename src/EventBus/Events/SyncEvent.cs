@@ -15,4 +15,4 @@ public interface ISyncData
 /// <param name="IsDeleted">The row was removed at the source.</param>
 /// <param name="Data">The row's state after the change.</param>
 public record SyncEvent<TData>(Guid Epoch, long Revision, bool IsDeleted, TData Data) : IntegrationEvent
-    where TData : ISyncData;
+    where TData : class, ISyncData;
