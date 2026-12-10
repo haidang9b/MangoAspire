@@ -20,6 +20,14 @@ interface CheckoutFormData {
     expiryMonthYear: string;
 }
 
+/**
+ * `yyyy-MM-ddTHH:mm` in the browser's time zone: what a datetime-local input shows and returns.
+ * `toISOString()` alone gives UTC wall time, which the input would show as local time.
+ */
+function toDateTimeLocalValue(date: Date): string {
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export function CheckoutPage() {
     const { user } = useAuth();
     const { cart, isLoading, refresh } = useCart();
@@ -47,7 +55,9 @@ export function CheckoutPage() {
             lastName: user?.profile.family_name || user?.profile.name?.split(' ').slice(1).join(' ') || '',
             email: user?.profile.email || '',
             phone: '',
-            pickupDate: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
+            // A quarter of an hour past the 1-hour minimum, so the default still passes validation
+            // once the rest of the form has been filled in.
+            pickupDate: toDateTimeLocalValue(new Date(Date.now() + 4500000)),
             cardNumber: '',
             cvv: '',
             expiryMonthYear: '',
@@ -79,6 +89,8 @@ export function CheckoutPage() {
         try {
             const request: CheckoutRequest = {
                 ...data,
+                // The input holds local wall time without an offset; send the instant it means.
+                pickupDate: new Date(data.pickupDate).toISOString(),
                 couponCode: cart.cartHeader.couponCode || '',
                 discountTotal: cart.cartHeader.discountTotal,
                 orderTotal: cart.cartHeader.orderTotal,
