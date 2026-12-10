@@ -1,12 +1,14 @@
 import { useSearchParams } from "react-router-dom";
-import { DEFAULT_PAGE_SIZE } from '@/constants';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@/constants';
 
 export const useProductsSearchParams = () => {
     const [searchParams, setSearchParams] = useSearchParams();
 
     const selectedType = searchParams.get('type') ? Number(searchParams.get('type')) : undefined;
     const pageIndex = Math.max(1, Number(searchParams.get('page')) || 1);
-    const pageSize = Number(searchParams.get('size')) || DEFAULT_PAGE_SIZE;
+    // Clamped like the API's page size, so the page count below matches the rows it returns.
+    const requestedSize = Math.trunc(Number(searchParams.get('size'))) || DEFAULT_PAGE_SIZE;
+    const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, requestedSize));
     const search = searchParams.get('search') || '';
 
     const updateParams = (updates: Record<string, string | number | undefined>) => {
