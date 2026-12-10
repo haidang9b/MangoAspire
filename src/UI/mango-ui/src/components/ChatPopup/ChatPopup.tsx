@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/hooks';
 import { useTranslation } from 'react-i18next';
@@ -23,10 +23,60 @@ function TypingIndicator() {
     );
 }
 
+interface ChatMessageRowProps {
+    msg: ChatMessage;
+    /** The assistant reply that is still waiting for its first chunk. */
+    isPending: boolean;
+}
+
+/**
+ * One message. Memoized: a streamed chunk replaces only its own message object and typing changes
+ * none, so the other rows skip re-rendering and re-formatting their timestamps.
+ */
+const ChatMessageRow = memo(function ChatMessageRow({ msg, isPending }: ChatMessageRowProps) {
+    const { t, i18n } = useTranslation();
+
+    const formatMessageTime = (dateString: string) => {
+        const date = new Date(dateString);
+        const now = new Date();
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+
+        const timeStr = date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+
+        if (date.toDateString() === now.toDateString()) {
+            return timeStr;
+        } else if (date.toDateString() === yesterday.toDateString()) {
+            return t('chat.yesterday', { time: timeStr });
+        } else {
+            const dateOptions: Intl.DateTimeFormatOptions = {
+                month: 'short',
+                day: 'numeric',
+                year: now.getFullYear() !== date.getFullYear() ? 'numeric' : undefined
+            };
+            return t('chat.dateTime', { date: date.toLocaleDateString(i18n.language, dateOptions), time: timeStr });
+        }
+    };
+
+    return (
+        <div className={`chat-msg chat-msg--${msg.role.toLowerCase()}`}>
+            <div className={`chat-msg__bubble${isPending ? ' chat-msg__bubble--typing' : ''}`}>
+                {isPending ? <TypingIndicator /> : msg.content}
+            </div>
+            {/* A timestamp on a reply that has not arrived yet is noise. */}
+            {!isPending && (
+                <span className="chat-msg__time">
+                    {formatMessageTime(msg.createdAt)}
+                </span>
+            )}
+        </div>
+    );
+});
+
 export function ChatPopup() {
     const { chat: chatService } = useApi();
     const { user } = useAuth();
-    const { t, i18n } = useTranslation();
+    const { t } = useTranslation();
     const isAuthenticated = !!user;
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -119,28 +169,6 @@ export function ChatPopup() {
         setIsLoading(false);
     };
 
-    const formatMessageTime = (dateString: string) => {
-        const date = new Date(dateString);
-        const now = new Date();
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-
-        const timeStr = date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
-
-        if (date.toDateString() === now.toDateString()) {
-            return timeStr;
-        } else if (date.toDateString() === yesterday.toDateString()) {
-            return t('chat.yesterday', { time: timeStr });
-        } else {
-            const dateOptions: Intl.DateTimeFormatOptions = {
-                month: 'short',
-                day: 'numeric',
-                year: now.getFullYear() !== date.getFullYear() ? 'numeric' : undefined
-            };
-            return t('chat.dateTime', { date: date.toLocaleDateString(i18n.language, dateOptions), time: timeStr });
-        }
-    };
-
     if (!isAuthenticated) return null;
 
     return (
@@ -179,19 +207,7 @@ export function ChatPopup() {
                                 && !msg.content
                                 && index === messages.length - 1;
 
-                            return (
-                                <div key={msg.id} className={`chat-msg chat-msg--${msg.role.toLowerCase()}`}>
-                                    <div className={`chat-msg__bubble${isPending ? ' chat-msg__bubble--typing' : ''}`}>
-                                        {isPending ? <TypingIndicator /> : msg.content}
-                                    </div>
-                                    {/* A timestamp on a reply that has not arrived yet is noise. */}
-                                    {!isPending && (
-                                        <span className="chat-msg__time">
-                                            {formatMessageTime(msg.createdAt)}
-                                        </span>
-                                    )}
-                                </div>
-                            );
+                            return <ChatMessageRow key={msg.id} msg={msg} isPending={isPending} />;
                         })}
                         <div ref={messagesEndRef} />
                     </div>
