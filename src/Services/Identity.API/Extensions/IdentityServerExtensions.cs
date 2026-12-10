@@ -14,7 +14,8 @@ public static class IdentityServerExtensions
     public static IServiceCollection AddIdentityServerConfiguration(
         this IServiceCollection services, IConfiguration configuration)
     {
-        // Validated when the host starts, so a seed account is never created without a password.
+        // Validated when the host starts. The password is optional: DBInitializer skips an account
+        // without one, with a warning, until an operator sets it.
         services.AddSeedUsersOptions(configuration);
 
         services.AddScoped<IDBInitializer, DBInitializer>();

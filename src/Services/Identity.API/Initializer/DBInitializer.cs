@@ -31,14 +31,16 @@ public class DBInitializer : IDBInitializer
         var admin = _seedUsers.Admin;
         var customer = _seedUsers.Customer;
 
-        if (await _roleManager.FindByNameAsync(admin.Role) == null)
+        // Every start creates whatever is missing, so an account skipped for want of a password is
+        // created once an operator sets one. Returning as soon as the Admin role existed never did.
+        if (!await _roleManager.RoleExistsAsync(admin.Role))
         {
             await _roleManager.CreateAsync(new IdentityRole(admin.Role));
-            await _roleManager.CreateAsync(new IdentityRole(customer.Role));
         }
-        else
+
+        if (!await _roleManager.RoleExistsAsync(customer.Role))
         {
-            return;
+            await _roleManager.CreateAsync(new IdentityRole(customer.Role));
         }
 
         await CreateSeedUserAsync(admin, nameof(SeedUsersOptions.Admin));
@@ -47,6 +49,12 @@ public class DBInitializer : IDBInitializer
 
     private async Task CreateSeedUserAsync(SeedUserOptions seedUser, string account)
     {
+        // An existing account is never touched, and only a missing one warns about its password.
+        if (await _userManager.FindByNameAsync(seedUser.UserName) != null)
+        {
+            return;
+        }
+
         // The passwords live in appsettings.Development.json only (SEC-CRED-001), so elsewhere the
         // account is not created until an operator sets one.
         if (string.IsNullOrWhiteSpace(seedUser.Password))
@@ -68,7 +76,15 @@ public class DBInitializer : IDBInitializer
             LastName = seedUser.LastName
         };
 
-        await _userManager.CreateAsync(user, seedUser.Password);
+        // Now that this runs on every start, a rejected password must stop it here rather than fail
+        // obscurely in AddToRoleAsync for a user that was never saved.
+        var result = await _userManager.CreateAsync(user, seedUser.Password);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                $"Failed to create seed user '{seedUser.UserName}': {string.Join(", ", result.Errors.Select(e => e.Description))}");
+        }
+
         await _userManager.AddToRoleAsync(user, seedUser.Role);
 
         await _userManager.AddClaimsAsync(user, new Claim[]
