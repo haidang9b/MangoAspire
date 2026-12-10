@@ -1,10 +1,10 @@
 ---
 id: PERF-API-001
 kind: chore
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-10T13:31:00Z
-updatedUtc: 2026-12-10T14:10:00Z
+updatedUtc: 2026-12-10T14:21:00Z
 completedUtc: null
 tags: [performance, ef-core, migrations, rabbitmq, outbox, openiddict, logging]
 ---
@@ -76,17 +76,25 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   - [x] 6. Coupon redemption partial index + migration
   - [x] 7. OpenIddict Quartz pruning
   - [x] 8. Log volume
-- [ ] **Step 3 — Verification**
+- [x] **Step 3 — Verification**
   - [x] Affected build/lint/tests passing — `dotnet test MangoAspire.sln`: 10 projects, 1086
     passed, 0 failed; `sync-agent-harness.ps1 -Check`: OK. `dotnet format --verify-no-changes`
     exits 2 on 17 pre-existing CHARSET/FINALNEWLINE errors, none in a file this branch changed
   - [x] Zero compiler warnings (fix-warnings), if code changed — no new ones: 154 unique warnings,
     the same set as the `origin/master` baseline (0 errors)
-  - [ ] e2e run on this branch (the lead; AppHost and `tests/e2e` are not run by the implementer)
-  - [ ] Manual `EXPLAIN` on Postgres (the lead): `TryStartAsync` → BitmapOr with
-    `ix_checkout_saga_states_cart_id_lookup`; `FindStuckAsync` →
-    `ix_checkout_saga_states_status_id_updated_date`; RedeemCoupon's total count → index-only scan of
-    `ix_coupon_redemptions_coupon_id`
+  - [x] e2e run on this branch (the lead, 2026-12-10, worktree at `4632863`)
+    - Evidence: Duende (Identity.API running): `pnpm --dir tests/e2e test` -> 81 passed (2.6m), 0 failed.
+    - Evidence: OpenIddict (`dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj -- --IdentityType OpenIddict`,
+      OpenIdentity.App running, so the Quartz wiring started cleanly): `pnpm --dir tests/e2e test` -> 81 passed (2.9m), 0 failed.
+    - Evidence: RabbitMQ dead-letter queue counts unchanged before and after both runs (carts 10,
+      chatagent 10, orders 1, others 0, all pre-existing): nothing new dead-lettered.
+  - [x] Manual `EXPLAIN` on Postgres (the lead, pg18, `set enable_seqscan=off` since the tables are
+    tiny)
+    - Evidence: `TryStartAsync` shape -> BitmapOr of `ix_checkout_saga_states_source_event_id` and
+      `ix_checkout_saga_states_cart_id_lookup`.
+    - Evidence: `FindStuckAsync` shape -> Bitmap Index Scan on `ix_checkout_saga_states_status_id_updated_date`.
+    - Evidence: `GetCheckoutHealth` group-by -> Index Only Scan on `ix_checkout_saga_states_status_id_updated_date`.
+    - Evidence: RedeemCoupon live-use count -> Index Only Scan on `ix_coupon_redemptions_coupon_id` (partial).
 - [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable
   - [x] Conventional commit created
@@ -243,3 +251,6 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   `specs/checkout-card-data`, a clearer saga test name, the duplicate-skip line back at Information,
   and the dead-letter follow-up above. Status back to `in_progress`: the lead completes the ticket
   after e2e and the `EXPLAIN` checks.
+- Lead checks passed (worktree at `4632863`): e2e 81/81 under both Duende and OpenIddict, no new
+  dead letters, and every new index used as planned (Step 3 evidence). Status `awaiting_approval`:
+  only the PR and merge remain (the lead opens the PR).
