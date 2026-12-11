@@ -109,19 +109,4 @@ public class RouteAuthorizationTests
         // Assert — a write route must never be opted out of AdminOnly.
         anonymous.ShouldBe(AnonymousRoutes.Order().ToList());
     }
-
-    [Fact]
-    public void MapCatalogSnapshotApi_When_Mapped_Then_OldCdcRouteAbsent()
-    {
-        // Arrange
-        var endpoints = MapEndpoints();
-
-        // Act
-        var cdcRoutes = endpoints
-            .Where(e => e.RoutePattern.RawText!.StartsWith("/api/products/cdc-snapshots", StringComparison.Ordinal))
-            .ToList();
-
-        // Assert
-        cdcRoutes.ShouldBeEmpty();
-    }
 }

@@ -62,6 +62,9 @@ public sealed class SyncEventHandler<TData, TReplica, TKey, TMapper, TDbContext>
 
         await mapper.ApplyAsync(@event.Data, replica, isNew, cancellationToken);
 
+        // Asserted again, so a mapper cannot clobber the tombstone.
+        replica.IsDeleted = @event.IsDeleted;
+
         replica.SourceEpoch = @event.Epoch;
         replica.SourceRevision = @event.Revision;
 
@@ -71,6 +74,9 @@ public sealed class SyncEventHandler<TData, TReplica, TKey, TMapper, TDbContext>
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("Applied {DataType} {SyncKey}: revision {Revision}, deleted {IsDeleted}, new {IsNew}",
+            typeof(TData).Name, @event.Data.SyncKey, @event.Revision, @event.IsDeleted, isNew);
     }
 
     private static bool IsStale(TReplica replica, SyncEvent<TData> @event)

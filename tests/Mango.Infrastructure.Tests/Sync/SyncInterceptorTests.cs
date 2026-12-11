@@ -150,6 +150,23 @@ public class SyncInterceptorTests
         (await check.OutboxMessages.AnyAsync(m => m.Id == plain.Id)).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task SaveChanges_When_SaveIsCancelled_Then_SyncOutboxEntriesAreDetached()
+    {
+        // Arrange
+        await EnsureEpochAsync();
+        await using var context = CreateContext();
+        context.Items.Add(new TestItem { Id = Guid.NewGuid(), Name = "first" });
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => context.SaveChangesAsync(cts.Token));
+
+        // Assert
+        context.ChangeTracker.Entries<OutboxMessage>().ShouldNotContain(e => e.State == EntityState.Added);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

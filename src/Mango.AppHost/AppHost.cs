@@ -28,8 +28,8 @@ var postgres = builder.AddPostgres(ResourceNames.Postgres, port: 5435, password:
     // here also stops Docker creating a throwaway anonymous volume for the image's
     // declared VOLUME.
     .WithVolume("mango-postgres-data", "/var/lib/postgresql")
-    // Stays until REFACTOR-CDC-002 contracts the schema: dev volumes may still hold the old
-    // Debezium replication slot until Products' start-up cleanup drops it, and PostgreSQL
+    // Stays until REFACTOR-CDC-002 contracts the schema: dev volumes may still hold the old logical
+    // replication slot from the removed CDC pipeline until Products' start-up cleanup drops it, and PostgreSQL
     // refuses to start with a logical slot and a lower wal_level. wal_level cannot be set
     // from SQL and postgresql.conf lives inside the data volume, so pass it as a server argument.
     .WithArgs("-c", "wal_level=logical");

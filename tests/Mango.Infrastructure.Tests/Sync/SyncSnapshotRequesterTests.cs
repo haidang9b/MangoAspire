@@ -1,5 +1,6 @@
 ﻿using Mango.Infrastructure.Sync;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using RabbitMQ.Client.Exceptions;
 using System.Collections.Concurrent;
 
@@ -27,6 +28,8 @@ public class SyncSnapshotRequesterTests
     private Exception? _failForever;
 
     private int _attempts;
+
+    private readonly LevelRecordingLogger _logger = new();
 
     private DateTimeOffset? _consumingSince;
 
@@ -153,6 +156,36 @@ public class SyncSnapshotRequesterTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_When_TenAttemptsFail_Then_LogsErrorsFromTheTenthAndKeepsRetrying()
+    {
+        // Arrange
+        _failForever = new BrokerUnreachableException(new IOException("Connection refused"));
+        using var requester = CreateRequester("carts-api", "ProductData");
+        await requester.StartAsync(CancellationToken.None);
+        await WaitForPollAsync();
+
+        // Act - eleven failed attempts, each followed by its retry delay.
+        _consumingSince = FirstPeriod;
+        _clock.Advance(PollInterval);
+        for (var i = 0; i < 11; i++)
+        {
+            var delay = await _clock.WaitForTimerAsync();
+            _clock.Advance(delay);
+        }
+
+        await _clock.WaitForTimerAsync();
+
+        // Assert - warnings for the first nine, errors from the tenth, and it is still retrying.
+        var levels = _logger.Levels.Where(l => l >= LogLevel.Warning).ToList();
+        levels.Count.ShouldBeGreaterThanOrEqualTo(11);
+        levels.Take(9).ShouldAllBe(l => l == LogLevel.Warning);
+        levels.Skip(9).ShouldAllBe(l => l == LogLevel.Error);
+        _attempts.ShouldBeGreaterThanOrEqualTo(11);
+
+        await StopAsync(requester);
+    }
+
+    [Fact]
     public void AddSync_When_CalledForTwoDataTypes_Then_RegistersOneRequesterAskingForBoth()
     {
         // Arrange
@@ -196,7 +229,7 @@ public class SyncSnapshotRequesterTests
             Options.Create(options),
             environment.Object,
             _clock,
-            NullLogger<SyncSnapshotRequester>.Instance);
+            _logger);
     }
 
     /// <summary>Waits until the requester has finished a poll and is waiting for the next one.</summary>
@@ -241,4 +274,19 @@ public class SyncSnapshotRequesterTests
 
         requester.ExecuteTask.ShouldNotBeNull().Status.ShouldBe(TaskStatus.RanToCompletion);
     }
+}
+
+/// <summary>Records the level of every entry it is given.</summary>
+internal sealed class LevelRecordingLogger : ILogger<SyncSnapshotRequester>
+{
+    private readonly ConcurrentQueue<LogLevel> _levels = new();
+
+    public IReadOnlyCollection<LogLevel> Levels => [.. _levels];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        => _levels.Enqueue(logLevel);
 }

@@ -63,6 +63,16 @@ public sealed class SyncInterceptor(SyncEpochCache epochCache, TimeProvider time
         return Task.CompletedTask;
     }
 
+    // A cancelled save raises these, not SaveChangesFailed.
+    public override void SaveChangesCanceled(DbContextEventData eventData)
+        => Discard(eventData.Context);
+
+    public override Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Discard(eventData.Context);
+        return Task.CompletedTask;
+    }
+
     // EF raises these, not SaveChangesFailed, for a DbUpdateConcurrencyException. An exception thrown
     // by a later interceptor's SavingChanges raises no hook at all, so a handler that saves again
     // after one calls DiscardPendingSyncEvents itself.

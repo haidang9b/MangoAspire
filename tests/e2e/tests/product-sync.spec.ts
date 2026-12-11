@@ -51,4 +51,8 @@ test.describe('POST /api/products/snapshots authorization (AC-8)', () => {
     test('rejects an anonymous caller with 401', async ({ gateway }) => {
         expect((await (await gateway()).post('/api/products/snapshots')).status()).toBe(401);
     });
+
+    test('no longer serves the old CDC snapshot route: 404 for an admin', async ({ gateway }) => {
+        expect((await (await gateway('admin')).post('/api/products/cdc-snapshots')).status()).toBe(404);
+    });
 });

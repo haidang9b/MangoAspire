@@ -30,6 +30,9 @@ public sealed class SyncSnapshotRequester(
     private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
+    /// <summary>Consecutive failed attempts from which every failure is logged as an error.</summary>
+    public const int ErrorAfterAttempts = 10;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         DateTimeOffset? requestedFor = null;
@@ -59,6 +62,7 @@ public sealed class SyncSnapshotRequester(
         var request = new SyncSnapshotRequestedEvent(environment.ApplicationName, [.. options.Value.DataTypes]);
         var dataTypes = string.Join(", ", request.DataTypes);
         var retryDelay = FirstRetryDelay;
+        var failures = 0;
 
         while (true)
         {
@@ -70,14 +74,16 @@ public sealed class SyncSnapshotRequester(
             }
             catch (UnroutableEventException)
             {
-                logger.LogWarning("No source has subscribed to the snapshot request for {DataTypes} yet; retrying in {Delay}s",
+                failures++;
+                logger.Log(FailureLevel(failures), "No source has subscribed to the snapshot request for {DataTypes} yet; retrying in {Delay}s",
                     dataTypes, retryDelay.TotalSeconds);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // Usually the broker is away, and the bus has already retried. Anything else is retried
                 // too: a hosted service that threw would stop the host.
-                logger.LogWarning(ex, "Could not publish the snapshot request for {DataTypes}; retrying in {Delay}s",
+                failures++;
+                logger.Log(FailureLevel(failures), ex, "Could not publish the snapshot request for {DataTypes}; retrying in {Delay}s",
                     dataTypes, retryDelay.TotalSeconds);
             }
 
@@ -85,4 +91,10 @@ public sealed class SyncSnapshotRequester(
             retryDelay = retryDelay * 2 < MaxRetryDelay ? retryDelay * 2 : MaxRetryDelay;
         }
     }
+
+    // Retrying never stops, but a source that stays away is something an operator should see. From the
+    // tenth consecutive failure on, every failure is an error (one line per 30 s at the capped delay), so
+    // the alert does not flip back to a warning between retries.
+    private static LogLevel FailureLevel(int failures)
+        => failures >= ErrorAfterAttempts ? LogLevel.Error : LogLevel.Warning;
 }

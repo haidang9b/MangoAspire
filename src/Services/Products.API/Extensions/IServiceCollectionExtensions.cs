@@ -38,10 +38,8 @@ public static class IServiceCollectionExtensions
         // Stock events are written to the outbox in the stock transaction and published after commit.
         services.AddOutbox<ProductDbContext>();
 
-        // Every save of a product or catalog type writes its SyncEvent to the outbox in the same save.
-        services.AddSyncSource<ProductDbContext>();
-
-        // Drops the old Debezium slot and publications once, after the migrations.
+        // Drops the old Debezium slot and publications after the migrations. Runs on every start and
+        // does nothing once they are gone. (AddIntegrationEvents registers the sync source.)
         services.AddHostedService<DebeziumCleanupService>();
 
         services.AddMediator(typeof(Program).Assembly);

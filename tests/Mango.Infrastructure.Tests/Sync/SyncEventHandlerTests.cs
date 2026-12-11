@@ -165,6 +165,41 @@ public class SyncEventHandlerTests
         _mapper.Calls.ShouldHaveSingleItem().IsDeleted.ShouldBe(isDeleted);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleAsync_When_MapperFlipsIsDeleted_Then_TheEventsFlagWins(bool isDeleted)
+    {
+        // Arrange
+        var id = await SeedAsync(new TestItemReplica { Name = "current", SourceEpoch = Epoch, SourceRevision = 1, IsDeleted = !isDeleted });
+        _mapper.FlipIsDeleted = true;
+
+        // Act
+        await HandleAsync(new SyncEvent<TestItemData>(Epoch, 2, isDeleted, new TestItemData(id, "changed")));
+
+        // Assert
+        (await ReadReplicaAsync(id)).IsDeleted.ShouldBe(isDeleted);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_TheConsumerIsStopping_Then_StopsWithoutWriting()
+    {
+        // Arrange
+        var id = await SeedAsync(new TestItemReplica { Name = "current", SourceEpoch = Epoch, SourceRevision = 1 });
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => HandleAsync(new SyncEvent<TestItemData>(Epoch, 2, false, new TestItemData(id, "changed")), cts.Token));
+
+        // Assert
+        _mapper.Calls.ShouldBeEmpty();
+        var replica = await ReadReplicaAsync(id);
+        replica.Name.ShouldBe("current");
+        replica.SourceRevision.ShouldBe(1);
+    }
+
     [Fact]
     public async Task HandleAsync_When_ReplicaMissingAndRevisionZero_Then_Creates()
     {
@@ -220,14 +255,14 @@ public class SyncEventHandlerTests
 
     private SyncReplicaTestDbContext CreateContext() => new(SyncReplicaTestDbContext.Options(_databaseName));
 
-    private async Task HandleAsync(SyncEvent<TestItemData> @event)
+    private async Task HandleAsync(SyncEvent<TestItemData> @event, CancellationToken cancellationToken = default)
     {
         // A fresh context per message, as the consumer's per-message scope gives.
         await using var context = CreateContext();
         var handler = new SyncEventHandler<TestItemData, TestItemReplica, Guid, TestItemReplicaMapper, SyncReplicaTestDbContext>(
             context, _mapper, NullLogger<SyncEventHandler<TestItemData, TestItemReplica, Guid, TestItemReplicaMapper, SyncReplicaTestDbContext>>.Instance);
 
-        await handler.HandleAsync(@event, CancellationToken.None);
+        await handler.HandleAsync(@event, cancellationToken);
     }
 
     private async Task<Guid> SeedAsync(TestItemReplica replica)

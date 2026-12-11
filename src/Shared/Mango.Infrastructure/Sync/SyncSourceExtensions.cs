@@ -25,7 +25,7 @@ public static class SyncSourceExtensions
         services.TryAddSingleton<SyncEpochCache>();
         services.TryAddScoped<SyncInterceptor>();
 
-        services.AddScoped<ISyncOutbox>(sp => new DbContextSyncOutbox(
+        services.TryAddScoped<ISyncOutbox>(sp => new DbContextSyncOutbox(
             sp.GetRequiredService<TDbContext>(),
             sp.GetRequiredService<SyncEpochCache>(),
             sp.GetRequiredService<TimeProvider>()));
