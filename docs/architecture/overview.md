@@ -59,6 +59,6 @@ The licence position below was settled in SEC-DEPS-003.
 A shared `ICacheManager` abstraction (`Mango.Core.Caching`) backed by .NET `HybridCache` provides a single caching entry point across services. Registered with `services.AddCacheManager()`, it is an in-process (L1) cache today; registering an `IDistributedCache` such as Redis adds the L2 tier with no change to calling code. See [Backend Services](../backend/services.md#caching) for the contract and current consumers.
 
 ## Background Synchronization
-A Change Data Capture (CDC) pipeline using **Debezium** captures and publishes changes from specific databases (like `Products` and `Identity`) to ensure eventual consistency across dependent read models without direct synchronous coupling.
+A generic sync framework publishes full-state `SyncEvent`s through the transactional outbox whenever a synced entity of `Products` changes, and each consumer keeps a local read copy ordered by revision. This gives eventual consistency across dependent read models without direct synchronous coupling. See [DATA_SYNC.md](../DATA_SYNC.md).
 
 *(For detailed logical diagrams, refer to `docs/ARCHITECTURE.md`.)*

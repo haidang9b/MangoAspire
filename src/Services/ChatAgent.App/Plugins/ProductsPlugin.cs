@@ -10,7 +10,7 @@ namespace ChatAgent.App.Plugins;
 /// Menu and store-knowledge tools, served entirely from this service's own database.
 /// </summary>
 /// <remarks>
-/// Products and categories are replicated from Products.API by Debezium CDC, so a chat
+/// Products and categories are replicated from Products.API by the sync framework, so a chat
 /// turn never blocks on a cross-service HTTP call, and search is semantic rather than a
 /// substring scan. Search goes through <see cref="IKnowledgeSearchService"/>, which uses
 /// embeddings when they are configured and Postgres full-text search when they are not.

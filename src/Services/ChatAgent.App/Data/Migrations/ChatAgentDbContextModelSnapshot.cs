@@ -19,7 +19,7 @@ namespace ChatAgent.App.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
@@ -181,9 +181,17 @@ namespace ChatAgent.App.Data.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("price");
 
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
                     b.Property<long?>("SourceLsn")
                         .HasColumnType("bigint")
                         .HasColumnName("source_lsn");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
 
                     b.Property<DateTime?>("SourceTimestamp")
                         .HasColumnType("timestamp with time zone")
@@ -221,9 +229,17 @@ namespace ChatAgent.App.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
                     b.Property<long?>("SourceLsn")
                         .HasColumnType("bigint")
                         .HasColumnName("source_lsn");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
 
                     b.Property<DateTime?>("SourceTimestamp")
                         .HasColumnType("timestamp with time zone")
@@ -237,6 +253,43 @@ namespace ChatAgent.App.Data.Migrations
                         .HasName("pk_product_categories");
 
                     b.ToTable("product_categories", (string)null);
+                });
+
+            modelBuilder.Entity("ChatAgent.App.Data.Entities.StoreSetting", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("value");
+
+                    b.Property<string>("ValueType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("value_type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_store_settings");
+
+                    b.ToTable("store_settings", (string)null);
                 });
 
             modelBuilder.Entity("ChatAgent.App.Data.Entities.VectorDocument", b =>

@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Shared\Mango.Infrastructure\Mango.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Shared\Mango.Events\Mango.Events.csproj" />
   </ItemGroup>
 
 </Project>

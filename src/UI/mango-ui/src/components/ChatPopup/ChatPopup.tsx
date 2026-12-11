@@ -1,8 +1,11 @@
 import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/hooks';
+import { useFetch, fetchFailure } from '@/hooks/useFetch';
+import { ChatDisabledError } from '@/api/chat';
+import { CACHE_KEYS } from '@/constants/cacheKeys';
 import { useTranslation } from 'react-i18next';
-import type { ChatMessage } from '@/types/chat';
+import type { ChatMessage, ChatStatus } from '@/types/chat';
 import './ChatPopup.css';
 
 /**
@@ -73,11 +76,33 @@ const ChatMessageRow = memo(function ChatMessageRow({ msg, isPending }: ChatMess
     );
 });
 
+const STATUS_POLL_MS = 60_000;
+
 export function ChatPopup() {
     const { chat: chatService } = useApi();
     const { user } = useAuth();
     const { t } = useTranslation();
     const isAuthenticated = !!user;
+    // Anonymous visitors make no status call. The bubble stays hidden until the answer is known.
+    const { data: status, reload: reloadStatus } = useFetch<ChatStatus>(
+        CACHE_KEYS.CHAT_STATUS,
+        async () => {
+            const result = await chatService.fetchChatStatus();
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'common.error');
+            return result.data;
+        },
+        { ttl: 60_000, enabled: isAuthenticated }
+    );
+
+    // ChatPopup lives at the App root, so the status would otherwise be read once per page load.
+    // Re-check it every minute while signed in; useFetch keeps the old value meanwhile (no flicker),
+    // and the bubble or the input follows the new answer.
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        const id = window.setInterval(reloadStatus, STATUS_POLL_MS);
+        return () => window.clearInterval(id);
+    }, [isAuthenticated, reloadStatus]);
+
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState('');
@@ -146,34 +171,53 @@ export function ChatPopup() {
             createdAt: new Date().toISOString()
         }]);
 
-        const result = await chatService.sendMessage(
-            { content: input },
-            (chunk) => {
-                assistantMessageContent += chunk;
+        try {
+            const result = await chatService.sendMessage(
+                { content: input },
+                (chunk) => {
+                    assistantMessageContent += chunk;
+                    setMessages(prev => prev.map(msg =>
+                        msg.id === assistantMessageId
+                            ? { ...msg, content: assistantMessageContent }
+                            : msg
+                    ));
+                }
+            );
+
+            if (result.isError) {
                 setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
-                        ? { ...msg, content: assistantMessageContent }
+                        ? { ...msg, content: t('chat.error') }
                         : msg
                 ));
             }
-        );
-
-        if (result.isError) {
+        } catch (error: unknown) {
+            if (!(error instanceof ChatDisabledError)) throw error;
             setMessages(prev => prev.map(msg =>
                 msg.id === assistantMessageId
-                    ? { ...msg, content: t('chat.error') }
+                    ? { ...msg, role: 'System', content: t('chat.disabled') }
                     : msg
             ));
+            // The cached status is stale; refetching hides the bubble.
+            reloadStatus();
+        } finally {
+            setIsLoading(false);
         }
-
-        setIsLoading(false);
     };
 
-    if (!isAuthenticated) return null;
+    const isOff = status?.enabled === false;
+    const closeWindow = () => {
+        setIsOpen(false);
+        // Drop the "turned off" notice (and the rest) so a later open starts fresh.
+        if (isOff) setMessages([]);
+    };
+
+    // An open window outlives the switch turning off, so the refusal stays readable until closed.
+    if (!isAuthenticated || (!status?.enabled && !(isOpen && isOff))) return null;
 
     return (
         <div className={`chat-popup ${isOpen ? 'chat-popup--open' : ''}`}>
-            {!isOpen && (
+            {!isOpen && !isOff && (
                 <button
                     className="chat-toggle-btn"
                     onClick={() => setIsOpen(true)}
@@ -193,7 +237,7 @@ export function ChatPopup() {
                                 <span className="chat-header__status">{t('chat.online')}</span>
                             </div>
                         </div>
-                        <button className="chat-close-btn" onClick={() => setIsOpen(false)}>✕</button>
+                        <button className="chat-close-btn" onClick={closeWindow}>✕</button>
                     </div>
 
                     <div className="chat-messages">
@@ -218,9 +262,9 @@ export function ChatPopup() {
                             placeholder={t('chat.placeholder')}
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
-                            disabled={isLoading}
+                            disabled={isLoading || isOff}
                         />
-                        <button type="submit" disabled={isLoading || !input.trim()}>
+                        <button type="submit" disabled={isLoading || isOff || !input.trim()}>
                             {isLoading ? <span className="chat-spinner" aria-label={t('chat.sending')} /> : '➤'}
                         </button>
                     </form>

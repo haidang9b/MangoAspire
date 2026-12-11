@@ -3,6 +3,7 @@ using ChatAgent.App.Data.Entities;
 using ChatAgent.App.Data.Enums;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace ChatAgent.App.Services;
 
@@ -47,10 +48,17 @@ public class VectorIndexer : IVectorIndexer
             return;
         }
 
-        // CDC is at-least-once and replays are common. Re-embedding identical text would
-        // burn tokens and briefly blank the vector for no benefit, so only invalidate when
-        // the embedded text actually moved.
+        // An event often repeats text the row already holds: a stock change, or a recreated source
+        // re-sending every row. Re-embedding identical text would burn tokens and briefly blank the
+        // vector for no benefit, so only invalidate when the embedded text actually moved.
         var contentChanged = !string.Equals(existing.Content, content, StringComparison.Ordinal);
+
+        // Nothing indexed moved (a stock-only product change, say): leave the row alone, UpdatedAt
+        // included.
+        if (!contentChanged && SameJson(existing.Metadata, metadataJson))
+        {
+            return;
+        }
 
         existing.Content = content;
         existing.Metadata = metadataJson;
@@ -86,4 +94,13 @@ public class VectorIndexer : IVectorIndexer
             _dbContext.VectorDocuments.Remove(existing);
         }
     }
+
+    /// <summary>
+    /// Compares as JSON, not as text: Postgres hands <c>jsonb</c> back with its keys reordered, its
+    /// spacing changed and its escapes undone, so the stored text never equals what was serialized.
+    /// </summary>
+    private static bool SameJson(string? stored, string? incoming)
+        => stored is null || incoming is null
+            ? stored == incoming
+            : JsonNode.DeepEquals(JsonNode.Parse(stored), JsonNode.Parse(incoming));
 }

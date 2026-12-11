@@ -6,19 +6,7 @@ This project implements an Event Bus pattern to enable asynchronous communicatio
 
 The Event Bus decouples senders (Publishers) from receivers (Subscribers) using a Publish/Subscribe model.
 
-There are **two consume models**, and they are not interchangeable:
-
-| | Classic queue — `AddSubscription` | Stream log — `AddStreamSubscription` |
-| --- | --- | --- |
-| Used for | Domain integration events (`orders.events`, `carts.events`, …) | Change data capture ([CDC.md](CDC.md)) |
-| Destination | A queue bound to an exchange | A retained, append-only log |
-| Reading | Destructive — an ack removes the message | Non-destructive — an ack advances *this* consumer's position |
-| Missed messages | Lost: a direct exchange discards anything matching no binding | Retained: read them whenever the consumer comes up |
-| Replay | Not possible | Delete the stored offset and restart |
-| Position tracked by | The broker | The service, in `cdc_stream_offsets` |
-| On handler failure | In-process retry of a transient database error or timeout, then dead-letter + ack; any other error dead-lettered at once | In-process retry, then dead-letter and advance |
-
-Domain events want dead-lettering and redelivery; they are commands about something that happened once. Read-model replication wants replay. Pick accordingly.
+Consumers read from classic queues (`AddSubscription`): an ack removes the message, and a direct exchange discards anything matching no binding. Data replication (`AddSync`, [DATA_SYNC.md](DATA_SYNC.md)) is built on this same model and repairs missed messages with snapshots.
 
 ### Architecture
 
@@ -90,8 +78,6 @@ library initiated (missed heartbeats, a broken socket), a socket or I/O error, a
 broker, or an RPC continuation timeout. The half set-up channel is disposed first. Anything else is
 not retried, because it is a configuration error or unexpected: 403 access refused, 404 not found,
 405 resource locked, 406 precondition failed, 503/530/540. Fix the cause and restart the service.
-`RabbitMqStreamConsumer` (CDC) has its own check, `rabbitmq-stream-consumer`; see
-[Stream subscribing flow](#3-stream-subscribing-flow-cdc).
 
 Once consuming, a consumer channel that closes without the bus closing it (the broker closing it,
 e.g. 406 when a delivery stayed unacknowledged past `consumer_timeout`, or a dropped connection)
@@ -116,28 +102,6 @@ compensates anything ([CHECKOUT_SAGA.md](CHECKOUT_SAGA.md#timeouts)).
 ```bash
 curl -k https://localhost:<service-port>/health   # Development only, like every ServiceDefaults endpoint
 ```
-
-### 3. Stream subscribing flow (CDC)
-
-1.  **Registration**: `AddStreamSubscription<TEvent, THandler>("mango.cdc.stream")` names a stream *queue* to read, not an exchange to bind. The stream and its bindings are declared from the broker's `definitions.json` at boot, so the log exists before any publisher or consumer does.
-2.  **Positioning (startup)**: `RabbitMqStreamConsumer` loads the last processed offset from `ICdcOffsetStore` and attaches at `offset + 1` — or at `first` if there is none, replaying the whole retained log. The start-up runs in the background. It retries, with the queue consumer's backoff, while the broker is unreachable, the connection drops, the offset read hits a transient database error, or the stream does not exist yet (`basic.consume` answered with 404, logged at Warning with the stream name); any other failure stops it. The stream is missing until the `cdc-topology` job has imported the broker definitions, which on a cold start can be after ShoppingCart.API or ChatAgent.App starts reading (BUGHUNT-001). Those services deliberately do not wait for that job: if the import fails, they keep serving and report the missing stream as `Degraded`, instead of not starting at all (only Debezium waits for it).
-3.  **Consuming**: records are processed strictly in order (a non-zero prefetch is mandatory on streams), and the position is checkpointed periodically.
-4.  **Failure**: retried in process with backoff, because a stream has no redelivery; then dead-lettered so the reader can advance.
-5.  **Shutdown**: the handler receives the consumer's stopping token. A record the shutdown interrupts is neither dead-lettered nor counted as processed, so the checkpoint stays before it and the next start reads it again (the handlers fence on the source LSN).
-
-**Health.** `AddRabbitMQEventBus` also registers a `rabbitmq-stream-consumer` health check
-(`EventBus.RabbitMQ/RabbitMqStreamConsumerHealthCheck.cs`). Like `rabbitmq-consumer`, it has no
-`live` tag, so it fails readiness on `/health` without restarting the service.
-
-| Stream consumer state | Health |
-| --- | --- |
-| The service reads no stream | `Healthy` |
-| Starting, or retrying a transient failure (including a stream that does not exist yet) | `Degraded` |
-| Every stream is read | `Healthy` |
-| Start-up failed for a reason that is not transient (e.g. access refused, no `ICdcOffsetStore`, the offsets table missing) | `Unhealthy`, with the exception; also logged at Error |
-| A stream's channel is closed, or the broker cancelled its consumer | `Unhealthy` |
-
-See [CDC.md](CDC.md) for the ordering fence that makes replay safe.
 
 ---
 
@@ -182,12 +146,12 @@ public static IHostApplicationBuilder AddIntegrationEvents(this IHostApplication
 }
 ```
 
-**RabbitMQ streams (CDC only):**
+**Data sync (replicated read copies):**
 ```csharp
 builder.AddRabbitMQEventBus(ResourceNames.EventBus)
-    .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream"); // Stream Name
+    .AddSync<ProductData, Product, Guid, ProductSyncMapper, ShoppingCartDbContext>(fromExchange: "catalog.events");
 ```
-Also register `services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();` so the consumer can persist its position.
+See [DATA_SYNC.md](DATA_SYNC.md). Generic events get routing keys built from their type arguments (`SyncEvent.ProductData`).
 
 ### 3. Settings (`appsettings.json`)
 
@@ -203,21 +167,13 @@ Configure the connection settings.
   "PrefetchCount": 20,                      // Optional; unacknowledged messages the queue consumer holds at a time
   "HandlerRetryCount": 6,                   // Optional; retries of a transient handler failure before dead-lettering (0 = off)
   "HandlerRetryBudget": "00:02:00",         // Optional; no handler retry starts (or waits) past this long after the first attempt
-  "UnroutableEvents": [ "SomeUnsubscribedEvent" ], // Optional; published events nobody subscribes to
-
-  // Optional; stream consumers only. Defaults shown.
-  "Stream": {
-    "PrefetchCount": 100,            // must be non-zero — streams reject basic.consume without it
-    "CheckpointEveryMessages": 50,
-    "CheckpointInterval": "00:00:10",
-    "HandlerRetryCount": 5
-  }
+  "UnroutableEvents": [ "SomeUnsubscribedEvent" ] // Optional; published events nobody subscribes to
 }
 ```
 
-Both sections are validated when the host starts (`ValidateOnStart` with data annotations):
-`DomainName` and `SubscriptionClientName` are required, `RetryCount` and both `HandlerRetryCount`s must be
-0 or more (`0` turns that retry off: one attempt only), both `PrefetchCount`s and `CheckpointEveryMessages` at least 1, and the three durations positive.
+The section is validated when the host starts (`ValidateOnStart` with data annotations):
+`DomainName` and `SubscriptionClientName` are required, `RetryCount` and `HandlerRetryCount` must be
+0 or more (`0` turns that retry off: one attempt only), `PrefetchCount` at least 1, and the durations positive.
 A missing or invalid value stops the service with an `OptionsValidationException` that names the key,
 for example `EventBus:SubscriptionClientName is required: the queue this service consumes from.`
 

@@ -367,7 +367,7 @@ public sealed class RabbitMQEventBus(
     };
 
     /// <summary>
-    /// True when database work (a handler, the stream reader's offset read) failed for a reason worth
+    /// True when a handler's database work failed for a reason worth
     /// trying again: the exception, or one it wraps, is a <see cref="DbException"/> its provider reports
     /// as transient (a failover, a dropped connection) or a <see cref="TimeoutException"/>. The inner
     /// exceptions are walked because EF Core wraps the provider's error, in <c>DbUpdateException</c> or,
@@ -824,7 +824,7 @@ public sealed class RabbitMQEventBus(
 
     /// <summary>
     /// Runs a handler again while it fails for a transient reason (<see cref="IsTransientHandlerFailure"/>),
-    /// up to <paramref name="retryCount"/> times with the stream consumer's backoff (1 s, 2 s, 4 s … 30 s),
+    /// up to <paramref name="retryCount"/> times with an exponential backoff (1 s, 2 s, 4 s … 30 s),
     /// so a database failover longer than EF's own retries does not dead-letter the message. A retry is
     /// made only if it would start, wait included, before <paramref name="budget"/> has passed since the
     /// first attempt: each attempt includes EF's own retries, so the count alone does not bound the time.

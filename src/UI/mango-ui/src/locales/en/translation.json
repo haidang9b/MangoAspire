@@ -248,6 +248,9 @@
       "inventory_reorder_threshold": {
         "label": "Reorder threshold",
         "error": "Must be a whole number, 0 or more."
+      },
+      "chat_enabled": {
+        "label": "Chat with the assistant"
       }
     },
     "errors": {
@@ -288,6 +291,7 @@
     "typing": "Assistant is typing",
     "sending": "Sending",
     "error": "Sorry, I encountered an error. Please try again.",
+    "disabled": "Chat is currently turned off",
     "yesterday": "Yesterday, {{time}}",
     "dateTime": "{{date}}, {{time}}"
   }

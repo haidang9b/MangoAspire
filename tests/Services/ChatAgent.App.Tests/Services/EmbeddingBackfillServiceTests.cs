@@ -6,6 +6,7 @@ using ChatAgent.App.Services;
 using ChatAgent.App.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -15,12 +16,13 @@ using System.Collections.Concurrent;
 namespace ChatAgent.App.Tests.Services;
 
 /// <summary>
-/// BUGHUNT-001: the backfill must never store a vector for text the row no longer holds.
+/// The embedding backfill pauses while chat is turned off (CHAT-SWITCH-001), and never stores a
+/// vector for text the row no longer holds (BUGHUNT-001).
 /// </summary>
 /// <remarks>
-/// The embedding call is the slow part of a pass, and CDC keeps writing while it runs. EF writes
-/// only the columns the backfill changed, so without a check a row could end with new text, the
-/// old text's vector and <c>EmbeddedAt</c> set - and never be embedded again.
+/// The embedding call is the slow part of a pass, and sync events keep arriving while it runs. EF
+/// writes only the columns the backfill changed, so without a check a row could end with new text,
+/// the old text's vector and <c>EmbeddedAt</c> set - and never be embedded again.
 /// </remarks>
 public class EmbeddingBackfillServiceTests
 {
@@ -34,6 +36,61 @@ public class EmbeddingBackfillServiceTests
 
     /// <summary>Every batch the backfill asked to embed, in order.</summary>
     private readonly ConcurrentQueue<IReadOnlyList<string>> _requests = new();
+
+    private sealed class Harness
+    {
+        public Mock<IEmbeddingService> Embedding { get; } = new();
+        public Mock<IChatAvailability> Availability { get; } = new();
+        public Mock<ILogger<EmbeddingBackfillService>> Logger { get; } = new();
+        public TestChatAgentDbContext Db { get; } = TestChatAgentDbContext.Create();
+        public EmbeddingBackfillService Service { get; }
+
+        public Harness(bool enabled)
+        {
+            Availability.Setup(x => x.IsEnabledAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => enabled);
+            SetEnabled = value => enabled = value;
+            Embedding.Setup(x => x.EmbedBatchAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyList<string> texts, CancellationToken _) =>
+                    (IReadOnlyList<ReadOnlyMemory<float>?>?)[.. texts.Select(_ => (ReadOnlyMemory<float>?)new float[Dimensions])]);
+
+            var services = new ServiceCollection()
+                .AddSingleton<ChatAgentDbContext>(Db)
+                .AddSingleton(Embedding.Object)
+                .AddSingleton(Availability.Object)
+                .BuildServiceProvider();
+            var options = Options.Create(new AIAgentConfiguration
+            {
+                Embedding = new EmbeddingOptions { DeploymentName = "d", Dimensions = Dimensions }
+            });
+            Service = new EmbeddingBackfillService(
+                services.GetRequiredService<IServiceScopeFactory>(), options, Logger.Object);
+        }
+
+        public Action<bool> SetEnabled { get; }
+
+        public async Task QueueAsync()
+        {
+            Db.VectorDocuments.Add(new VectorDocument
+            {
+                Id = Guid.NewGuid(),
+                SourceType = VectorSourceType.Product,
+                SourceId = "p-1",
+                Content = "Pho Bo",
+                UpdatedAt = DateTime.UtcNow,
+            });
+            await Db.SaveChangesAsync();
+        }
+
+        public void VerifyLogged(string message, Times times) =>
+            Logger.Verify(x => x.Log(
+                LogLevel.Information, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((v, _) => v.ToString() == message),
+                null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), times);
+    }
+
+    private const string Paused = "Chat is turned off; embedding backfill paused.";
+    private const string Resumed = "Chat is back on; embedding backfill resumed.";
 
     private EmbeddingBackfillService CreateService(ServiceProvider services)
     {
@@ -52,7 +109,15 @@ public class EmbeddingBackfillServiceTests
         => new ServiceCollection()
             .AddScoped<ChatAgentDbContext>(_ => new TestChatAgentDbContext(_dbOptions))
             .AddScoped(_ => _embeddings.Object)
+            .AddSingleton(ChatOn())
             .BuildServiceProvider();
+
+    private static IChatAvailability ChatOn()
+    {
+        var availability = new Mock<IChatAvailability>();
+        availability.Setup(x => x.IsEnabledAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        return availability.Object;
+    }
 
     private async Task<string> SeedPendingAsync(string content)
     {
@@ -92,9 +157,50 @@ public class EmbeddingBackfillServiceTests
     }
 
     [Fact]
+    public async Task RunPassAsync_When_ChatDisabled_Then_NoEmbeddingCall()
+    {
+        var h = new Harness(enabled: false);
+        await h.QueueAsync();
+
+        var embedded = await h.Service.RunPassAsync(CancellationToken.None);
+
+        embedded.ShouldBe(0);
+        h.Embedding.Verify(x => x.EmbedBatchAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+        (await h.Db.VectorDocuments.AllAsync(x => x.EmbeddedAt == null)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RunPassAsync_When_ReEnabled_Then_EmbedsQueuedRows()
+    {
+        var h = new Harness(enabled: false);
+        await h.QueueAsync();
+        await h.Service.RunPassAsync(CancellationToken.None);
+
+        h.SetEnabled(true);
+        var embedded = await h.Service.RunPassAsync(CancellationToken.None);
+
+        embedded.ShouldBe(1);
+        (await h.Db.VectorDocuments.AllAsync(x => x.EmbeddedAt != null)).ShouldBeTrue();
+        h.VerifyLogged(Paused, Times.Once());
+        h.VerifyLogged(Resumed, Times.Once());
+    }
+
+    [Fact]
+    public async Task RunPassAsync_When_StaysDisabled_Then_LogsPausedOnce()
+    {
+        var h = new Harness(enabled: false);
+
+        await h.Service.RunPassAsync(CancellationToken.None);
+        await h.Service.RunPassAsync(CancellationToken.None);
+        await h.Service.RunPassAsync(CancellationToken.None);
+
+        h.VerifyLogged(Paused, Times.Once());
+    }
+
+    [Fact]
     public async Task ExecuteAsync_When_ContentChangesWhileEmbedding_Then_TheDocumentStaysQueued()
     {
-        // Arrange - a CDC update lands while the old text is out being embedded.
+        // Arrange - a sync update lands while the old text is out being embedded.
         var sourceId = await SeedPendingAsync("Pho Bo - beef noodle soup");
         _embeddings
             .Setup(x => x.EmbedBatchAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
@@ -103,9 +209,9 @@ public class EmbeddingBackfillServiceTests
                 _requests.Enqueue(texts);
                 if (_requests.Count == 1)
                 {
-                    await using var cdc = new TestChatAgentDbContext(_dbOptions);
-                    await new VectorIndexer(cdc).UpsertAsync(VectorSourceType.Product, sourceId, "Pho Bo - now with brisket");
-                    await cdc.SaveChangesAsync();
+                    await using var handler = new TestChatAgentDbContext(_dbOptions);
+                    await new VectorIndexer(handler).UpsertAsync(VectorSourceType.Product, sourceId, "Pho Bo - now with brisket");
+                    await handler.SaveChangesAsync();
                 }
 
                 return Vectors(texts.Count);

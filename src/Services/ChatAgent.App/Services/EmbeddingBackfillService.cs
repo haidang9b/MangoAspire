@@ -1,4 +1,5 @@
 ﻿using ChatAgent.App.Data;
+using ChatAgent.App.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pgvector;
@@ -20,6 +21,9 @@ public class EmbeddingBackfillService : BackgroundService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly EmbeddingOptions _options;
     private readonly ILogger<EmbeddingBackfillService> _logger;
+
+    // Written only by the single ExecuteAsync loop (and tests), so no synchronisation is needed.
+    private bool _paused;
 
     public EmbeddingBackfillService(
         IServiceScopeFactory scopeFactory,
@@ -48,7 +52,7 @@ public class EmbeddingBackfillService : BackgroundService
             {
                 // Keep going while work remains, so a large initial ingest is not paced at
                 // one batch per interval.
-                while (await ProcessBatchAsync(stoppingToken) > 0)
+                while (await RunPassAsync(stoppingToken) > 0)
                 {
                 }
             }
@@ -70,6 +74,44 @@ public class EmbeddingBackfillService : BackgroundService
                 break;
             }
         }
+    }
+
+    /// <summary>
+    /// One batch, unless an administrator has turned chat off: then nothing is embedded, so no
+    /// provider calls are spent, and the queue simply waits. Logs once per on/off transition.
+    /// </summary>
+    /// <returns>
+    /// How many documents were embedded or left queued because their text changed meanwhile, or 0
+    /// when paused, the queue is empty or stalled.
+    /// </returns>
+    internal async Task<int> RunPassAsync(CancellationToken cancellationToken)
+    {
+        bool enabled;
+        using (var scope = _scopeFactory.CreateScope())
+        {
+            enabled = await scope.ServiceProvider
+                .GetRequiredService<IChatAvailability>()
+                .IsEnabledAsync(cancellationToken);
+        }
+
+        if (!enabled)
+        {
+            if (!_paused)
+            {
+                _paused = true;
+                _logger.LogInformation("Chat is turned off; embedding backfill paused.");
+            }
+
+            return 0;
+        }
+
+        if (_paused)
+        {
+            _paused = false;
+            _logger.LogInformation("Chat is back on; embedding backfill resumed.");
+        }
+
+        return await ProcessBatchAsync(cancellationToken);
     }
 
     /// <returns>
@@ -132,7 +174,7 @@ public class EmbeddingBackfillService : BackgroundService
             return 0;
         }
 
-        // The embedding call is slow, and a CDC update may have replaced a row's text during it.
+        // The embedding call is slow, and a sync update may have replaced a row's text during it.
         // UpdatedAt is a concurrency token, so such a row fails its UPDATE instead of keeping the old
         // text's vector with EmbeddedAt set, which would never be retried (BUGHUNT-001). It is
         // dropped from the save and stays queued; everything else is saved.

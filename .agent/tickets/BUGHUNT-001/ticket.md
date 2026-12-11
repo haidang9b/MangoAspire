@@ -122,7 +122,9 @@ the second BugHunter review reporting no open finding.
 - D3: transient handler failures are retried in the bus (`HandlerRetryCount` 6,
   `HandlerRetryBudget` 2 min, no retry starts or waits past the budget); a broker-closed consumer
   channel is re-subscribed. The CDC consumers do not wait for the topology import; they retry a
-  missing stream (a failing import must not stop the cart or the chat agent).
+  missing stream (a failing import must not stop the cart or the chat agent). The stream half is
+  superseded: master removed the stream consumer and Debezium in REFACTOR-CDC-001 (#84), merged
+  into this branch 2026-12-11; AC-10 and part of AC-35 are marked superseded.
 - D4: `CheckoutAsync` is not a write tool (it places no order); `EnabledWriteTools` is null by default
   and `DefaultEnabledWriteTools` applies only when it is unset.
 - D5: Mango.Web Logout validates its antiforgery token while signed in, and otherwise requires a
@@ -176,3 +178,11 @@ the second BugHunter review reporting no open finding.
 - Final: `dotnet test MangoAspire.sln` 1,222 passed, 0 failed; `dotnet build` 152 warnings, 0 errors;
   format, lint, SPA build, e2e typecheck and harness check clean. 29 of 43 ACs ticked with evidence;
   the other 14 need a running stack or a browser.
+- 2026-12-11: merged master (`9d110fc` REFACTOR-CDC-001 #84, `caa5235` CHAT-SWITCH-001 #86). 13
+  conflicts. Master removed the stream consumer, Debezium and `docs/CDC.md`, so our stream fixes
+  (start-up retry, `rabbitmq-stream-consumer` check, `cdc-topology` notes, `EventBus:Stream` options)
+  went with them; AC-10 and part of AC-35 are marked superseded. Kept: queue-consumer retry and
+  re-subscribe, handler retry; the backfill concurrency check alongside master's chat-off pause; both
+  sides' VectorIndexer and backfill tests in one class each. After the merge: `dotnet test` 1,268
+  passed, 0 failed; `dotnet build` 0 errors, 152 warnings; format, lint, SPA build, e2e typecheck
+  and harness check clean.

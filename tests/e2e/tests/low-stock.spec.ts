@@ -185,6 +185,10 @@ test.describe('the inventory page as an admin', () => {
     });
 });
 
+// The settings page has one row per setting; target the reorder-threshold row only.
+const thresholdRow = (page: Page, label: string) =>
+    page.locator('.settings-list').getByRole('listitem').filter({ has: page.getByLabel(label) });
+
 test.describe('the settings page as an admin', () => {
     test.use({ storageState: storageStatePath('admin') });
 
@@ -193,9 +197,9 @@ test.describe('the settings page as an admin', () => {
 
         await page.goto('/admin/settings');
         await page.getByLabel('Reorder threshold').fill(String(next));
-        await page.locator('.settings-list').getByRole('button', { name: 'Save' }).click();
+        await thresholdRow(page, 'Reorder threshold').getByRole('button', { name: 'Save' }).click();
 
-        await expect(page.locator('.settings-list').getByRole('status')).toHaveText(/Saved/);
+        await expect(thresholdRow(page, 'Reorder threshold').getByRole('status')).toHaveText(/Saved/);
         expect((await getReorderThreshold(await gateway('admin'))).value).toBe(String(next));
 
         // Within the old 60-second cache window: the inventory page must not show a stale copy.
@@ -208,9 +212,9 @@ test.describe('the settings page as an admin', () => {
 
         await page.goto('/admin/settings');
         await page.getByLabel('Reorder threshold').fill('-1');
-        await page.locator('.settings-list').getByRole('button', { name: 'Save' }).click();
+        await thresholdRow(page, 'Reorder threshold').getByRole('button', { name: 'Save' }).click();
 
-        await expect(page.locator('.settings-list').getByRole('alert')).toHaveText('Must be a whole number, 0 or more.');
+        await expect(thresholdRow(page, 'Reorder threshold').getByRole('alert')).toHaveText('Must be a whole number, 0 or more.');
         expect((await getReorderThreshold(await gateway('admin'))).value).toBe(before);
     });
 
@@ -219,9 +223,9 @@ test.describe('the settings page as an admin', () => {
         await page.getByRole('combobox', { name: 'Language' }).selectOption('vi');
 
         await page.getByLabel('Ngưỡng đặt hàng lại').fill('-1');
-        await page.locator('.settings-list').getByRole('button', { name: 'Lưu' }).click();
+        await thresholdRow(page, 'Ngưỡng đặt hàng lại').getByRole('button', { name: 'Lưu' }).click();
 
-        await expect(page.locator('.settings-list').getByRole('alert')).toHaveText('Phải là số nguyên từ 0 trở lên.');
+        await expect(thresholdRow(page, 'Ngưỡng đặt hàng lại').getByRole('alert')).toHaveText('Phải là số nguyên từ 0 trở lên.');
     });
 
     // A save that fails for another reason (network, 5xx) must not blame the value.
@@ -232,9 +236,9 @@ test.describe('the settings page as an admin', () => {
 
         await page.goto('/admin/settings');
         await page.getByLabel('Reorder threshold').fill(String(next));
-        await page.locator('.settings-list').getByRole('button', { name: 'Save' }).click();
+        await thresholdRow(page, 'Reorder threshold').getByRole('button', { name: 'Save' }).click();
 
-        await expect(page.locator('.settings-list').getByRole('alert')).toHaveText('An error occurred');
+        await expect(thresholdRow(page, 'Reorder threshold').getByRole('alert')).toHaveText('An error occurred');
     });
 });
 

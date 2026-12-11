@@ -60,7 +60,7 @@ Once the database exists, the waiting project starts, applies its migrations and
 | `value` | `varchar(500)` | Always text, normalised for its type. |
 | `value_type` | `varchar(20)` | `Text`, `Char`, `Integer`, `Decimal` or `Boolean`, stored by name. |
 
-The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`). New keys arrive with a migration, never from the UI. The table is deliberately absent from Debezium's include list, so no other service sees it.
+The `AddSettings` migration seeds `inventory.reorder_threshold = 10` (`Integer`). New keys arrive with a migration, never from the UI. The table is not a sync source, so no other service sees it.
 
 | Endpoint | Auth | Request | Response |
 | :--- | :--- | :--- | :--- |
@@ -79,7 +79,7 @@ provider (Docker Compose sets `http://identity.api:8080`). Stock levels are admi
 (`AdminOnly`: the `mango` scope and the `Admin` role), through the `/api/products` group's default
 policy; only the admin inventory page reads them (SEC-AUTH-002).
 
-The PostgreSQL container runs with `-c wal_level=logical`. Debezium's `pgoutput` plugin requires logical decoding, and `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument instead.
+The PostgreSQL container still runs with `-c wal_level=logical`, a leftover of Debezium (removed by REFACTOR-CDC-001). PostgreSQL refuses to start with an existing logical replication slot and a lower level, and an older dev volume may still hold one until Products.API's start-up cleanup drops it. REFACTOR-CDC-002 removes the setting. `wal_level` cannot be set from SQL — `postgresql.conf` lives inside the data volume, so it is passed as a server argument.
 
 ### Payments
 
@@ -107,8 +107,8 @@ Read-heavy paths sit behind `ICacheManager`, backed by `HybridCache`. Today this
 
 Note the operational consequence of the current L1-only setup: cached entries are per-instance, so eviction (including `RemoveByTagAsync`) only affects the instance that handles the call. Scaling a service out means an entry may persist on sibling instances until its TTL expires.
 
-## Change Data Capture
-To circumvent direct database joins, the `ShoppingCart` service consumes a local read-model of product details (name, price, imageUrl). This model is populated via **Debezium**, which monitors the `Products` database's write-ahead log. When a product changes, Debezium publishes an event to RabbitMQ, eventually updating the downstream cart schema.
+## Data sync
+To circumvent direct database joins, the `ShoppingCart` service consumes a local read-model of product details (name, price, imageUrl). When a product changes, Products.API's `SyncInterceptor` bumps the row's `revision` and writes a `SyncEvent<ProductData>` to its outbox in the same save; the event reaches RabbitMQ and the cart's generic handler updates the replica (`source_epoch`, `source_revision`). Synced source tables carry `revision` and `is_deleted` (soft delete), and each source database has a single-row `sync_epoch` table. See [DATA_SYNC.md](../DATA_SYNC.md).
 
 ### Handling Replication Lag
 Because the product table in `shoppingcartdb` is an eventually-consistent replica, a product can exist in `productdb` before it has been replicated downstream. `UpsertCart` therefore checks the local replica before inserting a cart detail:

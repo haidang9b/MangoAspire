@@ -245,6 +245,9 @@
       "inventory_reorder_threshold": {
         "label": "Ngưỡng đặt hàng lại",
         "error": "Phải là số nguyên từ 0 trở lên."
+      },
+      "chat_enabled": {
+        "label": "Trò chuyện với trợ lý"
       }
     },
     "errors": {
@@ -285,6 +288,7 @@
     "typing": "Trợ lý đang soạn tin",
     "sending": "Đang gửi",
     "error": "Xin lỗi, đã xảy ra lỗi. Vui lòng thử lại.",
+    "disabled": "Trò chuyện hiện đang tắt",
     "yesterday": "Hôm qua, {{time}}",
     "dateTime": "{{date}}, {{time}}"
   }

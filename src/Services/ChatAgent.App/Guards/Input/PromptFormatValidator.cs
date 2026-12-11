@@ -126,7 +126,7 @@ public static partial class PromptFormatValidator
     /// Also U+FFFD, because that is what a lone surrogate decodes to: half a character is not
     /// text, and in a typed message the replacement character only ever marks corrupted input. And
     /// noncharacters, which are never meant for interchange: U+FFFE makes Unicode normalisation
-    /// throw, so letting it through turned one stray code point into a failed turn or CDC record.
+    /// throw, so letting it through turned one stray code point into a failed turn or sync event.
     /// </para>
     /// <para>
     /// Compared as code points rather than character literals so this file stays pure ASCII.

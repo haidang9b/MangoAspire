@@ -38,7 +38,6 @@ flowchart TD
     subgraph Infrastructure["Infrastructure"]
         RabbitMQ["RabbitMQ"]
         Postgres[("PostgreSQL")]
-        Debezium["Debezium (CDC)"]
     end
 
     Web --> Gateway
@@ -61,8 +60,7 @@ flowchart TD
     Payment --> Postgres
     Chat --> Postgres
 
-    Product -.->|CDC Events| Debezium
-    Debezium -.->|Publish| RabbitMQ
+    Product -.->|Sync events via outbox| RabbitMQ
 
     Orchestrator --> RabbitMQ
     Orchestrator --> Postgres
@@ -93,13 +91,13 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 - **RabbitMQ**: The message broker, behind the `IEventBus` abstraction. Each consuming service subscribes in `builder.AddIntegrationEvents()` (`Extensions/IntegrationEventsExtensions.cs`).
 - **Integration Events**: Used for cross-service communication (e.g., `OrderCreated`, `PaymentSucceeded`).
 
-### 3. Data Synchronization (CDC)
-- **Debezium**: Captures row-level changes in the `Products` database via the `pgoutput` plugin (PostgreSQL runs with `wal_level=logical`).
+### 3. Data Synchronization
+- **Outbox-based sync framework**: a synced entity in `Products` (`ISyncSource<TData>`) publishes a full-state `SyncEvent<TData>` through the transactional outbox in the same save as the change. `SyncInterceptor` bumps a per-row `revision` and turns deletes into soft deletes.
 - **Real-Time Sync**: Updates the `ShoppingCart` and `ChatAgent` read models so product prices and names are always current without direct service-to-service calls.
-- **Replayable log, not a queue**: change records land in `mango.cdc.stream`, a retained append-only RabbitMQ stream. Each consumer reads it independently from its own stored offset, so a service can rebuild its read-model from history — and a service introduced later still gets the full past. The topology is declared from the broker's `definitions.json` at boot, so nothing is lost before a consumer exists.
-- **Ordered by source LSN**: mirror rows record the Postgres WAL position they reflect, and handlers discard any record that is not strictly newer. Without that fence a replay would overwrite newer state with older. Deletes are tombstoned rather than removed so the watermark survives.
+- **Ordered by epoch and revision**: replicas store the source epoch and revision they reflect; the generic handler discards any event that is not newer. Deletes are tombstoned so the watermark survives.
+- **Self-repairing**: each consumer requests a snapshot every time it starts consuming (start-up or broker reconnect), and admins can call `POST /api/products/snapshots`.
 - **Eventual consistency is explicit**: `UpsertCart` verifies the product exists in the local replica and throws `DataVerificationException` if it has not been replicated yet, rather than failing on a foreign key violation.
-- See [CDC.md](CDC.md) for the replay and backfill runbook.
+- See [DATA_SYNC.md](DATA_SYNC.md) for the contracts, the checklist for syncing a new object and the upgrade steps.
 
 ### 4. Caching
 - **`ICacheManager`**: A single caching abstraction (`Mango.Core.Caching`) implemented over .NET `HybridCache`, registered with `services.AddCacheManager()`.
@@ -113,13 +111,13 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 - **Entity Framework Core**: ORM for data access, using Code-First migrations. Every service migrates through one `MigrateDatabaseAsync<TDbContext>()` (`Mango.Infrastructure`), called from `Program.cs` before `Run`.
 
 ### 6. Configuration and cancellation
-- **Settings are validated at startup**: options types are registered with `AddOptions<T>()`, data annotations and `ValidateOnStart()` (`EventBus`, `EventBus:Stream`, `ServiceUrls`, `AIAgent`, `SeedUsers`, `OpenIddict:Clients`, `Outbox`, `SagaTimeout`). The shared `MigrateDatabaseAsync` runs that validation before it migrates, so a missing or malformed setting stops a service, with a message naming the key, before it touches its database.
+- **Settings are validated at startup**: options types are registered with `AddOptions<T>()`, data annotations and `ValidateOnStart()` (`EventBus`, `ServiceUrls`, `AIAgent`, `SeedUsers`, `OpenIddict:Clients`, `Outbox`, `SagaTimeout`). The shared `MigrateDatabaseAsync` runs that validation before it migrates, so a missing or malformed setting stops a service, with a message naming the key, before it touches its database.
 - **Shared resource names**: `Mango.Core.Hosting.ResourceNames` names the event-bus connection, the databases and the project resources once, for the AppHost and the services.
 - **Cancellation tokens**: event handlers receive the consumer's stopping token and every Minimal API route the request's token; both flow through the mediator to EF Core and to outbound Refit calls. The checkout runs to the end regardless, because it counts the coupon use in Coupons.API before its own commit; migrations and seeding run before `Run`, where no stopping token can fire yet, so they pass none.
 
 ### 7. AI Integration
 - **ChatAgent.App**: A dedicated service for AI-powered interactions, utilizing **Semantic Kernel** to provide intelligent responses to user queries and conversation history persistence.
-- **Local read-model, not cross-service calls**: products and categories are replicated into `chatagentdb` over Debezium CDC, so a chat turn never blocks on Products.API. Carts and coupons remain live HTTP calls because they are transactional writes.
+- **Local read-model, not cross-service calls**: products and categories are replicated into `chatagentdb` through the data-sync framework, so a chat turn never blocks on Products.API. Carts and coupons remain live HTTP calls because they are transactional writes.
 - **Retrieval**: products, categories and markdown store documents share one pgvector index. Search is semantic when embeddings are configured and Postgres full-text search when they are not — `chatagentdb` therefore runs on the `pgvector/pgvector` image.
 - **Guardrails**: a cheap relevance check runs before the agent (blocking off-topic questions and prompt injection before any tool executes), and every drafted answer is verified against the captured tool results before the customer sees it.
 - See [ChatAgent Retrieval and Guardrails](CHAT_AGENT_RAG.md).
@@ -141,7 +139,7 @@ See [Architecture Overview](architecture/overview.md#identity-provider-switch) f
 | **Coupons.API** | Discount codes & promotions | `coupondb` |
 | **Orders.API** | Order lifecycle management | `orderdb` |
 | **Payments.API** | Payment processing simulation; one payment per checkout | `paymentdb` |
-| **ChatAgent.App** | AI assistant for user queries; CDC read-model + pgvector retrieval | `chatagentdb` |
+| **ChatAgent.App** | AI assistant for user queries; synced read-model + pgvector retrieval | `chatagentdb` |
 | **Mango.Orchestrators** | Complex transaction management (Sagas) | `sagaorchestratorsdb` |
 
 > The two identity rows are alternatives, not peers — exactly one runs per launch.

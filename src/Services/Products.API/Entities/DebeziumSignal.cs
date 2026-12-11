@@ -17,7 +17,12 @@
 /// <para>
 /// Rows are written once and never read by this service; the connector consumes them.
 /// </para>
+/// <para>
+/// Kept mapped only so this ticket's migrations drop nothing that older branches still use
+/// (expand now, contract later).
+/// </para>
 /// </remarks>
+[Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
 public class DebeziumSignal
 {
     /// <summary>Arbitrary unique id. Debezium fixes the width at 42 characters.</summary>

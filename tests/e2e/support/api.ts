@@ -149,6 +149,34 @@ export async function setProductStock(api: APIRequestContext, productId: string,
     return current.stock;
 }
 
+/**
+ * Sets a product's price through `PUT /api/products` (the admin form's call), keeping every other
+ * field. Sent without a version, so it is last-write-wins. Returns the price it replaced.
+ */
+export async function setProductPrice(api: APIRequestContext, productId: string, price: number): Promise<number> {
+    const current = (await json<ResultModel<ProductDetails>>(await api.get(`/api/products/${productId}`), `GET /api/products/${productId}`)).data;
+    await json<ResultModel<boolean>>(await api.put('/api/products', {
+        data: {
+            id: current.id,
+            name: current.name,
+            price,
+            description: current.description,
+            catalogTypeId: current.catalogTypeId,
+            imageUrl: current.imageUrl,
+            stock: current.stock,
+        },
+    }), 'PUT /api/products');
+    return current.price;
+}
+
+/** The price the cart service shows for a product in the customer's cart; undefined when it is not there. */
+export async function getCartProductPrice(customer: APIRequestContext, role: Role, productId: string): Promise<number | undefined> {
+    const cart = await customer.get(`/api/carts/${oidcUser(role).profile.sub}`);
+    if (!cart.ok()) return undefined;
+    const body = (await cart.json()) as ResultModel<{ cartDetails: { productId: string; product: { price: number } }[] } | null>;
+    return body.data?.cartDetails.find(line => line.productId === productId)?.product.price;
+}
+
 /** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
 export async function emptyCart(customer: APIRequestContext, role: Role): Promise<void> {
     const userId = oidcUser(role).profile.sub;
@@ -310,6 +338,8 @@ export async function publishCartCheckedOut(
 // ── LOW-STOCK-001: store settings and stock levels (Products.API has no auth) ──────────────
 
 export const reorderThresholdKey = 'inventory.reorder_threshold';
+/** CHAT-SWITCH-001: the Boolean setting that turns chat with the assistant on or off. */
+export const chatEnabledKey = 'chat.enabled';
 
 export interface Setting {
     key: string;
@@ -357,4 +387,16 @@ export async function countProducts(api: APIRequestContext): Promise<number> {
     const result = await json<ResultModel<{ count: number }>>(
         await api.get('/api/products', { params: { pageIndex: 1, pageSize: 10 } }), 'GET /api/products');
     return result.data.count;
+}
+
+/** `GET /api/chat/status` as the caller; a raw response, so callers can assert on 401 as well as 200. */
+export function getChatStatus(api: APIRequestContext): Promise<APIResponse> {
+    return api.get('/api/chat/status');
+}
+
+/** Whether ChatAgent.App currently reports chat as on, as the signed-in caller; undefined when the call fails. */
+export async function isChatEnabled(api: APIRequestContext): Promise<boolean | undefined> {
+    const response = await getChatStatus(api);
+    if (!response.ok()) return undefined;
+    return ((await response.json()) as ResultModel<{ enabled: boolean }>).data.enabled;
 }

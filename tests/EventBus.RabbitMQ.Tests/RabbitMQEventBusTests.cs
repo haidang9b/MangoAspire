@@ -483,6 +483,33 @@ public sealed class RabbitMQEventBusTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task ProcessEvent_When_SameHandlerSubscribedFromTwoExchanges_Then_HandlerRunsOnce()
+    {
+        // Arrange - AC-13: one handler subscribed from two exchanges is one keyed registration
+        var services = new ServiceCollection();
+        var calls = new HandlerCalls();
+        services.AddSingleton(calls);
+        var builder = new TestEventBusBuilder(services);
+        builder.AddSubscription<CardPaymentRequestedTestEvent, CountingPaymentHandler>("catalog");
+        builder.AddSubscription<CardPaymentRequestedTestEvent, CountingPaymentHandler>("orders");
+        await using var provider = services.BuildServiceProvider();
+        var rabbitMQInfo = provider.GetRequiredService<IOptions<RabbitMQInfo>>();
+        using var bus = new RabbitMQEventBus(
+            _logger,
+            provider,
+            Options.Create(new EventBusOptions { SubscriptionClientName = "payments-tests", DomainName = "mango" }),
+            Options.Create(new EventBusSubscriptionInfo()),
+            rabbitMQInfo,
+            new RabbitMQTelemetry());
+
+        // Act
+        await bus.OnMessageReceived(this, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert
+        calls.Count.ShouldBe(1);
+    }
+
     private RabbitMQEventBus CreateBus(TimeProvider? timeProvider = null, int? handlerRetryCount = null, TimeSpan? handlerRetryBudget = null)
     {
         var rabbitMQInfo = new RabbitMQInfo();
@@ -569,4 +596,23 @@ public sealed record NamedTestEvent : IntegrationEvent
     public const string RoutingKey = "mango.public.named_test";
 
     public required string Name { get; init; }
+}
+
+public sealed class HandlerCalls
+{
+    public int Count { get; set; }
+}
+
+public sealed class CountingPaymentHandler(HandlerCalls calls) : IIntegrationEventHandler<CardPaymentRequestedTestEvent>
+{
+    public Task HandleAsync(CardPaymentRequestedTestEvent @event, CancellationToken cancellationToken)
+    {
+        calls.Count++;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class TestEventBusBuilder(IServiceCollection services) : IEventBusBuilder
+{
+    public IServiceCollection Services => services;
 }

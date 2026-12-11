@@ -8,11 +8,14 @@ public class ChatAgentDbContext : AppDbContextBase
 {
     public DbSet<ChatMessage> ChatMessages { get; set; }
 
-    /// <summary>Read-model replicated from Products.API by Debezium CDC.</summary>
+    /// <summary>Read-model replicated from Products.API by the sync framework.</summary>
     public DbSet<Product> Products { get; set; }
 
-    /// <summary>Read-model replicated from Products.API <c>catalog_types</c> by Debezium CDC.</summary>
+    /// <summary>Read-model replicated from Products.API <c>catalog_types</c> by the sync framework.</summary>
     public DbSet<ProductCategory> ProductCategories { get; set; }
+
+    /// <summary>Read-model replicated from Products.API store settings by the sync framework.</summary>
+    public DbSet<StoreSetting> StoreSettings { get; set; }
 
     /// <summary>Ingestion ledger for knowledge-base markdown files.</summary>
     public DbSet<KnowledgeDocument> KnowledgeDocuments { get; set; }
@@ -20,10 +23,8 @@ public class ChatAgentDbContext : AppDbContextBase
     /// <summary>Unified retrieval index over products, categories and knowledge chunks.</summary>
     public DbSet<VectorDocument> VectorDocuments { get; set; }
 
-    /// <summary>
-    /// How far this service has read into each replayable CDC stream. Delete a row to replay
-    /// that stream from the beginning.
-    /// </summary>
+    /// <summary>Unused since REFACTOR-CDC-001; still mapped until REFACTOR-CDC-002 drops the table.</summary>
+    [Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
     public DbSet<CdcStreamOffset> CdcStreamOffsets { get; set; }
 
     public ChatAgentDbContext(DbContextOptions<ChatAgentDbContext> options) : base(options)

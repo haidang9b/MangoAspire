@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace ChatAgent.App.Data.EntityTypeConfigurations;
 
+/// <summary>Maps the unused CDC offsets table until REFACTOR-CDC-002 drops it.</summary>
+[Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
 public class CdcStreamOffsetConfiguration : IEntityTypeConfiguration<CdcStreamOffset>
 {
     public void Configure(EntityTypeBuilder<CdcStreamOffset> builder)

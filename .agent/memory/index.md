@@ -29,6 +29,13 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   consumer's prefetch and transient-failure retry, consumer health checks, why outbox pruning still
   loads rows →
   `.agent/memory/domains/checkout-saga.md`
+- Syncing data between services: `ISyncSource`/`AddSync`, revision and epoch, soft deletes, snapshots and
+  the request on every consuming start, the `ExecuteUpdate` blind spot, the migration rule, why
+  `wal_level=logical` is still set →
+  `.agent/memory/domains/data-sync.md`
+- The chat on/off switch (`chat.enabled`), `IChatAvailability`, the 503 `chat_disabled` contract, `GET /api/chat/status`,
+  the embedding backfill pause, the `store_settings` replica →
+  `.agent/memory/domains/chat-agent.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
   span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
   record leaks every property, why SQL and per-command pipeline lines are not logged →

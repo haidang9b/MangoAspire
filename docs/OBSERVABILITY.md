@@ -46,7 +46,7 @@ when they are needed later.
 | `grafana` | `grafana/grafana:13.1.3` | `3000` | Dashboards over both stores |
 
 All four use `ContainerLifetime.Persistent` and named volumes, matching how `postgres`,
-`eventbus` and `debezium` are already declared, so history survives between runs.
+`postgres` and `eventbus` are already declared, so history survives between runs.
 
 ## How to run
 
@@ -93,7 +93,7 @@ rather than silently picking a default, matching how `IdentityType` is validated
 
 `3000` Grafana · `3100` Loki · `9090` Prometheus · `4317`/`4318` collector OTLP ·
 `13133` collector health. None of these collide with the existing `5435` (Postgres),
-`15672` (RabbitMQ), `8083` (Debezium) or `5173` (SPA).
+`15672` (RabbitMQ) or `5173` (SPA).
 
 ## How the services are wired
 

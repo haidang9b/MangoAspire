@@ -2,7 +2,7 @@
 
 .NET 11 + .NET Aspire microservices e-commerce platform with a React/Vite SPA.
 Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict via
-`OpenIdentity.App`), PostgreSQL, RabbitMQ, Debezium.
+`OpenIdentity.App`), PostgreSQL, RabbitMQ, outbox-based data sync (`docs/DATA_SYNC.md`).
 
 ## Source map (`src/`)
 
@@ -24,6 +24,9 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
   - Outbox: `IOutbox` → `outbox_messages` + `OutboxRelay` (`Mango.Infrastructure.Outbox`), registered
     via `AddOutbox<TDbContext>()` plus `OutboxInterceptor` on the context. Handlers in services with a
     DB enqueue instead of calling `PublishAsync` on `IEventBus`. See `docs/EVENT_BUS.md`.
+  - Data sync: `ISyncSource<TData>` / `ISyncReplica<TKey>` / `AddSyncSource` / `AddSync`
+    (`Mango.Infrastructure.Sync`) replicate one service's data to read copies in others, on top of the
+    outbox. Shared infrastructure, not a repository layer. See `.agent/memory/domains/data-sync.md`.
 - `EventBus`, `EventBus.RabbitMQ` — abstracted event bus (`IEventBus`) on RabbitMQ (the unused
   Azure Service Bus implementation was deleted in REFACTOR-VSA-001). Each consuming service
   subscribes in `builder.AddIntegrationEvents()`, `Extensions/IntegrationEventsExtensions.cs`.
@@ -67,9 +70,9 @@ All use xUnit + Moq + Shouldly.
   `Mango.Core` with `IsAspireProjectResource="false"`. Values must never change (a renamed database is
   created empty on the shared volume); `ResourceNamesTests` pins them.
 - `IIntegrationEventHandler.HandleAsync(event, CancellationToken)` gets the consumer's stopping token.
-  A stop-caused `OperationCanceledException` (also one during a queue retry wait) is neither acked
-  nor dead-lettered (queue) and neither dead-lettered nor checkpointed (stream); a handler's own
-  timeout is still a failure (the queue retries it only if a `TimeoutException` is in its chain).
+  A stop-caused `OperationCanceledException` (also one during a retry wait) is neither acked nor
+  dead-lettered; a handler's own timeout is still a failure (retried only if a `TimeoutException`
+  is in its chain).
 - Routes bind the request token. Exceptions that pass `CancellationToken.None` because they change
   something outside their transaction: the checkout route (coupon use counted in Coupons.API first),
   OpenIdentity's role-delete cache invalidation, and ChatAgent's assistant-answer save (already in

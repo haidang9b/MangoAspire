@@ -220,7 +220,7 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 ## Stock concurrency (`Products.API`)
 
 - `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin` system column: no
-  physical column and no DDL, so the Debezium `products` payload is unchanged.
+  physical column and no DDL, so the synced `ProductData` is unchanged by it.
 - `ReserveProductStock` retries a `DbUpdateConcurrencyException` (re-read, re-check, re-apply) up to 5
   times with jittered backoff, detaching tracked `Product`s at the start of every attempt. Out of
   attempts → `StockReservationFailedEvent` (normal compensation; under heavy contention this can
@@ -289,7 +289,7 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 
 ## Consumer health
 
-- `RabbitMQEventBus.StartAsync` keeps the consumer start-up task (it never faults) and records
+- `RabbitMQEventBus` (`StartAsync`) keeps the consumer start-up task (it never faults) and records
   Starting / Consuming / Failed; `rabbitmq-consumer` health check (no `live` tag: `/health` only)
   reports Degraded / Healthy / Unhealthy (also when the consumer channel is closed). Start-up is
   not awaited: it retries for ever while the failure is transient (only 320/541, library-initiated
@@ -302,9 +302,6 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   bindings. It also exposes `IEventBusConsumerStatus.ConsumingSince`
   (timestamps from the injected `TimeProvider`; reset by the channel's shutdown and the consumer's
   unregistration/shutdown). Acks go to the delivering channel.
-- `RabbitMqStreamConsumer` has the same shape since BUGHUNT-001: background start-up retrying
-  transient broker errors and transient DB errors of the offset read, and its own
-  `rabbitmq-stream-consumer` check (no `live` tag; Healthy in a service that reads no stream).
 - Queue handler retry (BUGHUNT-001): `IsTransientHandlerFailure` (a `DbException` with `IsTransient`
   or a `TimeoutException` anywhere in the inner chain) reruns the handler in a new DI scope, up to
   `EventBus:HandlerRetryCount` (default 6, waits 1–30 s, about a minute), then dead-letters. Before,

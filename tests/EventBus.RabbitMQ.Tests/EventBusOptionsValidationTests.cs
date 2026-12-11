@@ -4,8 +4,7 @@ using Microsoft.Extensions.Hosting;
 namespace EventBus.RabbitMQ.Tests;
 
 /// <summary>
-/// REFACTOR-CONFIG-001: <c>AddRabbitMQEventBus</c> validates the <c>EventBus</c> and
-/// <c>EventBus:Stream</c> settings when the host starts (PERF-API-001 added <c>EventBus:PrefetchCount</c>).
+/// REFACTOR-CONFIG-001: <c>AddRabbitMQEventBus</c> validates the <c>EventBus</c> settings when the host starts (PERF-API-001 added <c>EventBus:PrefetchCount</c>).
 /// </summary>
 public class EventBusOptionsValidationTests
 {
@@ -33,11 +32,6 @@ public class EventBusOptionsValidationTests
     [InlineData("EventBus:PrefetchCount", "0")]
     [InlineData("EventBus:HandlerRetryCount", "-1")]
     [InlineData("EventBus:HandlerRetryBudget", "00:00:00")]
-    [InlineData("EventBus:Stream:PrefetchCount", "0")]
-    [InlineData("EventBus:Stream:CheckpointEveryMessages", "0")]
-    [InlineData("EventBus:Stream:CheckpointInterval", "00:00:00")]
-    [InlineData("EventBus:Stream:CheckpointInterval", "-00:00:01")]
-    [InlineData("EventBus:Stream:HandlerRetryCount", "-1")]
     public async Task StartAsync_When_TuningValueIsOutOfRange_Then_ThrowsNamingTheKey(string key, string value)
     {
         // Arrange
@@ -60,8 +54,6 @@ public class EventBusOptionsValidationTests
         await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         // Assert
-        var stream = host.Services.GetRequiredService<IOptions<StreamConsumerOptions>>().Value;
-        stream.PrefetchCount.ShouldBe((ushort)100);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryCount.ShouldBe(6);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryBudget.ShouldBe(TimeSpan.FromMinutes(2));
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.PrefetchCount.ShouldBe((ushort)20);
