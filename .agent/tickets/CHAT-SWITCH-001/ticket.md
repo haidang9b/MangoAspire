@@ -1,7 +1,7 @@
 ---
 id: CHAT-SWITCH-001
 kind: feature
-status: blocked
+status: in_progress
 priority: normal
 createdUtc: 2026-12-10T22:00:00Z
 updatedUtc: 2026-12-10T22:30:00Z
@@ -87,10 +87,15 @@ See `specs/chat-switch/spec.md` → Design.
 ## Open Questions
 
 ## Blockers
-### blk-1 — Needs REFACTOR-CDC-001's sync framework on master (severity: medium, opened: 2026-12-10, resolved: open)
-`ISyncSource`, `ISyncReplica`, `ISyncMapper` and `AddSync` arrive with REFACTOR-CDC-001.
+### blk-1 — Needs REFACTOR-CDC-001's sync framework on master (severity: medium, opened: 2026-12-10, resolved: 2026-12-11)
+`ISyncSource`, `ISyncReplica`, `ISyncMapper` and `AddSync` arrive with REFACTOR-CDC-001. Resolved by merging the finished `refactor/REFACTOR-CDC-001-data-sync` into this branch (61c7598); this branch's PR follows REFACTOR-CDC-001's.
 
 ## Session Log
 ### 2026-12-10
 - Spec written from the approved approach A; builder check answered; owner approved ("approve").
   Implementation waits for REFACTOR-CDC-001 to merge (blk-1).
+
+### 2026-12-11
+- REFACTOR-CDC-001 finished and verified; merged into this branch (61c7598). Plan written:
+  `specs/chat-switch/plan.md` (7 tasks). Executing subagent-driven, as the owner asked for the
+  remaining work to be completed without them.
