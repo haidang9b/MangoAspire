@@ -1,4 +1,4 @@
-using ChatAgent.App.Data.Entities;
+﻿using ChatAgent.App.Data.Entities;
 using Mango.Events.Settings;
 using Mango.Infrastructure.Sync;
 

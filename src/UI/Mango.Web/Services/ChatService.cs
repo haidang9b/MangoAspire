@@ -1,6 +1,7 @@
 ﻿using Mango.Core.Pagination;
 using Mango.Web.Models;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Mango.Web.Services;
@@ -16,7 +17,9 @@ public class ChatService
         _httpClient = httpClient;
     }
 
-    public async IAsyncEnumerable<PromptResponse> SendPromptAsync(PromptRequest promptRequest)
+    public async IAsyncEnumerable<PromptResponse> SendPromptAsync(
+        PromptRequest promptRequest,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat")
         {
@@ -24,7 +27,7 @@ public class ChatService
         };
 
 
-        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
         if (response.StatusCode == HttpStatusCode.ServiceUnavailable && await IsChatDisabledAsync(response))
         {
@@ -39,7 +42,7 @@ public class ChatService
         var stream = await response.Content.ReadAsStreamAsync();
         using var reader = new StreamReader(stream);
 
-        while (await reader.ReadLineAsync() is { } line)
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line))
             {

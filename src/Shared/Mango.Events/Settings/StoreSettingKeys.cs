@@ -1,4 +1,4 @@
-namespace Mango.Events.Settings;
+﻿namespace Mango.Events.Settings;
 
 /// <summary>
 /// Keys of the settings that cross services, shared by the publisher (Products.API) and its consumers.

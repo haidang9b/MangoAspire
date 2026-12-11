@@ -1,4 +1,4 @@
-using EventBus.Events;
+﻿using EventBus.Events;
 using System.Text.Json.Serialization;
 
 namespace Mango.Events.Settings;

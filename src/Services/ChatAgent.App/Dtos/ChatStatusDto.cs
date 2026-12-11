@@ -1,4 +1,4 @@
-namespace ChatAgent.App.Dtos;
+﻿namespace ChatAgent.App.Dtos;
 
 public class ChatStatusDto
 {

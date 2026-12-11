@@ -32,7 +32,7 @@ public static class ChatRoute
         // After the rate limiter: a refused send still uses a permit.
         .AddEndpointFilter<ChatAvailabilityFilter>();
 
-        // Not rate limited: the widget polls it to decide whether to show the input.
+        // Not rate limited: the SPA re-checks it every 60 s to decide whether to show the input.
         group.MapGet("/chat/status", GetChatStatus)
         .WithName("GetChatStatus")
         .RequireAuthorization("ApiScope");

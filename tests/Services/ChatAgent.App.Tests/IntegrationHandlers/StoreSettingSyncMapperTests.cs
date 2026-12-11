@@ -1,4 +1,4 @@
-using ChatAgent.App.Data;
+﻿using ChatAgent.App.Data;
 using ChatAgent.App.Data.Entities;
 using ChatAgent.App.IntegrationHandlers;
 using EventBus.Events;

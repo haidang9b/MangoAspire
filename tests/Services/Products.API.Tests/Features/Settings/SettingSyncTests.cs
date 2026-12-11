@@ -1,4 +1,4 @@
-using EventBus.Events;
+﻿using EventBus.Events;
 using Mango.Core.Exceptions;
 using Mango.Events.Settings;
 using Mango.Infrastructure.Outbox;
