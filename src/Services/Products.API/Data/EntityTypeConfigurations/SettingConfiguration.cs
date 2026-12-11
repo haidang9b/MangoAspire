@@ -5,7 +5,7 @@ using System.Globalization;
 namespace Products.API.Data.EntityTypeConfigurations;
 
 /// <remarks>
-/// <c>settings</c> is local configuration, not catalogue data, and no other service consumes it.
+/// <c>settings</c> is a sync source: ChatAgent.App consumes it (the <c>chat.enabled</c> switch).
 /// </remarks>
 public class SettingConfiguration : IEntityTypeConfiguration<Setting>
 {
@@ -26,11 +26,18 @@ public class SettingConfiguration : IEntityTypeConfiguration<Setting>
             .HasConversion<string>()
             .HasMaxLength(20);
 
-        builder.HasData(new Setting
-        {
-            Key = SettingKeys.ReorderThreshold,
-            Value = SettingKeys.DefaultReorderThreshold.ToString(CultureInfo.InvariantCulture),
-            ValueType = SettingValueType.Integer
-        });
+        builder.HasData(
+            new Setting
+            {
+                Key = SettingKeys.ReorderThreshold,
+                Value = SettingKeys.DefaultReorderThreshold.ToString(CultureInfo.InvariantCulture),
+                ValueType = SettingValueType.Integer
+            },
+            new Setting
+            {
+                Key = SettingKeys.ChatEnabled,
+                Value = "true",
+                ValueType = SettingValueType.Boolean
+            });
     }
 }

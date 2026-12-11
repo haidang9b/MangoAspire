@@ -814,6 +814,18 @@ namespace Mango.Services.Products.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("key");
 
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_deleted");
+
+                    b.Property<long>("Revision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("revision");
+
                     b.Property<string>("Value")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -835,8 +847,18 @@ namespace Mango.Services.Products.Data.Migrations
                         new
                         {
                             Key = "inventory.reorder_threshold",
+                            IsDeleted = false,
+                            Revision = 0L,
                             Value = "10",
                             ValueType = "Integer"
+                        },
+                        new
+                        {
+                            Key = "chat.enabled",
+                            IsDeleted = false,
+                            Revision = 0L,
+                            Value = "true",
+                            ValueType = "Boolean"
                         });
                 });
 
