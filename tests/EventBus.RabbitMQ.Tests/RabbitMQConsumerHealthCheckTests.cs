@@ -260,22 +260,38 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         using var bus = CreateBus();
         await bus.StartAsync(CancellationToken.None);
         await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var startup = bus.ConsumerStartupTask;
+        _clock.Advance(TimeSpan.FromMinutes(5));
 
-        // Act - also a broker close that races the stop.
+        // Act - our own close while consuming (as Dispose does), the stop, and a broker close racing it.
+        _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+            new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
+        var afterOwnClose = bus.ConsumingSince;
         await bus.StopAsync(CancellationToken.None);
         _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
             new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
-        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
 
-        // Assert
+        // Assert - no restart began: a restart replaces the start-up task, sets the state to Starting
+        // and drops the old channel before it creates a new one.
+        bus.ConsumerStartupTask.ShouldBeSameAs(startup);
+        bus.ConsumerStartup.State.ShouldBe(ConsumerStartupState.Consuming);
+        _channel.Verify(c => c.DisposeAsync(), Times.Never);
         _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Once);
+        // Even our own close ends the consuming period (the shutdown handler's reset): it starts again
+        // at the next read, here with the channel still open.
+        afterOwnClose.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
     }
 
     [Fact]
     public async Task ConsumingSince_When_ChannelShutsDownAndRecoversBetweenTwoReads_Then_StartsALaterPeriod()
     {
-        // Arrange - the channel is back (here, subscribed again) before anyone reads IsOpen; only the
-        // shutdown event shows there was a break.
+        // Arrange - the broker closes the channel and the bus subscribes again; the old period must end
+        // at the shutdown, not run on until the new channel consumes. The new channel is held back so a
+        // read can fall in between.
+        var reopening = new TaskCompletionSource<IChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connection.SetupSequence(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_channel.Object)
+            .Returns(reopening.Task);
         using var bus = CreateBus();
         await bus.StartAsync(CancellationToken.None);
         await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
@@ -285,12 +301,16 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         // Act
         _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
             new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
+        var whileSubscribing = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        reopening.SetResult(_channel.Object);
         await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
         var afterBreak = bus.ConsumingSince;
 
-        // Assert
+        // Assert - the break shows at once, and the new period starts when it consumes again.
         consuming.ShouldBe(_clock.Start);
-        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
+        whileSubscribing.ShouldBeNull();
+        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(6));
     }
 
     [Fact]
