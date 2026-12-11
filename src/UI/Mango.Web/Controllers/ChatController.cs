@@ -24,13 +24,27 @@ public class ChatController : Controller
             return BadRequest("Message cannot be empty.");
         }
 
+        await using var enumerator = _chatService.SendPromptAsync(request).GetAsyncEnumerator(HttpContext.RequestAborted);
+
+        // A refusal surfaces on the first read, so peek before committing to an event stream.
+        bool hasItem;
+        try
+        {
+            hasItem = await enumerator.MoveNextAsync();
+        }
+        catch (ChatDisabledException)
+        {
+            return StatusCode(503, new { code = "chat_disabled" });
+        }
+
         Response.Headers.Append("Content-Type", "text/event-stream");
 
-        await foreach (var promptResponse in _chatService.SendPromptAsync(request))
+        while (hasItem)
         {
-            var json = System.Text.Json.JsonSerializer.Serialize(promptResponse);
+            var json = System.Text.Json.JsonSerializer.Serialize(enumerator.Current);
             await Response.WriteAsync($"data: {json}\n\n");
             await Response.Body.FlushAsync();
+            hasItem = await enumerator.MoveNextAsync();
         }
 
         return new EmptyResult();
