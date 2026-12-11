@@ -1,6 +1,9 @@
 ﻿using ChatAgent.App.Dtos;
 using ChatAgent.App.Extensions;
+using ChatAgent.App.Services.Interfaces;
 using Mango.Core.Auth;
+using Mango.Core.Domain;
+using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
 
 namespace ChatAgent.App.Routes;
@@ -25,7 +28,14 @@ public static class ChatRoute
         group.MapPost("/chat", HandleChatPrompt)
         .WithName("ChatPrompt")
         .RequireAuthorization("ApiScope")
-        .RequireRateLimiting(RateLimitingExtensions.ChatPolicyName);
+        .RequireRateLimiting(RateLimitingExtensions.ChatPolicyName)
+        // After the rate limiter: a refused send still uses a permit.
+        .AddEndpointFilter<ChatAvailabilityFilter>();
+
+        // Not rate limited: the widget polls it to decide whether to show the input.
+        group.MapGet("/chat/status", GetChatStatus)
+        .WithName("GetChatStatus")
+        .RequireAuthorization("ApiScope");
 
         group.MapGet("/chat-histories", GetChatHistory)
         .WithName("GetChatHistory")
@@ -65,6 +75,15 @@ public static class ChatRoute
             await httpContext.Response.WriteAsync(line + "\n", cancellationToken);
             await httpContext.Response.Body.FlushAsync(cancellationToken);
         }
+    }
+
+    private static async Task<IResult> GetChatStatus(
+        [FromServices] IChatAvailability availability,
+        CancellationToken cancellationToken)
+    {
+        var enabled = await availability.IsEnabledAsync(cancellationToken);
+
+        return Results.Ok(ResultModel<ChatStatusDto>.Create(new ChatStatusDto { Enabled = enabled }));
     }
 
     private static async Task<IResult> GetChatHistory(
