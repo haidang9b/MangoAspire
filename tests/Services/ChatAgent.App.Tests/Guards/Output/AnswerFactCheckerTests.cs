@@ -227,4 +227,22 @@ public class AnswerFactCheckerTests
         // Assert
         result.RuleIds.ShouldContain("ungrounded-percentage");
     }
+
+    [Theory]
+    [InlineData("Open 09:05 to 21:00", "Take 5% off.")]
+    [InlineData("Bus route 03 stops outside", "Take 3% off.")]
+    public void Check_When_PercentageMatchesOnlyAZeroPaddedNumber_Then_ReportsUngroundedPercentage(
+        string info,
+        string answer)
+    {
+        // Arrange - round 3 of BUGHUNT-001: leading zeros are skipped only for times, so the minutes
+        // of a time or a route number are not a discount.
+        var grounding = Grounding($$"""[{"Info":"{{info}}"}]""");
+
+        // Act
+        var result = CreateChecker().Check(answer, grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-percentage");
+    }
 }

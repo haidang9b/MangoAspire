@@ -142,6 +142,9 @@ internal static partial class ClaimExtractor
         var pattern = new StringBuilder();
         var previous = '\0';
         var separated = false;
+        // Only a time may skip leading zeros ("9:00" grounded by "09:00"): for anything else "5%"
+        // would be grounded by the minutes of "09:05" or by a route number "03".
+        var isTime = claim.Contains(':');
 
         foreach (var c in PromptFormatValidator.Normalise(claim))
         {
@@ -154,7 +157,7 @@ internal static partial class ClaimExtractor
             if (previous == '\0')
             {
                 pattern.Append(char.IsDigit(c)
-                    ? @"(?<![\p{L}\p{N}])(?<!\p{N}[.,])0*"
+                    ? @"(?<![\p{L}\p{N}])(?<!\p{N}[.,])" + (isTime ? "0*" : "")
                     : @"(?<![\p{L}\p{N}])");
             }
             else
