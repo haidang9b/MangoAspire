@@ -1,4 +1,5 @@
 using EventBus.Events;
+using Mango.Core.Exceptions;
 using Mango.Events.Settings;
 using Mango.Infrastructure.Outbox;
 using Mango.Infrastructure.Sync;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using Products.API.Tests.Data;
 
 namespace Products.API.Tests.Features.Settings;
 
@@ -47,6 +49,35 @@ public class SettingSyncTests
         @event.Data.Value.ShouldBe("false");
         @event.Data.ValueType.ShouldBe("Boolean");
         @event.Revision.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_SettingChangedConcurrently_Then_ThrowsDataVerificationException()
+    {
+        // Arrange: another admin saves the row after this handler read it
+        await using (var seed = CreateReaderContext())
+        {
+            await seed.Database.EnsureCreatedAsync();
+        }
+
+        await using (var epochContext = CreateReaderContext())
+        {
+            await _epochCache.EnsureAsync(epochContext);
+        }
+
+        await using var context = CreateSyncContext(new ConflictingWriteInterceptor(conflicts: 1));
+        var handler = new UpdateSetting.Command.Handler(context);
+
+        // Act
+        await Should.ThrowAsync<DataVerificationException>(() => handler.HandleAsync(
+            new UpdateSetting.Command { Key = SettingKeys.ChatEnabled, Value = "false" }, CancellationToken.None));
+
+        // Assert: no sync event is left behind, and the row is untouched
+        await using var reader = CreateReaderContext();
+        (await reader.Set<OutboxMessage>().ToListAsync()).ShouldBeEmpty();
+        var stored = await reader.Settings.SingleAsync(s => s.Key == SettingKeys.ChatEnabled);
+        stored.Value.ShouldBe("true");
+        stored.Revision.ShouldBe(0);
     }
 
     [Fact]

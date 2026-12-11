@@ -838,6 +838,12 @@ namespace Mango.Services.Products.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("value_type");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Key")
                         .HasName("pk_settings");
 
@@ -850,7 +856,8 @@ namespace Mango.Services.Products.Data.Migrations
                             IsDeleted = false,
                             Revision = 0L,
                             Value = "10",
-                            ValueType = "Integer"
+                            ValueType = "Integer",
+                            Version = 0u
                         },
                         new
                         {
@@ -858,7 +865,8 @@ namespace Mango.Services.Products.Data.Migrations
                             IsDeleted = false,
                             Revision = 0L,
                             Value = "true",
-                            ValueType = "Boolean"
+                            ValueType = "Boolean",
+                            Version = 0u
                         });
                 });
 

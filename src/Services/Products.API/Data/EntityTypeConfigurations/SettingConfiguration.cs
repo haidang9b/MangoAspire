@@ -18,6 +18,10 @@ public class SettingConfiguration : IEntityTypeConfiguration<Setting>
         builder.Property(x => x.Key)
             .HasMaxLength(100);
 
+        // Npgsql maps a uint row version to the xmin system column: no physical column is added.
+        builder.Property(x => x.Version)
+            .IsRowVersion();
+
         builder.Property(x => x.Value)
             .IsRequired()
             .HasMaxLength(500);

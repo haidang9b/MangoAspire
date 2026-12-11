@@ -1,5 +1,6 @@
 using ChatAgent.App.Data;
 using ChatAgent.App.Services.Interfaces;
+using Mango.Events.Settings;
 using Microsoft.EntityFrameworkCore;
 
 namespace ChatAgent.App.Services;
@@ -10,14 +11,12 @@ namespace ChatAgent.App.Services;
 /// </summary>
 public class ChatAvailability(ChatAgentDbContext dbContext) : IChatAvailability
 {
-    private const string ChatEnabledKey = "chat.enabled";
-
     public async Task<bool> IsEnabledAsync(CancellationToken cancellationToken)
     {
         // The query filter hides tombstones, so a deleted row reads as missing.
         var value = await dbContext.StoreSettings
             .AsNoTracking()
-            .Where(x => x.Id == ChatEnabledKey)
+            .Where(x => x.Id == StoreSettingKeys.ChatEnabled)
             .Select(x => x.Value)
             .FirstOrDefaultAsync(cancellationToken);
 

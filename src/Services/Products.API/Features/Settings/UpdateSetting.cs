@@ -37,7 +37,17 @@ public class UpdateSetting
                 // The validator guarantees a non-null value.
                 setting.Value = Normalize(setting, request.Value!);
 
-                await dbContext.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    // Another admin saved this setting after it was read here. Refuse rather than
+                    // overwrite their change; the sync interceptor discards its event on the conflict.
+                    throw new DataVerificationException(
+                        $"Setting '{request.Key}' changed since you opened it. Reload it and try again.", ex);
+                }
 
                 return ResultModel<SettingDto>.Create(new SettingDto
                 {

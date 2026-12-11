@@ -16,6 +16,13 @@ public class Setting : ISyncSource<SettingData>
 
     public SettingValueType ValueType { get; set; }
 
+    /// <summary>
+    /// Optimistic concurrency token, mapped to PostgreSQL's <c>xmin</c> system column (see
+    /// <c>SettingConfiguration</c>). Two admins saving the same setting cannot both win; the loser
+    /// gets a <c>DbUpdateConcurrencyException</c>.
+    /// </summary>
+    public uint Version { get; set; }
+
     /// <inheritdoc />
     public long Revision { get; set; }
 
