@@ -7,8 +7,7 @@ namespace EventBus.RabbitMQ;
 /// <see cref="EventNameAttribute"/> value when present, otherwise the type name.
 /// </summary>
 /// <remarks>
-/// CDC events rely on the attribute, because their routing key is the Debezium topic name
-/// (<c>mango.public.products</c>) rather than anything derivable from the C# type.
+/// Events whose wire name must stay stable independent of the C# type name rely on the attribute.
 /// </remarks>
 internal static class EventRoutingKey
 {

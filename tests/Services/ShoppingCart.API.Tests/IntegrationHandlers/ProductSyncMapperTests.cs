@@ -1,4 +1,4 @@
-using EventBus.Events;
+﻿using EventBus.Events;
 using Mango.Events.Catalog;
 using Mango.Infrastructure.Sync;
 using Microsoft.Extensions.Logging.Abstractions;

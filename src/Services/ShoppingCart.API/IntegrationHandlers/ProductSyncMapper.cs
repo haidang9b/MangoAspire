@@ -1,4 +1,4 @@
-using Mango.Events.Catalog;
+﻿using Mango.Events.Catalog;
 using Mango.Infrastructure.Sync;
 
 namespace ShoppingCart.API.IntegrationHandlers;
