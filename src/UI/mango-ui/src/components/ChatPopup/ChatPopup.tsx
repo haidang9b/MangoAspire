@@ -193,11 +193,19 @@ export function ChatPopup() {
         setIsLoading(false);
     };
 
-    if (!isAuthenticated || !status?.enabled) return null;
+    const isOff = status?.enabled === false;
+    const closeWindow = () => {
+        setIsOpen(false);
+        // Drop the "turned off" notice (and the rest) so a later open starts fresh.
+        if (isOff) setMessages([]);
+    };
+
+    // An open window outlives the switch turning off, so the refusal stays readable until closed.
+    if (!isAuthenticated || (!status?.enabled && !(isOpen && isOff))) return null;
 
     return (
         <div className={`chat-popup ${isOpen ? 'chat-popup--open' : ''}`}>
-            {!isOpen && (
+            {!isOpen && !isOff && (
                 <button
                     className="chat-toggle-btn"
                     onClick={() => setIsOpen(true)}
@@ -217,7 +225,7 @@ export function ChatPopup() {
                                 <span className="chat-header__status">{t('chat.online')}</span>
                             </div>
                         </div>
-                        <button className="chat-close-btn" onClick={() => setIsOpen(false)}>✕</button>
+                        <button className="chat-close-btn" onClick={closeWindow}>✕</button>
                     </div>
 
                     <div className="chat-messages">
@@ -242,9 +250,9 @@ export function ChatPopup() {
                             placeholder={t('chat.placeholder')}
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
-                            disabled={isLoading}
+                            disabled={isLoading || isOff}
                         />
-                        <button type="submit" disabled={isLoading || !input.trim()}>
+                        <button type="submit" disabled={isLoading || isOff || !input.trim()}>
                             {isLoading ? <span className="chat-spinner" aria-label={t('chat.sending')} /> : '➤'}
                         </button>
                     </form>
