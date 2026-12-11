@@ -76,6 +76,8 @@ const ChatMessageRow = memo(function ChatMessageRow({ msg, isPending }: ChatMess
     );
 });
 
+const STATUS_POLL_MS = 60_000;
+
 export function ChatPopup() {
     const { chat: chatService } = useApi();
     const { user } = useAuth();
@@ -91,6 +93,16 @@ export function ChatPopup() {
         },
         { ttl: 60_000, enabled: isAuthenticated }
     );
+
+    // ChatPopup lives at the App root, so the status would otherwise be read once per page load.
+    // Re-check it every minute while signed in; useFetch keeps the old value meanwhile (no flicker),
+    // and the bubble or the input follows the new answer.
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        const id = window.setInterval(reloadStatus, STATUS_POLL_MS);
+        return () => window.clearInterval(id);
+    }, [isAuthenticated, reloadStatus]);
+
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState('');
@@ -188,9 +200,9 @@ export function ChatPopup() {
             ));
             // The cached status is stale; refetching hides the bubble.
             reloadStatus();
+        } finally {
+            setIsLoading(false);
         }
-
-        setIsLoading(false);
     };
 
     const isOff = status?.enabled === false;
