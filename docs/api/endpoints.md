@@ -168,10 +168,10 @@ Base path `/api/chat` (`ApiScope`, audience `chatagent-api`). The wire format an
 | Method | Path | Response |
 |--------|------|----------|
 | `POST` | `/api/chat` | body `{ "content": string }` (`PromptRequest`); streams the reply. Limited per customer (`429` when over the limit). |
+| `GET` | `/api/chat-histories` | `200` a page of the signed-in customer's stored messages (`pageSize`, `pageIndex`) |
 | `GET` | `/api/chat/status` | `200` `ResultModel<ChatStatusDto>`, `data` = `{ "enabled": bool }`; not rate limited |
 
 - **Chat switch (CHAT-SWITCH-001):** when an admin has turned `chat.enabled` off, `POST /api/chat` answers `503` ProblemDetails with `title` "Chat is turned off" and extension `code` `chat_disabled`, before any model call. The refused request still counts against the rate limit. `GET /api/chat/status` reports the same synced value; a missing setting reads as `enabled: true`.
 - **Status codes:** `401` without a token or with one that does not name `chatagent-api` (also for `GET /api/chat/status`); `403` without the `mango` scope.
-- **DI:** `IChatAvailability` (scoped, reads the `store_settings` replica), registered with the other ChatAgent.App services; `ChatAvailabilityFilter` is the endpoint filter on `POST /api/chat`.
 
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

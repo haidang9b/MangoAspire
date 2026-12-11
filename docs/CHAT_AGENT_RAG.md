@@ -505,14 +505,14 @@ a missing, tombstoned or unparsable row counts as **on**, so an empty replica ne
 | `POST /api/chat` | `ChatAvailabilityFilter` answers **503** ProblemDetails (`title` "Chat is turned off", extension `code` `chat_disabled`) before any model call. The rate limiter runs first, so the refused request still counts. |
 | `GET /api/chat/status` | 200 `ResultModel<{ enabled }>`; signed-in callers only (`ApiScope`), not rate limited. |
 | `EmbeddingBackfillService` | the pass (`RunPassAsync`) skips embedding and leaves the rows queued. It logs "Chat is turned off; embedding backfill paused." and "Chat is back on; embedding backfill resumed." once per transition. |
-| mango-ui `ChatPopup` | Hides the bubble while the status loads, fails or says off. A refused send shows "Chat is currently turned off" in the open window until it is closed; the input is disabled. The status is cached for 60 s. |
+| mango-ui `ChatPopup` | Hides the bubble while the status loads, fails or says off. A refused send shows "Chat is currently turned off" in the open window until it is closed; the input is disabled. It reads the status at once on a page load and re-checks every 60 s while signed in; the bubble reappears (and the input re-enables) when it turns on again. |
 | Mango.Web widget | A 503 with `code` `chat_disabled` shows "Chat is currently turned off." |
 
 Replication of knowledge-base and product text is unaffected: sync keeps running, only the embedding model
 calls pause.
 
-**Delay.** Flipping the switch reaches ChatAgent.App within seconds (outbox, then RabbitMQ). The SPA may keep
-showing the bubble for up to its 60 s status cache; the server refuses in the meantime.
+**Delay.** Flipping the switch reaches ChatAgent.App within seconds (outbox, then RabbitMQ). The SPA re-checks the status every 60 s (a page load checks at once), so it may keep
+showing the bubble for up to a minute; the server refuses in the meantime.
 
 To check the replica:
 
