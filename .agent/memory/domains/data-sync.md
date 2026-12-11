@@ -17,6 +17,8 @@ Code: `src/Shared/Mango.Infrastructure/Sync/`. Users: Products.API (source), Sho
 - Every consuming start (process start or broker reconnect) sends `SyncSnapshotRequestedEvent`
   (`SyncSnapshotRequester`, backoff 1 s doubling to 30 s). Admin `POST /api/products/snapshots` does the same on demand.
 
+- Settings are the second synced object (`Setting` -> `SettingData` -> ChatAgent `store_settings`); see `domains/chat-agent.md`.
+
 ## Gotchas
 
 - **Migration rule:** a migration that changes synced data must bump `revision` on the rows it changes, or snapshots are skipped.

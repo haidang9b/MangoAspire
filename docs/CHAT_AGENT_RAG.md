@@ -488,6 +488,38 @@ disappear during exactly the outage that removes the others. They have their own
 A soft fact-check finding also survives an unavailable reviewer: it stands on its own evidence
 and does not need the model to confirm it.
 
+## The chat switch
+
+An admin turns chat with the assistant on or off in the SPA's Settings page ("Chat with the assistant"),
+to limit AI spend. It is the Boolean setting `chat.enabled` in Products.API (seeded `"true"`), saved through
+the existing `PUT /api/settings`. Products.API publishes it as `SettingData(Key, Value, ValueType)` on
+`catalog.events`; ChatAgent.App keeps it in the `store_settings` replica (`StoreSetting`), filled by the
+same sync as products (see [DATA_SYNC.md](DATA_SYNC.md)).
+
+`IChatAvailability.IsEnabledAsync(CancellationToken)` reads the `chat.enabled` row on every call (one
+primary-key read, no cache). The value is parsed as a Boolean, case-insensitively. Only `false` means off:
+a missing, tombstoned or unparsable row counts as **on**, so an empty replica never blocks chat.
+
+| Where | While chat is off |
+|---|---|
+| `POST /api/chat` | `ChatAvailabilityFilter` answers **503** ProblemDetails (`title` "Chat is turned off", extension `code` `chat_disabled`) before any model call. The rate limiter runs first, so the refused request still counts. |
+| `GET /api/chat/status` | 200 `ResultModel<{ enabled }>`; signed-in callers only (`ApiScope`), not rate limited. |
+| `EmbeddingBackfillService` | the pass (`RunPassAsync`) skips embedding and leaves the rows queued. It logs "Chat is turned off; embedding backfill paused." and "Chat is back on; embedding backfill resumed." once per transition. |
+| mango-ui `ChatPopup` | Hides the bubble while the status loads, fails or says off. A refused send shows "Chat is currently turned off" in the open window until it is closed; the input is disabled. The status is cached for 60 s. |
+| Mango.Web widget | A 503 with `code` `chat_disabled` shows "Chat is currently turned off." |
+
+Replication of knowledge-base and product text is unaffected: sync keeps running, only the embedding model
+calls pause.
+
+**Delay.** Flipping the switch reaches ChatAgent.App within seconds (outbox, then RabbitMQ). The SPA may keep
+showing the bubble for up to its 60 s status cache; the server refuses in the meantime.
+
+To check the replica:
+
+```sql
+SELECT key, value FROM store_settings WHERE key = 'chat.enabled';
+```
+
 ## Configuration
 
 Secrets belong in user-secrets, never `appsettings.json`:

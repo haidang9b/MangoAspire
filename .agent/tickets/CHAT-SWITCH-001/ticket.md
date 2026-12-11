@@ -74,9 +74,12 @@ See `specs/chat-switch/spec.md` → Design.
 - Branch: `feat/CHAT-SWITCH-001-chat-switch` (spec only until REFACTOR-CDC-001 merges; then rebase on `master`)
 - Commits:
 - PRs:
-- Files:
-- Docs: `specs/chat-switch/`
-- Memory:
+- Files: `src/Services/Products.API` (setting, `SettingData` sync), `src/Shared/Mango.Events/Settings/`,
+  `src/Services/ChatAgent.App` (`StoreSetting`, `IChatAvailability`, `ChatAvailabilityFilter`, status route,
+  backfill pause), `src/UI/mango-ui` (`ChatPopup`, `api/chat.ts`), `src/UI/Mango.Web` widget,
+  `tests/e2e/tests/chat-switch.spec.ts`, `tests/e2e/support/api.ts`
+- Docs: `specs/chat-switch/`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/DATA_SYNC.md`
+- Memory: `.agent/memory/domains/chat-agent.md`, `.agent/memory/domains/data-sync.md`
 
 ## Decisions
 - Approach A (owner, 2026-12-10). B (ChatAgent owns the setting) splits the Settings page across
