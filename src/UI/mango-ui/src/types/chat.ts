@@ -14,3 +14,7 @@ export interface PromptRequest {
 export interface PromptResponse {
     content: string;
 }
+
+export interface ChatStatus {
+    enabled: boolean;
+}

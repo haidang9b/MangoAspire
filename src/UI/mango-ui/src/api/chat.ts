@@ -1,5 +1,5 @@
 import type { AxiosInstance } from 'axios';
-import type { ResultModel, ChatMessage, ChatMessageRole, PromptRequest, PaginatedItems } from '@/types';
+import type { ResultModel, ChatMessage, ChatStatus, ChatMessageRole, PromptRequest, PaginatedItems } from '@/types';
 import { getAccessToken, renewAccessToken } from '@/auth/accessToken';
 import { CHAT_URL } from '@/constants/urls';
 
@@ -29,7 +29,20 @@ const normalizeMessage = (msg: Record<string, unknown>): ChatMessage => ({
     createdAt: (msg.createdAt || msg.CreatedAt) as string
 });
 
+/** Thrown by sendMessage when the server refuses the message because an admin turned chat off. */
+export class ChatDisabledError extends Error {
+    constructor() {
+        super('chat_disabled');
+        this.name = 'ChatDisabledError';
+    }
+}
+
 export const createChatApi = (instance: AxiosInstance) => ({
+    fetchChatStatus: async (): Promise<ResultModel<ChatStatus>> => {
+        const response = await instance.get<ResultModel<ChatStatus>>('/api/chat/status');
+        return response.data;
+    },
+
     fetchChatHistory: async (pageSize = 20, pageIndex = 1): Promise<ResultModel<ChatMessage[]>> => {
         try {
             // Backend returns PaginatedItems<ChatMessageDto>
@@ -92,6 +105,10 @@ export const createChatApi = (instance: AxiosInstance) => ({
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
+                // Only the switch's own refusal; a 503 from the gateway has no such code.
+                if (response.status === 503 && errorData.code === 'chat_disabled') {
+                    throw new ChatDisabledError();
+                }
                 throw new Error(errorData.message || 'Failed to send message');
             }
 
@@ -149,6 +166,7 @@ export const createChatApi = (instance: AxiosInstance) => ({
 
             return { data: undefined as void, isError: false };
         } catch (error: unknown) {
+            if (error instanceof ChatDisabledError) throw error;
             const err = error as { message?: string };
             return {
                 data: undefined as void,

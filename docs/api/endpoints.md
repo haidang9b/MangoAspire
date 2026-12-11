@@ -55,7 +55,7 @@ Policy names are constants in `Mango.Core.Auth.AuthPolicies`; role names are in 
 |---|---|---|---|
 | Products.API | `GET /api/products`, `GET /api/products/{id}`, `GET /api/catalog-types` (catalog browsing before sign-in) | — | `POST`/`PUT`/`DELETE /api/products`, `GET /api/products/stock-levels`, `POST /api/products/snapshots` (`AdminOnly`, no body, 200 `ResultModel<int>` = events published; 401 anonymous, 403 non-admin); `/api/settings` (`Admin`) |
 | Coupons.API | — | `GET /api/coupons/{code}` | list, create, update, set status (`Admin`) |
-| ShoppingCart.API, ChatAgent.App | — | all business routes | — |
+| ShoppingCart.API, ChatAgent.App | — | all business routes, including `GET /api/chat/status` | — |
 | Orders.API | — | `GET /api/orders`, `GET /api/orders/{id}` | — |
 | Mango.Orchestrators | — | — | `/api/checkout-health` (`Admin`) |
 
@@ -160,5 +160,18 @@ Base path `/api/orders` (`ApiScope`); each route returns only the caller's own o
 Both answer `401` without a token or with one that does not name `orders-api`, and `403` without the `mango` scope.
 
 An `OrderItemDto` carries `productId`, `count`, and the `productName` and unit `price` the line was sold at. `productName` is `null` on a line stored without product details (orders placed before BUG-ORDER-001), whose `price` is then 0 and unknown; clients show their own placeholder rather than a price for it (see [CHECKOUT_SAGA.md](../CHECKOUT_SAGA.md#order-lines)).
+
+## ChatAgent.App
+
+Base path `/api/chat` (`ApiScope`, audience `chatagent-api`). The wire format and guardrails are in [CHAT_AGENT_RAG.md](../CHAT_AGENT_RAG.md).
+
+| Method | Path | Response |
+|--------|------|----------|
+| `POST` | `/api/chat` | body `{ "content": string }` (`PromptRequest`); streams the reply. Limited per customer (`429` when over the limit). |
+| `GET` | `/api/chat-histories` | `200` a page of the signed-in customer's stored messages (`pageSize`, `pageIndex`) |
+| `GET` | `/api/chat/status` | `200` `ResultModel<ChatStatusDto>`, `data` = `{ "enabled": bool }`; not rate limited |
+
+- **Chat switch (CHAT-SWITCH-001):** when an admin has turned `chat.enabled` off, `POST /api/chat` answers `503` ProblemDetails with `title` "Chat is turned off" and extension `code` `chat_disabled`, before any model call. The refused request still counts against the rate limit. `GET /api/chat/status` reports the same synced value; a missing setting reads as `enabled: true`.
+- **Status codes:** `401` without a token or with one that does not name `chatagent-api` (also for `GET /api/chat/status`); `403` without the `mango` scope.
 
 All routing is funneled through the `Mango.Gateway` (YARP). Front-end clients should strictly call the Gateway URLs, avoiding direct internal microservice ports.

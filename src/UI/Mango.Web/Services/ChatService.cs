@@ -1,5 +1,7 @@
 ﻿using Mango.Core.Pagination;
 using Mango.Web.Models;
+using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace Mango.Web.Services;
@@ -15,7 +17,9 @@ public class ChatService
         _httpClient = httpClient;
     }
 
-    public async IAsyncEnumerable<PromptResponse> SendPromptAsync(PromptRequest promptRequest)
+    public async IAsyncEnumerable<PromptResponse> SendPromptAsync(
+        PromptRequest promptRequest,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/chat")
         {
@@ -23,7 +27,13 @@ public class ChatService
         };
 
 
-        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.ServiceUnavailable && await IsChatDisabledAsync(response))
+        {
+            throw new ChatDisabledException();
+        }
+
         response.EnsureSuccessStatusCode();
 
         // The endpoint streams newline-delimited JSON, one PromptResponse per line.
@@ -32,7 +42,7 @@ public class ChatService
         var stream = await response.Content.ReadAsStreamAsync();
         using var reader = new StreamReader(stream);
 
-        while (await reader.ReadLineAsync() is { } line)
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line))
             {
@@ -44,6 +54,24 @@ public class ChatService
             {
                 yield return item;
             }
+        }
+    }
+
+    // A 503 only means "chat is off" when the problem body says so; a gateway 503 has no such code.
+    private static async Task<bool> IsChatDisabledAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            return problem.RootElement.ValueKind == JsonValueKind.Object
+                && problem.RootElement.EnumerateObject().Any(p =>
+                    string.Equals(p.Name, "code", StringComparison.OrdinalIgnoreCase)
+                    && p.Value.ValueKind == JsonValueKind.String
+                    && p.Value.GetString() == "chat_disabled");
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

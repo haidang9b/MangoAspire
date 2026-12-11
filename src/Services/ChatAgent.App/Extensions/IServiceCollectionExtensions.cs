@@ -86,6 +86,8 @@ public static class IServiceCollectionExtensions
         services.AddScoped<IChatHistoryRepository, ChatHistoryRepository>();
         services.AddScoped<IAgentService, AgentService>();
 
+        services.AddScoped<IChatAvailability, ChatAvailability>();
+
         services.AddRetrieval();
         services.AddGuards();
 

@@ -35,6 +35,12 @@ lost between the write and the publish.
 | Consumer service | a replica entity implementing `ISyncReplica<TKey>`, an `ISyncMapper`, one `AddSync<...>()` line, and a migration |
 | A new consumer *service* (once per service) | add its exchange to the source's `AddSyncSource(...)` list |
 
+Settings are the second synced object after products, and a small worked example of the checklist: Products.API's
+`Setting` implements `ISyncSource<SettingData>`, `SettingData(Key, Value, ValueType)` (in
+`src/Shared/Mango.Events/Settings/`) has `SyncKey => Key`, and ChatAgent.App holds the `StoreSetting` replica
+(`store_settings`, text key) with `StoreSettingSyncMapper`. ChatAgent.App reads the `chat.enabled` row to decide
+whether chat is on (see [CHAT_AGENT_RAG.md](CHAT_AGENT_RAG.md#the-chat-switch)).
+
 Checklist:
 
 1. **Data record** in `src/Shared/Mango.Events/<Area>/`: a record implementing `ISyncData` (`SyncKey` is the id as text).

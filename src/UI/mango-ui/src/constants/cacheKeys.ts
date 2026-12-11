@@ -7,4 +7,5 @@ export const CACHE_KEYS = {
     CHECKOUT_HEALTH: 'checkout-health',
     STOCK_LEVELS: 'stock-levels',
     SETTINGS: 'settings',
+    CHAT_STATUS: 'chat-status',
 } as const;

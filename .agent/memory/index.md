@@ -31,6 +31,9 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   the request on every consuming start, the `ExecuteUpdate` blind spot, the migration rule, why
   `wal_level=logical` is still set →
   `.agent/memory/domains/data-sync.md`
+- The chat on/off switch (`chat.enabled`), `IChatAvailability`, the 503 `chat_disabled` contract, `GET /api/chat/status`,
+  the embedding backfill pause, the `store_settings` replica →
+  `.agent/memory/domains/chat-agent.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
   span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
   record leaks every property, why SQL and per-command pipeline lines are not logged →

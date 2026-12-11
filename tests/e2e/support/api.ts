@@ -338,6 +338,8 @@ export async function publishCartCheckedOut(
 // ── LOW-STOCK-001: store settings and stock levels (Products.API has no auth) ──────────────
 
 export const reorderThresholdKey = 'inventory.reorder_threshold';
+/** CHAT-SWITCH-001: the Boolean setting that turns chat with the assistant on or off. */
+export const chatEnabledKey = 'chat.enabled';
 
 export interface Setting {
     key: string;
@@ -385,4 +387,16 @@ export async function countProducts(api: APIRequestContext): Promise<number> {
     const result = await json<ResultModel<{ count: number }>>(
         await api.get('/api/products', { params: { pageIndex: 1, pageSize: 10 } }), 'GET /api/products');
     return result.data.count;
+}
+
+/** `GET /api/chat/status` as the caller; a raw response, so callers can assert on 401 as well as 200. */
+export function getChatStatus(api: APIRequestContext): Promise<APIResponse> {
+    return api.get('/api/chat/status');
+}
+
+/** Whether ChatAgent.App currently reports chat as on, as the signed-in caller; undefined when the call fails. */
+export async function isChatEnabled(api: APIRequestContext): Promise<boolean | undefined> {
+    const response = await getChatStatus(api);
+    if (!response.ok()) return undefined;
+    return ((await response.json()) as ResultModel<{ enabled: boolean }>).data.enabled;
 }

@@ -2100,6 +2100,18 @@ $(document).ready(function () {
                 },
                 body: JSON.stringify({ content: message })
             }).then(response => {
+                if (response.status === 503) {
+                    return response.json().catch(() => null).then(problem => {
+                        if (problem && problem.code === 'chat_disabled') {
+                            // The empty AI bubble is the bot message; fill it with the refusal.
+                            $responseDiv.text('Chat is currently turned off.');
+                            chatMessages.scrollTop(chatMessages[0].scrollHeight);
+                            return null;
+                        }
+                        throw new Error('Chat request failed with status 503');
+                    });
+                }
+
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
 

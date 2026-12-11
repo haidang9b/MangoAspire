@@ -4,6 +4,7 @@ using ChatAgent.App.IntegrationHandlers;
 using EventBus.RabbitMQ;
 using Mango.Core.Hosting;
 using Mango.Events.Catalog;
+using Mango.Events.Settings;
 using Mango.Infrastructure.Sync;
 
 namespace ChatAgent.App.Extensions;
@@ -23,7 +24,8 @@ public static class IntegrationEventsExtensions
     {
         builder.AddRabbitMQEventBus(ResourceNames.EventBus)
             .AddSync<ProductData, Product, Guid, ProductSyncMapper, ChatAgentDbContext>("catalog.events")
-            .AddSync<CatalogTypeData, ProductCategory, int, CatalogTypeSyncMapper, ChatAgentDbContext>("catalog.events");
+            .AddSync<CatalogTypeData, ProductCategory, int, CatalogTypeSyncMapper, ChatAgentDbContext>("catalog.events")
+            .AddSync<SettingData, StoreSetting, string, StoreSettingSyncMapper, ChatAgentDbContext>("catalog.events");
 
         return builder;
     }
