@@ -73,13 +73,9 @@ services:
     build:
       context: src
       dockerfile: Services/ShoppingCart.API/Dockerfile
-    depends_on: # reads mango.cdc.stream, which cdc-topology declares
-      postgres:
-        condition: service_started
-      rabbitmq:
-        condition: service_started
-      cdc-topology:
-        condition: service_completed_successfully
+    depends_on:
+      - postgres
+      - rabbitmq
 
   orders.api:
     image: ${DOCKER_REGISTRY-}ordersapi
@@ -104,13 +100,9 @@ services:
     build:
       context: src
       dockerfile: Services/ChatAgent.App/Dockerfile
-    depends_on: # reads mango.cdc.stream, which cdc-topology declares
-      postgres:
-        condition: service_started
-      rabbitmq:
-        condition: service_started
-      cdc-topology:
-        condition: service_completed_successfully
+    depends_on:
+      - postgres
+      - rabbitmq
 
   saga.orchestrators:
     image: ${DOCKER_REGISTRY-}sagaorchestrators

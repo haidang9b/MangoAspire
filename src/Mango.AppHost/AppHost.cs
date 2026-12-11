@@ -170,10 +170,9 @@ var cdcTopology = builder.AddContainer("cdc-topology", "curlimages/curl", "8.11.
         echo "CDC topology imported: mango.cdc.stream is ready."
         """.ReplaceLineEndings("\n"));
 
-// The stream's consumers start once it exists. Otherwise, on a cold start, they could reach
-// basic.consume before the import, be refused with 404 and wait out a retry (BUGHUNT-001).
-shoppingcart.WaitForCompletion(cdcTopology);
-agentApp.WaitForCompletion(cdcTopology);
+// The stream's consumers (ShoppingCart, ChatAgent) deliberately do not wait for the import: a failed
+// import must not stop them from serving. Their stream consumer retries, Degraded, until the stream
+// exists (BUGHUNT-001).
 
 // Debezium waits for the topology, not for its consumers. mango-cdc-exchange is a direct
 // exchange and RabbitMQ silently discards messages matching no binding, so the stream must
