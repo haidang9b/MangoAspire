@@ -14,6 +14,9 @@ public class ChatAgentDbContext : AppDbContextBase
     /// <summary>Read-model replicated from Products.API <c>catalog_types</c> by the sync framework.</summary>
     public DbSet<ProductCategory> ProductCategories { get; set; }
 
+    /// <summary>Read-model replicated from Products.API store settings by the sync framework.</summary>
+    public DbSet<StoreSetting> StoreSettings { get; set; }
+
     /// <summary>Ingestion ledger for knowledge-base markdown files.</summary>
     public DbSet<KnowledgeDocument> KnowledgeDocuments { get; set; }
 
