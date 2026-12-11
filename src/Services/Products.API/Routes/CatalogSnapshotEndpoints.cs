@@ -1,4 +1,4 @@
-using Mango.Core.Auth;
+﻿using Mango.Core.Auth;
 using Products.API.Features.Catalog;
 
 namespace Products.API.Routes;

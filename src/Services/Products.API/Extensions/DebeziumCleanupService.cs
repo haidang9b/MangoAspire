@@ -1,4 +1,4 @@
-using Mango.Infrastructure.Sync;
+﻿using Mango.Infrastructure.Sync;
 using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Extensions;

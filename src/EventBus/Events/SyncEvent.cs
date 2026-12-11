@@ -1,4 +1,4 @@
-namespace EventBus.Events;
+﻿namespace EventBus.Events;
 
 /// <summary>The data a sync event carries: it names the row it replicates.</summary>
 public interface ISyncData

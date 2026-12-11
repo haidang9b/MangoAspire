@@ -1,4 +1,4 @@
-using EventBus.RabbitMQ;
+﻿using EventBus.RabbitMQ;
 using Mango.Events.Catalog;
 using Mango.Events.Orders;
 

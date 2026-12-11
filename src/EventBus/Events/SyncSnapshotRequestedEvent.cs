@@ -1,4 +1,4 @@
-namespace EventBus.Events;
+﻿namespace EventBus.Events;
 
 /// <summary>A replica asks the source to republish the current state of the named data types.</summary>
 /// <param name="RequestedBy">The requesting service's name.</param>

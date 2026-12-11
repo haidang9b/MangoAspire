@@ -1,4 +1,4 @@
-using Mango.Infrastructure.Sync;
+﻿using Mango.Infrastructure.Sync;
 using Products.API.Features.Catalog;
 
 namespace Products.API.Tests.Features.Catalog;
