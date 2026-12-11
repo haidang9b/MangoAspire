@@ -63,7 +63,7 @@ volume: single databases have been recreated by hand (`paymentdb`, `stack.md`).
 
 So every source database holds one **epoch**, a random `uuid` generated *by the database* when the
 framework's migration creates the single-row table `sync_epoch` (`DEFAULT gen_random_uuid()`). A
-recreated database gets a new one. Every event carries it, and the consumer rule (§5) treats a new
+recreated (empty) database gets a new one; a restored dump brings its old epoch back, so it needs a manual reset (`docs/DATA_SYNC.md`, "Revisions went backwards"). Every event carries it, and the consumer rule (§5) treats a new
 epoch as "start again".
 
 **The data record is the contract, not the entity.** Consumers never depend on the source's entity or

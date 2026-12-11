@@ -12,7 +12,7 @@ Code: `src/Shared/Mango.Infrastructure/Sync/`. Users: Products.API (source), Sho
   `IsDeleted` from the event BEFORE calling the mapper, then epoch and revision, then saves once. Replica keys must be
   `ValueGeneratedNever()`. Replica lookups use `IgnoreQueryFilters()`.
 - Ordering: different/null epoch applies and is adopted; same epoch applies only if `Revision` is strictly higher.
-- Epoch = one `uuid` in `sync_epoch` per source DB (a recreated DB gets a new one).
+- Epoch = one `uuid` in `sync_epoch` per source DB (a recreated DB gets a new one; a restored dump keeps its old one, so reset it by hand: see docs/DATA_SYNC.md "Revisions went backwards").
 - The sync-type registry is the EF model: the snapshot publisher enumerates root `ISyncSource<>` entity types.
 - Every consuming start (process start or broker reconnect) sends `SyncSnapshotRequestedEvent`
   (`SyncSnapshotRequester`, backoff 1 s doubling to 30 s). Admin `POST /api/products/snapshots` does the same on demand.

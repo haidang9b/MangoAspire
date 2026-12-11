@@ -122,7 +122,7 @@ discards the outbox rows of a failed save.
 ## Soft deletes
 
 `ApplySyncSourceConfiguration()` maps `revision` and `is_deleted`, and adds a **named** global query filter
-`SyncSoftDelete` that hides deleted rows, so an entity keeps its own filter beside it. Reads and `ExecuteUpdateAsync`
+`SyncSoftDelete` that hides deleted rows, so an entity keeps its own *named* filter beside it (an unnamed filter beside `SyncSoftDelete` fails at model build). Reads and `ExecuteUpdateAsync`
 skip deleted rows with no change to the queries. A deleted product disappears from lists, by-id reads, stock levels and
 reservations; there is no undelete. Snapshots read past the filter and send deleted rows as tombstones.
 
@@ -157,6 +157,20 @@ repair that.
   on root types).
 - A snapshot sends one event per row: fine for menu-sized tables, not for large ones.
 
+## Revisions went backwards (restored dump, or writes made by an older branch)
+
+A restored database dump brings its old `sync_epoch` back, and an older branch writes rows without bumping revisions, so
+consumers that already hold higher revisions skip the source's events as stale. A recreated, empty database gets a new
+epoch automatically; a restored one does not. Give the source a new epoch by hand:
+
+```sql
+-- on productdb
+UPDATE sync_epoch SET epoch = gen_random_uuid();
+```
+
+Then restart Products.API (the epoch is cached per process) and call `POST /api/products/snapshots`; consumers adopt the
+new epoch and apply every row.
+
 ## Upgrading a dev machine
 
 Dev databases and RabbitMQ volumes are shared by every worktree, so migrations only add; nothing an older branch maps is
@@ -165,7 +179,7 @@ dropped (REFACTOR-CDC-002 contracts it later).
 1. Remove the old container, which Aspire no longer manages and which would recreate its slot:
 
 ```powershell
-docker rm -f (docker ps -aq --filter "name=debezium-")
+docker ps -aq --filter "name=debezium-" | ForEach-Object { docker rm -f $_ }   # nothing to do if none match
 docker volume rm debezium-data   # optional
 ```
 
