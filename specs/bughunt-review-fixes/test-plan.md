@@ -42,6 +42,16 @@ checked by reading the changed file.
 | AC-31 |              |             |     x      |        |
 | AC-32 |              |             |     x      |   x    |
 | AC-33 |              |             |     x      |   x    |
+| AC-34 |      x       |             |            |        |
+| AC-35 |      x       |             |            |        |
+| AC-36 |      x       |             |            |        |
+| AC-37 |      x       |             |            |        |
+| AC-38 |              |             |     x      |   x    |
+| AC-39 |              |             |     x      |   x    |
+| AC-40 |      x       |             |            |        |
+| AC-41 |              |             |     x      |   x    |
+| AC-42 |      x       |             |            |        |
+| AC-43 |      x       |             |            |        |
 
 ## Scenarios
 - Priority 1 (security): C1 role claims with and without membership; D1 a write tool over the cap
