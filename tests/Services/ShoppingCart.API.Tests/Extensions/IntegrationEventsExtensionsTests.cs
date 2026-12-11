@@ -2,7 +2,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using ShoppingCart.API.Cdc;
+using EventBus.Events;
+using Mango.Events.Catalog;
+using Mango.Infrastructure.Sync;
 using ShoppingCart.API.Extensions;
 using ShoppingCart.API.IntegrationHandlers;
 
@@ -15,7 +17,7 @@ namespace ShoppingCart.API.Tests.Extensions;
 public class IntegrationEventsExtensionsTests
 {
     [Fact]
-    public void AddIntegrationEvents_When_Registered_Then_SubscribesTheSameEventsAsBefore()
+    public void AddIntegrationEvents_When_Built_Then_SyncSubscriptionsRegistered()
     {
         // Arrange
         var builder = Host.CreateApplicationBuilder();
@@ -26,12 +28,9 @@ public class IntegrationEventsExtensionsTests
         using var provider = builder.Services.BuildServiceProvider();
 
         // Assert
-        provider.GetRequiredService<IOptions<StreamSubscriptionInfo>>().Value.EventTypes.ShouldBe(
-        [
-            ("mango.cdc.stream", typeof(ProductCdcEvent))
-        ]);
         provider.GetRequiredService<IOptions<RabbitMQInfo>>().Value.EventTypes.ShouldBe(
         [
+            ("catalog.events", typeof(SyncEvent<ProductData>)),
             ("orders-domain.events", typeof(CheckoutFailedEvent))
         ]);
         builder.Services
@@ -39,8 +38,9 @@ public class IntegrationEventsExtensionsTests
             .Select(d => (d.ServiceKey, d.KeyedImplementationType))
             .ShouldBe(
             [
-                (typeof(ProductCdcEvent), typeof(ProductCdcEventHandler)),
+                (typeof(SyncEvent<ProductData>), typeof(SyncEventHandler<ProductData, Product, Guid, ProductSyncMapper, ShoppingCartDbContext>)),
                 (typeof(CheckoutFailedEvent), typeof(CheckoutFailedEventHandler))
             ]);
+        builder.Services.Any(d => d.ServiceType == typeof(ProductSyncMapper)).ShouldBeTrue();
     }
 }

@@ -19,7 +19,7 @@ namespace ChatAgent.App.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.10")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
@@ -181,9 +181,17 @@ namespace ChatAgent.App.Data.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("price");
 
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
                     b.Property<long?>("SourceLsn")
                         .HasColumnType("bigint")
                         .HasColumnName("source_lsn");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
 
                     b.Property<DateTime?>("SourceTimestamp")
                         .HasColumnType("timestamp with time zone")
@@ -221,9 +229,17 @@ namespace ChatAgent.App.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
                     b.Property<long?>("SourceLsn")
                         .HasColumnType("bigint")
                         .HasColumnName("source_lsn");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
 
                     b.Property<DateTime?>("SourceTimestamp")
                         .HasColumnType("timestamp with time zone")

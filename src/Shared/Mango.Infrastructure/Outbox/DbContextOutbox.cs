@@ -40,10 +40,5 @@ public sealed class DbContextOutbox(DbContext dbContext, TimeProvider? timeProvi
         => dbContext.ChangeTracker.Entries<OutboxMessage>().Any(e => e.Entity.Id == id);
 
     private void Add(IntegrationEvent @event)
-    {
-        var transactionId = dbContext.Database.CurrentTransaction?.TransactionId;
-
-        dbContext.Set<OutboxMessage>().Add(
-            OutboxMessage.Create(@event, transactionId, _timeProvider.GetUtcNow().UtcDateTime));
-    }
+        => OutboxWriter.Add(dbContext, @event, _timeProvider);
 }

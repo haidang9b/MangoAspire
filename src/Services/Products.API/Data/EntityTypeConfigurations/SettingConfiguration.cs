@@ -5,9 +5,7 @@ using System.Globalization;
 namespace Products.API.Data.EntityTypeConfigurations;
 
 /// <remarks>
-/// <c>settings</c> is deliberately absent from Debezium's table include list
-/// (<c>init-configs/products/application.properties</c>): it is local configuration, not
-/// catalogue data, and no other service consumes it.
+/// <c>settings</c> is local configuration, not catalogue data, and no other service consumes it.
 /// </remarks>
 public class SettingConfiguration : IEntityTypeConfiguration<Setting>
 {

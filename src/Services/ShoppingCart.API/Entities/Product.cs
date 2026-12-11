@@ -1,34 +1,41 @@
-﻿namespace ShoppingCart.API.Entities;
+﻿using Mango.Infrastructure.Sync;
+
+namespace ShoppingCart.API.Entities;
 
 /// <summary>
-/// Local read-model of a Products.API product, kept in sync from the replayable CDC log
-/// (<see cref="Cdc.ProductCdcEvent"/>). Never written to by this service.
+/// Local read-model of a Products.API product, kept in step by the sync framework
+/// (<see cref="IntegrationHandlers.ProductSyncMapper"/>). Never written to by this service.
 /// </summary>
-public class Product : EntityBase<Guid>
+public class Product : EntityBase<Guid>, ISyncReplica<Guid>
 {
-    public required string Name { get; set; }
+    public string Name { get; set; } = "";
 
     public decimal Price { get; set; }
 
-    public required string Description { get; set; }
+    public string Description { get; set; } = "";
 
-    public required string CategoryName { get; set; }
+    public string CategoryName { get; set; } = "";
 
-    public required string ImageUrl { get; set; }
+    public string ImageUrl { get; set; } = "";
 
-    /// <summary>
-    /// WAL position of the CDC record this row reflects. The replay fence: an incoming event
-    /// whose LSN is not greater than this is discarded rather than applied.
-    /// </summary>
+    /// <summary>Unused since REFACTOR-CDC-001; replaced by <see cref="SourceRevision"/>.</summary>
+    [Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
     public long? SourceLsn { get; set; }
 
-    /// <summary>Commit time of the CDC record this row reflects; the fence's fallback.</summary>
+    /// <summary>Unused since REFACTOR-CDC-001.</summary>
+    [Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
     public DateTime? SourceTimestamp { get; set; }
+
+    /// <inheritdoc />
+    public Guid? SourceEpoch { get; set; }
+
+    /// <inheritdoc />
+    public long? SourceRevision { get; set; }
 
     /// <summary>
     /// Tombstone for an upstream delete. The row is kept rather than removed so that its
-    /// <see cref="SourceLsn"/> survives — otherwise a replayed older insert would silently
-    /// resurrect a deleted product.
+    /// <see cref="SourceRevision"/> survives: otherwise an older event delivered late would
+    /// silently resurrect a deleted product.
     /// </summary>
     /// <remarks>
     /// Unlike ChatAgent's mirror there is no global query filter here: <c>CartDetails.Product</c>

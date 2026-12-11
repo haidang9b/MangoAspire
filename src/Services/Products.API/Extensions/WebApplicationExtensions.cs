@@ -29,7 +29,7 @@ public static class WebApplicationExtensions
         app.MapProductsApi();
         app.MapCatalogTypesApi();
         app.MapSettingsApi();
-        app.MapCdcApi();
+        app.MapCatalogSnapshotApi();
 
         return app;
     }

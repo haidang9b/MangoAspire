@@ -28,7 +28,13 @@ with `trace_id` as structured metadata (`{service_name=~".+"} | trace_id="<32 he
   and `TxBehavior`/`ValidationBehavior`/`IdentifiedBehavior` log per command at Debug (PERF-API-001);
   only a skipped duplicate ("already processed") stays at Information. Lower those categories
   locally to see them.
-
+- Logs are Microsoft.Extensions.Logging + OpenTelemetry, not Serilog: `{@X}` is only a placeholder
+  name, and a non-primitive value renders with `ToString()` in the formatted message
+  (`IncludeFormattedMessage = true`) and in the exported attribute. A class prints its type name; a
+  `record` (`ResultModel<T>`, most DTOs) prints every property, nested records too. That is how
+  order customers' name/email/phone reached the logs (SEC-LOG-002). SEC-LOG-001's card data leaked
+  another way: the raw JSON body was put on a span tag and in a `{Message}` warning. The pipeline
+  behaviours now log type names, ids and `IsError`, never a request or response object.
 - `RabbitMQTelemetry` reads `Propagators.DefaultTextMapPropagator` once, when constructed. It is a
   no-op until the OpenTelemetry SDK's static constructor runs; in the services the logger provider
   triggers that while the host builds, before hosted services (checked in a scratch host). Unit

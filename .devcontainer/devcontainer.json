@@ -9,13 +9,12 @@
     "ghcr.io/devcontainers/features/powershell:1": {},
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
-  "forwardPorts": [9121, 5173, 18888, 15672, 8083],
+  "forwardPorts": [9121, 5173, 18888, 15672],
   "portsAttributes": {
     "9121": { "label": "Serena MCP" },
     "5173": { "label": "mango-ui (Vite)" },
     "18888": { "label": "Aspire dashboard" },
-    "15672": { "label": "RabbitMQ management" },
-    "8083": { "label": "Debezium" }
+    "15672": { "label": "RabbitMQ management" }
   },
   "postCreateCommand": "corepack enable && npm i -g @anthropic-ai/claude-code && pwsh ./scripts/bootstrap.ps1 -SkipMcp",
   "customizations": {

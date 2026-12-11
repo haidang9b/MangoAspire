@@ -246,6 +246,31 @@ public class UpsertCartTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_ProductTombstoned_Then_ThrowsDataVerificationException()
+    {
+        // Arrange
+        _currentUserContextMock.Setup(c => c.UserId).Returns("test-user-id");
+        var productId = await SeedProductAsync();
+        var product = await _dbContext.Products.SingleAsync(p => p.Id == productId);
+        product.IsDeleted = true;
+        product.SourceEpoch = Guid.NewGuid();
+        product.SourceRevision = 3;
+        await _dbContext.SaveChangesAsync();
+
+        var handler = new UpsertCart.Handler(_dbContext, _currentUserContextMock.Object);
+        var command = new UpsertCart.Command
+        {
+            Cart = new AddToCartRequestDto { ProductId = productId, Count = 1, CouponCode = null }
+        };
+
+        // Act / Assert
+        await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(command, CancellationToken.None));
+
+        (await _dbContext.CartDetails.AnyAsync()).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task HandleAsync_When_CartCreatedConcurrently_Then_AddsLineToThatCart()
     {
         // Arrange

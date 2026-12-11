@@ -9,7 +9,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
     public void Configure(EntityTypeBuilder<Product> builder)
     {
         // Npgsql maps a uint row version to the xmin system column: no physical column is added,
-        // so the Debezium CDC payload for products is unchanged.
+        // so the table shape is unchanged.
         builder.Property(p => p.Version)
             .IsRowVersion();
 

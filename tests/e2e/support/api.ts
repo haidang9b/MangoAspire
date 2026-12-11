@@ -149,6 +149,34 @@ export async function setProductStock(api: APIRequestContext, productId: string,
     return current.stock;
 }
 
+/**
+ * Sets a product's price through `PUT /api/products` (the admin form's call), keeping every other
+ * field. Sent without a version, so it is last-write-wins. Returns the price it replaced.
+ */
+export async function setProductPrice(api: APIRequestContext, productId: string, price: number): Promise<number> {
+    const current = (await json<ResultModel<ProductDetails>>(await api.get(`/api/products/${productId}`), `GET /api/products/${productId}`)).data;
+    await json<ResultModel<boolean>>(await api.put('/api/products', {
+        data: {
+            id: current.id,
+            name: current.name,
+            price,
+            description: current.description,
+            catalogTypeId: current.catalogTypeId,
+            imageUrl: current.imageUrl,
+            stock: current.stock,
+        },
+    }), 'PUT /api/products');
+    return current.price;
+}
+
+/** The price the cart service shows for a product in the customer's cart; undefined when it is not there. */
+export async function getCartProductPrice(customer: APIRequestContext, role: Role, productId: string): Promise<number | undefined> {
+    const cart = await customer.get(`/api/carts/${oidcUser(role).profile.sub}`);
+    if (!cart.ok()) return undefined;
+    const body = (await cart.json()) as ResultModel<{ cartDetails: { productId: string; product: { price: number } }[] } | null>;
+    return body.data?.cartDetails.find(line => line.productId === productId)?.product.price;
+}
+
 /** Removes every item; removing the last one deletes the cart, and any coupon on it, too. */
 export async function emptyCart(customer: APIRequestContext, role: Role): Promise<void> {
     const userId = oidcUser(role).profile.sub;

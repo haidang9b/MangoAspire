@@ -5,7 +5,6 @@ services:
     ports:
       - "5435:5432"
     volumes:
-      - ./src/Mango.AppHost/init-scripts/productdb:/docker-entrypoint-initdb.d
       - postgres-data:/var/lib/postgresql/data
 
   rabbitmq:
@@ -16,37 +15,7 @@ services:
       - "5672:5672"
       - "15672:15672"
     volumes:
-      # Stream retention is only meaningful if the log outlives the container.
       - rabbitmq-data:/var/lib/rabbitmq
-
-  # Imports the CDC topology (mango-cdc-exchange, mango.cdc.stream, bindings) once the broker
-  # is up. Uses the management API rather than the broker's load_definitions setting: a node
-  # that loads definitions at boot skips seeding the default user, so RABBITMQ_DEFAULT_USER/
-  # _PASS are ignored and every client is rejected with "PLAIN login refused".
-  cdc-topology:
-    environment:
-      - RABBITMQ_HOST=rabbitmq
-      - RABBITMQ_USER=guest
-      - RABBITMQ_PASSWORD=YourSecretPassword
-    volumes:
-      - ./src/Mango.AppHost/init-configs/rabbitmq/definitions.json:/definitions.json
-
-  debezium:
-    ports:
-      - "8083:8083"
-    volumes:
-      - ./src/Mango.AppHost/init-configs/products/application.properties:/debezium/conf/application.properties
-      - debezium-data:/debezium/data
-    environment:
-      - DEBEZIUM_SOURCE_DATABASE_HOSTNAME=postgres
-      - DEBEZIUM_SOURCE_DATABASE_PORT=5432
-      - DEBEZIUM_SOURCE_DATABASE_USER=postgres
-      - DEBEZIUM_SOURCE_DATABASE_PASSWORD=postgres
-      - DEBEZIUM_SOURCE_DATABASE_DBNAME=productdb
-      - DEBEZIUM_SINK_RABBITMQ_CONNECTION_HOST=rabbitmq
-      - DEBEZIUM_SINK_RABBITMQ_CONNECTION_PORT=5672
-      - DEBEZIUM_SINK_RABBITMQ_CONNECTION_USERNAME=guest
-      - DEBEZIUM_SINK_RABBITMQ_CONNECTION_PASSWORD=YourSecretPassword
 
   identity.api:
     environment:
@@ -104,7 +73,7 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ConnectionStrings__chatagentdb=Host=postgres;Database=chatagentdb;Username=postgres;Password=postgres
-      # Required: the product read-model is replicated from the CDC stream on the event bus.
+      # Required: the product and category replicas are synced over the event bus.
       - ConnectionStrings__eventbus=rabbitmq
       - ServiceUrls__IdentityApp=http://identity.api:8080
     ports:
@@ -150,5 +119,4 @@ services:
 
 volumes:
   postgres-data:
-  debezium-data:
   rabbitmq-data:

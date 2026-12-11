@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\EventBus\EventBus.csproj" />
+    <ProjectReference Include="..\..\EventBus.RabbitMQ\EventBus.RabbitMQ.csproj" />
     <ProjectReference Include="..\Mango.Core\Mango.Core.csproj" />
   </ItemGroup>
 

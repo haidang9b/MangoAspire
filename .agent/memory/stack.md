@@ -54,8 +54,9 @@
   500'd) and Mango.Web (home page 500'd) shipped like that until CHECKOUT-HEALTH-001; guards:
   `RefitClientRegistrationTests` in the ChatAgent and ShoppingCart test projects, plus the e2e suite.
 - Messaging: **RabbitMQ** via `EventBus.RabbitMQ` (abstraction `IEventBus`; the unused Azure Service
-  Bus implementation was deleted in REFACTOR-VSA-001). **Debezium** for CDC — now on a replayable RabbitMQ
-  stream log (`docs/CDC.md`).
+  Bus implementation was deleted in REFACTOR-VSA-001). Read copies between services use the outbox-based
+  data-sync framework (`docs/DATA_SYNC.md`, `.agent/memory/domains/data-sync.md`); Debezium was removed
+  in REFACTOR-CDC-001 (`wal_level=logical` stays until REFACTOR-CDC-002).
 - Identity: **Duende IdentityServer** (`Identity.API`) and **OpenIddict** (`OpenIdentity.App`, plus
   `OpenIddict.Quartz` and `Quartz`).
 - Observability: Grafana + Prometheus + Loki alongside the Aspire dashboard

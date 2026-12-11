@@ -9,6 +9,7 @@
 /// <b>Deleting a row is the replay button:</b> with no stored offset the consumer restarts at
 /// the beginning of the log and rebuilds the product mirror from scratch.
 /// </remarks>
+[Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
 public class CdcStreamOffset
 {
     /// <summary>The stream queue name, e.g. <c>mango.cdc.stream</c>.</summary>

@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Mango.Infrastructure.Sync;
+using Microsoft.EntityFrameworkCore;
 
 namespace Products.API.Features.Products;
 
@@ -31,6 +32,7 @@ public class ReleaseProductStock
 
     internal class Handler(
         ProductDbContext dbContext,
+        ISyncOutbox syncOutbox,
         ILogger<Handler> logger
     ) : IRequestHandler<Command, ResultModel<bool>>
     {
@@ -47,18 +49,29 @@ public class ReleaseProductStock
             // releases and reservations queue on the row lock and none can be lost or conflict.
             // It runs at once inside TxBehavior's transaction and still changes xmin, so a stale
             // reservation or admin edit of the same product still detects the change. Products are
-            // updated in id order so two multi-product releases lock rows in the same order.
+            // updated in id order so two multi-product releases lock rows in the same order. The
+            // soft-delete filter applies here too, so a deleted product updates no row.
             foreach (var (productId, quantity) in itemsDict.OrderBy(i => i.Key))
             {
                 var updated = await dbContext.Products
                     .Where(p => p.Id == productId)
-                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.AvailableStock, p => p.AvailableStock + quantity), cancellationToken);
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.AvailableStock, p => p.AvailableStock + quantity)
+                        .SetProperty(p => p.Revision, p => p.Revision + 1), cancellationToken);
 
                 if (updated == 0)
                 {
                     missingProducts.Add(productId);
                     continue;
                 }
+
+                // ExecuteUpdate bypasses the change tracker, so the sync interceptor never sees it: the
+                // statement bumps the revision itself, and the product is read back (the row lock the
+                // update took keeps it as written) and published explicitly.
+                var product = await dbContext.Products
+                    .AsNoTracking()
+                    .SingleAsync(p => p.Id == productId, cancellationToken);
+                syncOutbox.EnqueueCurrent(product);
 
                 logger.LogInformation("Released {Quantity} of product {ProductId}", quantity, productId);
             }
@@ -68,6 +81,9 @@ public class ReleaseProductStock
             {
                 logger.LogWarning("Products not found for release: {ProductIds}", string.Join(", ", missingProducts));
             }
+
+            // Writes the sync events, which commit in TxBehavior's transaction with the updates above.
+            await dbContext.SaveChangesAsync(cancellationToken);
 
             return ResultModel<bool>.Create(true);
         }

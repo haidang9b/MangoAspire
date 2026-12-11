@@ -5,3 +5,4 @@ export { useProductsSearchParams } from './useProductsSearchParams';
 export { useTheme } from './useTheme';
 export { useCart } from './useCart';
 export { useAuth } from './useAuth';
+export { useToast } from './useToast';

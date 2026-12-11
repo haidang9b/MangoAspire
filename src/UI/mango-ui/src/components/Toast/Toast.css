@@ -1,0 +1,98 @@
+/* Above the chat button (ChatPopup: bottom 30px, 60px tall) and over the open chat window
+   (z-index 2000). The viewport lets clicks through; only the toasts take them. */
+.toast-viewport {
+    position: fixed;
+    right: 30px;
+    bottom: 104px;
+    z-index: 2100;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(360px, calc(100vw - 32px));
+    pointer-events: none;
+}
+
+.toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--card-bg);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--accent-green);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    overflow-wrap: anywhere;
+    animation: toast-in 200ms ease-out;
+}
+
+.toast--error {
+    border-left-color: var(--accent-red);
+}
+
+.toast__body {
+    flex: 1;
+    min-width: 0;
+}
+
+.toast__message {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+
+.toast__action {
+    display: inline-block;
+    margin-top: 6px;
+    color: var(--accent-blue);
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.toast__close {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-sub);
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.toast__close:hover,
+.toast__close:focus-visible {
+    /* --bg-surface equals --card-bg in the dark theme, so it wouldn't show. */
+    background: var(--border-color);
+    color: var(--text-main);
+}
+
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(24px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .toast {
+        animation: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .toast-viewport {
+        left: 16px;
+        right: 16px;
+        width: auto;
+    }
+}

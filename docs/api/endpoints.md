@@ -53,7 +53,7 @@ Policy names are constants in `Mango.Core.Auth.AuthPolicies`; role names are in 
 
 | Service | Anonymous | `ApiScope` | Admin (`AdminOnly` or `Admin`) |
 |---|---|---|---|
-| Products.API | `GET /api/products`, `GET /api/products/{id}`, `GET /api/catalog-types` (catalog browsing before sign-in) | — | `POST`/`PUT`/`DELETE /api/products`, `GET /api/products/stock-levels`, `POST /api/products/cdc-snapshots` (`AdminOnly`); `/api/settings` (`Admin`) |
+| Products.API | `GET /api/products`, `GET /api/products/{id}`, `GET /api/catalog-types` (catalog browsing before sign-in) | — | `POST`/`PUT`/`DELETE /api/products`, `GET /api/products/stock-levels`, `POST /api/products/snapshots` (`AdminOnly`, no body, 200 `ResultModel<int>` = events published; 401 anonymous, 403 non-admin); `/api/settings` (`Admin`) |
 | Coupons.API | — | `GET /api/coupons/{code}` | list, create, update, set status (`Admin`) |
 | ShoppingCart.API, ChatAgent.App | — | all business routes | — |
 | Orders.API | — | `GET /api/orders`, `GET /api/orders/{id}` | — |
