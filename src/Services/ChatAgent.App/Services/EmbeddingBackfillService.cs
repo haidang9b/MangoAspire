@@ -22,6 +22,9 @@ public class EmbeddingBackfillService : BackgroundService
     private readonly EmbeddingOptions _options;
     private readonly ILogger<EmbeddingBackfillService> _logger;
 
+    // Written only by the single ExecuteAsync loop (and tests), so no synchronisation is needed.
+    private bool _paused;
+
     public EmbeddingBackfillService(
         IServiceScopeFactory scopeFactory,
         IOptions<AIAgentConfiguration> options,
@@ -72,9 +75,6 @@ public class EmbeddingBackfillService : BackgroundService
             }
         }
     }
-
-    // Written only by the single ExecuteAsync loop (and tests), so no synchronisation is needed.
-    private bool _paused;
 
     /// <summary>
     /// One batch, unless an administrator has turned chat off: then nothing is embedded, so no

@@ -56,7 +56,7 @@ public class ChatRouteTests
     }
 
     [Fact]
-    public void MapChatRoutes_When_Mapped_Then_StatusRequiresApiScopeAndChatHasTheFilter()
+    public async Task MapChatRoutes_When_Mapped_Then_StatusRequiresApiScopeAndChatHasTheFilter()
     {
         using var app = BuildApp();
 
@@ -72,7 +72,7 @@ public class ChatRouteTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("{\"content\":\"hi\"}"));
         context.Response.Body = new MemoryStream();
 
-        chat.RequestDelegate!(context).GetAwaiter().GetResult();
+        await chat.RequestDelegate!(context);
 
         context.Response.StatusCode.ShouldBe(StatusCodes.Status503ServiceUnavailable);
         agent.VerifyNoOtherCalls();
