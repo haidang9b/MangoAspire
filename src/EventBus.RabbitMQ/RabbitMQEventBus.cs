@@ -825,9 +825,9 @@ public sealed class RabbitMQEventBus(
     /// <summary>
     /// Runs a handler again while it fails for a transient reason (<see cref="IsTransientHandlerFailure"/>),
     /// up to <paramref name="retryCount"/> times with the stream consumer's backoff (1 s, 2 s, 4 s … 30 s),
-    /// so a database failover longer than EF's own retries does not dead-letter the message. No retry
-    /// starts once <paramref name="budget"/> has passed since the first attempt: each attempt includes EF's
-    /// own retries, and an unbounded series could hold the delivery past the broker's consumer_timeout.
+    /// so a database failover longer than EF's own retries does not dead-letter the message. A retry is
+    /// made only if it would start, wait included, before <paramref name="budget"/> has passed since the
+    /// first attempt: each attempt includes EF's own retries, so the count alone does not bound the time.
     /// Never once the service is stopping: that leaves the message unacknowledged for redelivery, as before.
     /// </summary>
     private static ResiliencePipeline CreateHandlerPipeline(int retryCount, TimeSpan budget, TimeProvider timeProvider, ILogger logger)
@@ -839,15 +839,16 @@ public sealed class RabbitMQEventBus(
         {
             builder.AddRetry(new RetryStrategyOptions
             {
+                // Polly passes the same attempt number to ShouldHandle and DelayGenerator, so the wait
+                // checked against the budget here is the one DelayGenerator then returns.
                 ShouldHandle = args => ValueTask.FromResult(
                     !args.Context.CancellationToken.IsCancellationRequested
                     && args.Outcome.Exception is { } ex
                     && IsTransientHandlerFailure(ex)
                     && args.Context.Properties.TryGetValue(FirstAttemptStartedAt, out var startedAt)
-                    && timeProvider.GetElapsedTime(startedAt) < budget),
+                    && timeProvider.GetElapsedTime(startedAt) + HandlerRetryDelay(args.AttemptNumber) < budget),
                 MaxRetryAttempts = retryCount,
-                DelayGenerator = args => ValueTask.FromResult(
-                    (TimeSpan?)TimeSpan.FromSeconds(Math.Min(Math.Pow(2, args.AttemptNumber), 30))),
+                DelayGenerator = args => ValueTask.FromResult((TimeSpan?)HandlerRetryDelay(args.AttemptNumber)),
                 OnRetry = args =>
                 {
                     logger.LogWarning(args.Outcome.Exception, "Transient failure handling {EventName}; retry {Attempt} of {RetryCount} in {Delay}s",
@@ -859,6 +860,9 @@ public sealed class RabbitMQEventBus(
 
         return builder.Build();
     }
+
+    /// <summary>The wait before a handler's retry: 1 s, doubling to at most 30 s (Polly's attempt number starts at 0).</summary>
+    private static TimeSpan HandlerRetryDelay(int attemptNumber) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attemptNumber), 30));
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {

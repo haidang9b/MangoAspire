@@ -48,11 +48,13 @@ public class EventBusOptions
     public int HandlerRetryCount { get; set; } = 6;
 
     /// <summary>
-    /// The longest a message's handler retries may go on: no retry starts once this long has passed
-    /// since the first attempt. Each attempt already includes EF Core's own retries, so in a long
-    /// database outage the time, not <see cref="HandlerRetryCount"/>, is what ends the retries. That
-    /// keeps a delivery, and the prefetched ones queued behind it, well inside the broker's
-    /// <c>consumer_timeout</c> (30 minutes by default).
+    /// The longest a message's handler retries may go on: a retry is made only if it would start, its
+    /// wait included, within this long of the first attempt. Each attempt already includes EF Core's own
+    /// retries, so in a long database outage the time, not <see cref="HandlerRetryCount"/>, ends the
+    /// retries, and one delivery holds the consumer for about this budget plus one attempt. It does not
+    /// keep every delivery inside the broker's <c>consumer_timeout</c> (30 minutes by default): the
+    /// prefetched deliveries queued behind it can wait up to <see cref="PrefetchCount"/> times that. If one
+    /// times out, the broker closes the channel and the bus subscribes again; that is the safety net.
     /// </summary>
     [PositiveTimeSpan(ErrorMessage = "EventBus:HandlerRetryBudget must be positive.")]
     public TimeSpan HandlerRetryBudget { get; set; } = TimeSpan.FromMinutes(2);

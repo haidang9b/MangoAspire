@@ -346,6 +346,28 @@ public sealed class RabbitMQEventBusTests : IDisposable
         deliveringChannel.Verify(c => c.BasicAckAsync(1, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task OnMessageReceived_When_TheNextRetryWouldStartPastTheBudget_Then_DeadLettersWithoutWaitingForIt()
+    {
+        // Arrange - quick attempts and a 10 s budget: after the waits of 1, 2 and 4 s the clock reads 7 s,
+        // and the next wait (8 s) would start the fifth attempt at 15 s, past the budget.
+        var clock = new FastForwardTimeProvider();
+        _handler.Setup(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TestDbException("the database system is shutting down", isTransient: true));
+        var deliveringChannel = new Mock<IChannel>();
+        var consumer = new AsyncEventingBasicConsumer(deliveringChannel.Object);
+        using var bus = CreateBus(clock, handlerRetryBudget: TimeSpan.FromSeconds(10));
+
+        // Act
+        await bus.OnMessageReceived(consumer, Deliver(PaymentRequested(firstName: "Ada")));
+
+        // Assert - neither starts nor waits for a retry past the budget.
+        _handler.Verify(h => h.HandleAsync(It.IsAny<IntegrationEvent>(), It.IsAny<CancellationToken>()), Times.Exactly(4));
+        clock.GetElapsedTime(0).ShouldBe(TimeSpan.FromSeconds(7));
+        deliveringChannel.Verify(c => c.BasicPublishAsync("mango.dlx", nameof(CardPaymentRequestedTestEvent), true,
+            It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     public static TheoryData<Exception, bool> HandlerFailures => new()
     {
         { new TestDbException("connection reset by peer", isTransient: true), true },
@@ -461,7 +483,7 @@ public sealed class RabbitMQEventBusTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    private RabbitMQEventBus CreateBus(TimeProvider? timeProvider = null, int? handlerRetryCount = null)
+    private RabbitMQEventBus CreateBus(TimeProvider? timeProvider = null, int? handlerRetryCount = null, TimeSpan? handlerRetryBudget = null)
     {
         var rabbitMQInfo = new RabbitMQInfo();
         rabbitMQInfo.EventTypes.Add(("payments", typeof(CardPaymentRequestedTestEvent)));
@@ -469,6 +491,11 @@ public sealed class RabbitMQEventBusTests : IDisposable
         if (handlerRetryCount is int retries)
         {
             options.HandlerRetryCount = retries;
+        }
+
+        if (handlerRetryBudget is TimeSpan budget)
+        {
+            options.HandlerRetryBudget = budget;
         }
 
         return new RabbitMQEventBus(
