@@ -52,7 +52,13 @@ test.describe('POST /api/products/snapshots authorization (AC-8)', () => {
         expect((await (await gateway()).post('/api/products/snapshots')).status()).toBe(401);
     });
 
-    test('no longer serves the old CDC snapshot route: 404 for an admin', async ({ gateway }) => {
-        expect((await (await gateway('admin')).post('/api/products/cdc-snapshots')).status()).toBe(404);
+    test('no longer serves the old CDC snapshot route (answers like an unknown path) for an admin', async ({ gateway }) => {
+        // ASP.NET answers 405 (not 404) for any POST under /api/products/ that has no mapped route,
+        // so compare with a random unknown path instead of hard-coding a status.
+        const admin = await gateway('admin');
+        const oldRoute = (await admin.post('/api/products/cdc-snapshots')).status();
+        const unknownRoute = (await admin.post(`/api/products/no-such-route-${Date.now()}`)).status();
+        expect(oldRoute).toBe(unknownRoute);
+        expect(oldRoute).toBeGreaterThanOrEqual(400);
     });
 });
