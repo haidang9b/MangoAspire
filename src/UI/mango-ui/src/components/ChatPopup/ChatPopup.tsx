@@ -1,8 +1,11 @@
 import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/hooks';
+import { useFetch, fetchFailure } from '@/hooks/useFetch';
+import { ChatDisabledError } from '@/api/chat';
+import { CACHE_KEYS } from '@/constants/cacheKeys';
 import { useTranslation } from 'react-i18next';
-import type { ChatMessage } from '@/types/chat';
+import type { ChatMessage, ChatStatus } from '@/types/chat';
 import './ChatPopup.css';
 
 /**
@@ -78,6 +81,16 @@ export function ChatPopup() {
     const { user } = useAuth();
     const { t } = useTranslation();
     const isAuthenticated = !!user;
+    // Anonymous visitors make no status call. The bubble stays hidden until the answer is known.
+    const { data: status, reload: reloadStatus } = useFetch<ChatStatus>(
+        CACHE_KEYS.CHAT_STATUS,
+        async () => {
+            const result = await chatService.fetchChatStatus();
+            if (result.isError || !result.data) throw fetchFailure(result.errorMessage, 'common.error');
+            return result.data;
+        },
+        { ttl: 60_000, enabled: isAuthenticated }
+    );
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState('');
@@ -146,30 +159,41 @@ export function ChatPopup() {
             createdAt: new Date().toISOString()
         }]);
 
-        const result = await chatService.sendMessage(
-            { content: input },
-            (chunk) => {
-                assistantMessageContent += chunk;
+        try {
+            const result = await chatService.sendMessage(
+                { content: input },
+                (chunk) => {
+                    assistantMessageContent += chunk;
+                    setMessages(prev => prev.map(msg =>
+                        msg.id === assistantMessageId
+                            ? { ...msg, content: assistantMessageContent }
+                            : msg
+                    ));
+                }
+            );
+
+            if (result.isError) {
                 setMessages(prev => prev.map(msg =>
                     msg.id === assistantMessageId
-                        ? { ...msg, content: assistantMessageContent }
+                        ? { ...msg, content: t('chat.error') }
                         : msg
                 ));
             }
-        );
-
-        if (result.isError) {
+        } catch (error: unknown) {
+            if (!(error instanceof ChatDisabledError)) throw error;
             setMessages(prev => prev.map(msg =>
                 msg.id === assistantMessageId
-                    ? { ...msg, content: t('chat.error') }
+                    ? { ...msg, role: 'System', content: t('chat.disabled') }
                     : msg
             ));
+            // The cached status is stale; refetching hides the bubble.
+            reloadStatus();
         }
 
         setIsLoading(false);
     };
 
-    if (!isAuthenticated) return null;
+    if (!isAuthenticated || !status?.enabled) return null;
 
     return (
         <div className={`chat-popup ${isOpen ? 'chat-popup--open' : ''}`}>
