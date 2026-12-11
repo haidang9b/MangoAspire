@@ -92,7 +92,7 @@ public class ToolCatalogTests
     {
         // Arrange - BUGHUNT-001: a write tool missing from the default kill switch is refused on
         // every call, which is how checkout stopped working once authorization started running.
-        var enabled = new ToolAuthorizationOptions().EnabledWriteTools;
+        var enabled = new ToolAuthorizationOptions().EffectiveEnabledWriteTools;
 
         // Act
         var disabled = ToolCatalog.WriteFunctions

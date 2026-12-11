@@ -164,7 +164,7 @@ One table, `vector_documents`, holds everything retrievable:
 | `embedding` | `vector(1536)`, HNSW index with `vector_cosine_ops` |
 | `search_vector` | Stored generated `tsvector`, GIN index |
 | `embedded_at` | Null means "queued for embedding" |
-| `updated_at` | When the content was last written; an EF concurrency token |
+| `updated_at` | When the row was last written (every upsert, a replay with the same content too); an EF concurrency token |
 
 One table means one HNSW index, one GIN index, and one search path, while retrieval still
 targets products or store documents by filtering on `source_type`.
@@ -356,6 +356,12 @@ default `ToolAuthorization:EnabledWriteTools`; a new tool that skipped authoriza
 refused on every call, would otherwise be silent. The writes are `AddProductAsync`,
 `ApplyCouponAsync` and `RemoveCouponAsync`. `CheckoutAsync` is not one: it places no order, it
 only tells the customer to check out themselves.
+
+`ToolAuthorization:EnabledWriteTools` is the kill switch. Configure the tools that stay on, for
+example `["ApplyCouponAsync"]`, and every other write is refused; configure `["none"]` to refuse
+them all. Left unset it enables the three writes above. The defaults live outside the bound array
+(`ToolAuthorizationOptions.DefaultEnabledWriteTools`), because the configuration binder adds
+configured items to a non-empty array instead of replacing it.
 
 ### Grounding capture - during the agent run
 

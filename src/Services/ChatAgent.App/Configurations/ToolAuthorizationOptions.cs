@@ -7,12 +7,25 @@ public class ToolAuthorizationOptions
 {
     public bool Enabled { get; set; } = true;
 
-    /// <summary>
-    /// Write tools the agent may currently invoke. An operational kill-switch: removing a name
-    /// here disables that capability without a deploy.
-    /// </summary>
-    public string[] EnabledWriteTools { get; set; } =
+    /// <summary>Write tools enabled when <see cref="EnabledWriteTools"/> is not configured.</summary>
+    public static readonly IReadOnlyList<string> DefaultEnabledWriteTools =
         ["AddProductAsync", "ApplyCouponAsync", "RemoveCouponAsync"];
+
+    /// <summary>
+    /// Write tools the agent may currently invoke. An operational kill-switch: configure the list
+    /// of tools that stay on, and every other write tool is refused without a deploy; configure a
+    /// single unknown name such as <c>none</c> to turn them all off. Unset, it means
+    /// <see cref="DefaultEnabledWriteTools"/>.
+    /// </summary>
+    /// <remarks>
+    /// Null by default on purpose (BUGHUNT-001): the configuration binder adds configured array items
+    /// to an existing array instead of replacing it, so a default written here could never be
+    /// narrowed from configuration. Read <see cref="EffectiveEnabledWriteTools"/>.
+    /// </remarks>
+    public string[]? EnabledWriteTools { get; set; }
+
+    /// <summary>The configured <see cref="EnabledWriteTools"/>, or the defaults when unset.</summary>
+    public IReadOnlyList<string> EffectiveEnabledWriteTools => EnabledWriteTools ?? DefaultEnabledWriteTools;
 
     /// <summary>Largest quantity a single add-to-cart call may request.</summary>
     public int MaxQuantityPerAdd { get; set; } = 20;
