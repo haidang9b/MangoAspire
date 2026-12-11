@@ -12,6 +12,7 @@
 /// the whole database does the same, which is what makes onboarding a new service a non-event.
 /// </para>
 /// </remarks>
+[Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
 public class CdcStreamOffset
 {
     /// <summary>The stream queue name, e.g. <c>mango.cdc.stream</c>.</summary>

@@ -1,6 +1,13 @@
-﻿namespace Products.API.Entities;
+﻿using Mango.Events.Catalog;
+using Mango.Infrastructure.Sync;
 
-public class Product : EntityBase<Guid>
+namespace Products.API.Entities;
+
+/// <remarks>
+/// A sync source: every tracked save publishes a <see cref="EventBus.Events.SyncEvent{TData}"/> of
+/// <see cref="ProductData"/> through the outbox, and a delete is a soft delete.
+/// </remarks>
+public class Product : EntityBase<Guid>, ISyncSource<ProductData>
 {
     public required string Name { get; set; }
 
@@ -28,4 +35,14 @@ public class Product : EntityBase<Guid>
     /// same stock cannot both save; the loser gets a <c>DbUpdateConcurrencyException</c>.
     /// </summary>
     public uint Version { get; set; }
+
+    /// <inheritdoc />
+    public long Revision { get; set; }
+
+    /// <inheritdoc />
+    public bool IsDeleted { get; set; }
+
+    /// <inheritdoc />
+    public ProductData ToSyncData()
+        => new(Id, Name, Price, Description, CategoryName, ImageUrl, CatalogTypeId, AvailableStock);
 }

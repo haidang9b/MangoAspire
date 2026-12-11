@@ -11,6 +11,7 @@ namespace Products.API.Data.EntityTypeConfigurations;
 /// rather than left to the snake_case naming convention — a mismatch here means the connector
 /// silently never sees a signal.
 /// </remarks>
+[Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
 public class DebeziumSignalConfiguration : IEntityTypeConfiguration<DebeziumSignal>
 {
     public void Configure(EntityTypeBuilder<DebeziumSignal> builder)

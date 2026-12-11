@@ -28,10 +28,10 @@ var postgres = builder.AddPostgres(ResourceNames.Postgres, port: 5435, password:
     // here also stops Docker creating a throwaway anonymous volume for the image's
     // declared VOLUME.
     .WithVolume("mango-postgres-data", "/var/lib/postgresql")
-    .WithBindMount("./init-scripts/productdb", "/docker-entrypoint-initdb.d")
-    // Debezium CDC uses the pgoutput plugin, which needs logical decoding.
-    // wal_level cannot be set from SQL and postgresql.conf lives inside the
-    // data volume, so pass it as a server argument.
+    // Stays until REFACTOR-CDC-002 contracts the schema: dev volumes may still hold the old logical
+    // replication slot from the removed CDC pipeline until Products' start-up cleanup drops it, and PostgreSQL
+    // refuses to start with a logical slot and a lower wal_level. wal_level cannot be set
+    // from SQL and postgresql.conf lives inside the data volume, so pass it as a server argument.
     .WithArgs("-c", "wal_level=logical");
 
 var productdb = postgres.AddDatabase(ResourceNames.Databases.Products);
@@ -46,7 +46,6 @@ var chatagentdb = postgres.AddDatabase(ResourceNames.Databases.ChatAgent);
 
 var rabbitMq = builder.AddRabbitMQ(ResourceNames.EventBus, password: rabbitMqPassword)
     .WithLifetime(ContainerLifetime.Persistent)
-    // Stream retention is only meaningful if the log survives container recreation.
     .WithDataVolume("mango-rabbitmq-data")
     .WithManagementPlugin(port: 15672);
 
@@ -119,9 +118,10 @@ var payments = builder.AddProject<Projects.Payments_API>(ResourceNames.Services.
     .WaitFor(rabbitMq)
     .WithReference(rabbitMq);
 
-// Products and categories are replicated into chatagentdb over Debezium CDC rather
-// than fetched from products-api per chat turn, so the only reference needed here is
-// the event bus. Carts and coupons stay direct because those are transactional writes.
+// Products and categories are replicated into chatagentdb by the sync framework (products-api
+// publishes them on catalog.events) rather than fetched from products-api per chat turn, so the
+// only reference needed here is the event bus. Carts and coupons stay direct because those are
+// transactional writes.
 var agentApp = builder.AddProject<Projects.ChatAgent_App>(ResourceNames.Services.ChatAgentApp)
     .WithReference(chatagentdb).WaitFor(chatagentdb)
     .WithReference(rabbitMq).WaitFor(rabbitMq)
@@ -129,71 +129,6 @@ var agentApp = builder.AddProject<Projects.ChatAgent_App>(ResourceNames.Services
     .WithEnvironment("ServiceUrls__IdentityApp", identityEndpoint)
     .WithReference(coupon).WaitFor(coupon)
     .WithReference(shoppingcart).WaitFor(shoppingcart);
-
-// Imports the CDC topology — the mango.cdc.stream log, mango-cdc-exchange, and the bindings
-// between them — over the RabbitMQ management API once the broker is up.
-//
-// It has to be the HTTP API rather than the broker's own `load_definitions` setting: a node
-// configured to load definitions at boot logs "Will not seed default virtual host and user:
-// have definitions to load" and skips creating the default user entirely, so
-// RABBITMQ_DEFAULT_USER/_PASS are ignored and every service is rejected with
-// "PLAIN login refused". Definitions would then have to carry the users themselves, which is
-// impossible here because the password is a generated secret parameter.
-//
-// Declaring the topology from infrastructure rather than from a consumer is the whole point:
-// the log exists before Debezium publishes and regardless of which services are running, so a
-// service introduced months later still replays the full history.
-var cdcTopology = builder.AddContainer("cdc-topology", "curlimages/curl", "8.11.1")
-    .WithBindMount("./init-configs/rabbitmq/definitions.json", "/definitions.json")
-    .WithReference(rabbitMq).WaitFor(rabbitMq)
-    .WithEnvironment("RABBITMQ_HOST", rabbitMq.Resource.Name)
-    .WithEnvironment("RABBITMQ_USER", "guest")
-    .WithEnvironment("RABBITMQ_PASSWORD", rabbitMqPassword)
-    .WithEntrypoint("/bin/sh")
-    // ReplaceLineEndings is not cosmetic: this file is stored with CRLF, and a raw string
-    // literal keeps the source's line endings verbatim. Passing those to sh makes it read
-    // "set -e\r" and fail with `illegal option -`.
-    .WithArgs("-c", """
-        set -e
-        # Assembled into one variable rather than passed to curl as a literal user:pass
-        # pair, which secret scanners flag as a committed credential on the command line.
-        # Both halves come from the environment.
-        RABBITMQ_CREDENTIALS="$RABBITMQ_USER:$RABBITMQ_PASSWORD"
-        until curl -sf -u "$RABBITMQ_CREDENTIALS" "http://$RABBITMQ_HOST:15672/api/overview" > /dev/null 2>&1; do
-          echo "Waiting for the RabbitMQ management API..."
-          sleep 2
-        done
-        curl -sS --fail-with-body -u "$RABBITMQ_CREDENTIALS" \
-          -H "content-type: application/json" \
-          -X POST --data-binary @/definitions.json \
-          "http://$RABBITMQ_HOST:15672/api/definitions"
-        echo "CDC topology imported: mango.cdc.stream is ready."
-        """.ReplaceLineEndings("\n"));
-
-// Debezium waits for the topology, not for its consumers. mango-cdc-exchange is a direct
-// exchange and RabbitMQ silently discards messages matching no binding, so the stream must
-// exist before the initial snapshot — but nothing here depends on ShoppingCart or ChatAgent
-// being up, which is what lets a new consumer be added later without losing history.
-var debezium = builder.AddContainer("debezium", "debezium/server", "2.7.3.Final")
-    .WithHttpEndpoint(port: 8083, targetPort: 8083, name: "api")
-    .WithBindMount("./init-configs/products/application.properties", "/debezium/conf/application.properties")
-    .WithVolume("debezium-data", "/debezium/data")
-    .WithLifetime(ContainerLifetime.Persistent)
-    .WithReference(productdb).WaitFor(productdb)
-    .WithReference(rabbitMq).WaitFor(rabbitMq)
-    .WaitForCompletion(cdcTopology)
-    // PostgreSQL connection
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_HOSTNAME", postgres.Resource.Name)
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_PORT", postgres.Resource.Port)
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_USER", "postgres")
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_PASSWORD", postgresPassword)
-    .WithEnvironment("DEBEZIUM_SOURCE_DATABASE_DBNAME", ResourceNames.Databases.Products)
-    // RabbitMQ connection
-    .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_HOST", rabbitMq.Resource.Name)
-    .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_PORT", "5672")
-    .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_USERNAME", "guest")
-    .WithEnvironment("DEBEZIUM_SINK_RABBITMQ_CONNECTION_PASSWORD", rabbitMqPassword);
-
 
 var webApp = builder.AddProject<Projects.Mango_Web>(ResourceNames.Services.MangoWeb)
     .WithReference(identityRef)

@@ -17,10 +17,8 @@ public class ShoppingCartDbContext : AppDbContextBase
 
     public DbSet<CartDetails> CartDetails { get; set; }
 
-    /// <summary>
-    /// How far this service has read into each replayable CDC stream. Delete a row to replay
-    /// that stream from the beginning.
-    /// </summary>
+    /// <summary>Unused since REFACTOR-CDC-001; still mapped until REFACTOR-CDC-002 drops the table.</summary>
+    [Obsolete("Unused since REFACTOR-CDC-001; dropped by REFACTOR-CDC-002.")]
     public DbSet<CdcStreamOffset> CdcStreamOffsets { get; set; }
 
     /// <summary>Ids of broker messages already handled (RestoreCart), checked by IdentifiedBehavior.</summary>
@@ -37,12 +35,20 @@ public class ShoppingCartDbContext : AppDbContextBase
             .HasIndex(x => x.UserId)
             .IsUnique();
 
+        // The sync handler sets the source's key itself, so the store must not generate one.
+        modelBuilder.Entity<Product>()
+            .Property(x => x.Id)
+            .ValueGeneratedNever();
+
+        // REFACTOR-CDC-002 drops this mapping; until then the table stays and the type is obsolete.
+#pragma warning disable CS0618
         modelBuilder.Entity<CdcStreamOffset>(entity =>
         {
             entity.HasKey(x => x.StreamName);
             entity.Property(x => x.StreamName).HasMaxLength(255);
             entity.Property(x => x.UpdatedAt).IsRequired();
         });
+#pragma warning restore CS0618
 
         modelBuilder.ApplyOutboxConfiguration();
 

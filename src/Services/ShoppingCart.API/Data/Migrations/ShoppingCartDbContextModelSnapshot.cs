@@ -199,7 +199,6 @@ namespace ShoppingCart.API.Data.Migrations
             modelBuilder.Entity("ShoppingCart.API.Entities.Product", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -231,9 +230,17 @@ namespace ShoppingCart.API.Data.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("price");
 
+                    b.Property<Guid?>("SourceEpoch")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_epoch");
+
                     b.Property<long?>("SourceLsn")
                         .HasColumnType("bigint")
                         .HasColumnName("source_lsn");
+
+                    b.Property<long?>("SourceRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_revision");
 
                     b.Property<DateTime?>("SourceTimestamp")
                         .HasColumnType("timestamp with time zone")

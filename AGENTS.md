@@ -1,7 +1,7 @@
 # AGENTS.md
 
 MangoAspire: .NET 11 + Aspire microservices (Vertical Slice), a React/Vite SPA in `src/UI/mango-ui`,
-PostgreSQL, RabbitMQ, Debezium. The dev machine runs Windows + PowerShell; scripts are in `scripts/`.
+PostgreSQL, RabbitMQ, outbox-based data sync. The dev machine runs Windows + PowerShell; scripts are in `scripts/`.
 
 ## Commands
 

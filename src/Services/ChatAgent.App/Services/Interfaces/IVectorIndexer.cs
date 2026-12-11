@@ -10,14 +10,15 @@ namespace ChatAgent.App.Services.Interfaces;
 /// <remarks>
 /// Upserts deliberately leave <c>EmbeddedAt</c> null rather than calling the embedding
 /// model inline. Embedding happens later in <see cref="EmbeddingBackfillService"/>, so a
-/// slow or failing Azure OpenAI call can never dead-letter a CDC message.
+/// slow or failing Azure OpenAI call can never dead-letter a sync event.
 /// </remarks>
 public interface IVectorIndexer
 {
     /// <summary>
     /// Inserts or updates the index entry for a source row. The embedding is invalidated
-    /// only when <paramref name="content"/> actually changed, so a no-op CDC replay does
-    /// not trigger re-embedding.
+    /// only when <paramref name="content"/> actually changed, so a repeated event does not
+    /// trigger re-embedding; when <paramref name="metadata"/> is unchanged too, the entry is
+    /// left untouched.
     /// </summary>
     Task UpsertAsync(
         VectorSourceType sourceType,

@@ -1,7 +1,8 @@
 ﻿using EventBus.RabbitMQ;
 using Mango.Core.Hosting;
 using Mango.Events.Orders;
-using ShoppingCart.API.Cdc;
+using Mango.Events.Catalog;
+using Mango.Infrastructure.Sync;
 using ShoppingCart.API.IntegrationHandlers;
 
 namespace ShoppingCart.API.Extensions;
@@ -15,10 +16,10 @@ public static class IntegrationEventsExtensions
         /// </summary>
         public IHostApplicationBuilder AddIntegrationEvents()
         {
-            // Read the product read-model from the mango.cdc.stream log rather than a classic queue, so
-            // the mirror can be rebuilt by replaying history from a stored offset. See ChatAgent.App.
+            // The product read-model is replicated by the sync framework: Products.API publishes
+            // SyncEvent<ProductData> on catalog.events and answers the snapshot request sent at start-up.
             builder.AddRabbitMQEventBus(ResourceNames.EventBus)
-                .AddStreamSubscription<ProductCdcEvent, ProductCdcEventHandler>("mango.cdc.stream")
+                .AddSync<ProductData, Product, Guid, ProductSyncMapper, ShoppingCartDbContext>("catalog.events")
                 // The checkout saga failed or timed out: give the customer their cart back.
                 .AddSubscription<CheckoutFailedEvent, CheckoutFailedEventHandler>("orders-domain.events");
 

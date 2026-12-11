@@ -8,7 +8,6 @@ using ChatAgent.App.Guards.Interfaces;
 using ChatAgent.App.Guards.Output;
 using ChatAgent.App.Guards.Untrusted;
 using ChatAgent.App.Plugins;
-using EventBus.Abstractions;
 using Mango.Core.Auth;
 using Mango.Core.Hosting;
 using Mango.Core.Options;
@@ -50,9 +49,6 @@ public static class IServiceCollectionExtensions
             doMoreNpgsqlOptionsConfigure: npgsqlOptions => npgsqlOptions.UseVector());
 
         services.AddScoped<PerformanceInterceptor>();
-
-        // Where the CDC stream reader keeps its position. Delete the row to replay the log.
-        services.AddScoped<ICdcOffsetStore, CdcOffsetStore>();
 
         services.AddMediator(typeof(Program).Assembly);
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(LoggingBehavior<,>));
@@ -152,7 +148,7 @@ public static class IServiceCollectionExtensions
 
         // Coupons and carts stay as live HTTP calls: they are transactional writes against
         // another service's state, so a local replica would be wrong. Products are not
-        // here any more — they arrive over CDC and are read from the local database.
+        // here any more — they arrive through the sync framework and are read from the local database.
         //
         // AddRefitGeneratedClient, not AddRefitClient: Refit 14 makes the reflection
         // request builder an opt-in package, so the plain overload throws at resolution

@@ -220,7 +220,7 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 ## Stock concurrency (`Products.API`)
 
 - `Product.Version` (`uint`, `IsRowVersion()`) is mapped by Npgsql to the `xmin` system column: no
-  physical column and no DDL, so the Debezium `products` payload is unchanged.
+  physical column and no DDL, so the synced `ProductData` is unchanged by it.
 - `ReserveProductStock` retries a `DbUpdateConcurrencyException` (re-read, re-check, re-apply) up to 5
   times with jittered backoff, detaching tracked `Product`s at the start of every attempt. Out of
   attempts → `StockReservationFailedEvent` (normal compensation; under heavy contention this can
@@ -289,7 +289,7 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
 
 ## Consumer health
 
-- `RabbitMQEventBus.StartAsync` keeps the consumer start-up task (it never faults) and records
+- `RabbitMQEventBus` (`StartAsync`) keeps the consumer start-up task (it never faults) and records
   Starting / Consuming / Failed; `rabbitmq-consumer` health check (no `live` tag: `/health` only)
   reports Degraded / Healthy / Unhealthy (also when the consumer channel is closed). Start-up is
   not awaited: its connection wait retries for ever. A lost connection during the declares goes back
@@ -298,8 +298,7 @@ the relay. Human-facing detail: `docs/CHECKOUT_SAGA.md` → Idempotency.
   open and the consumer's `IsRunning` (broker consume-ok); the queue is consumed only after its
   bindings. It also exposes `IEventBusConsumerStatus.ConsumingSince`
   (timestamps from the injected `TimeProvider`; reset by the channel's shutdown and the consumer's
-  unregistration/shutdown). Acks go to the delivering channel. `RabbitMqStreamConsumer` is not
-  covered.
+  unregistration/shutdown). Acks go to the delivering channel.
 - The queue consumer sets `basic.qos` (`EventBus:PrefetchCount`, default 20, at least 1) right
   before `basic.consume`, so each set-up retry sets it on its new channel (PERF-API-001); handlers
   still run one at a time.
