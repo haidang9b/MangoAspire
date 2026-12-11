@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-CDC-001
 kind: refactor
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-10T13:28:46Z
-updatedUtc: 2026-12-10T14:25:31Z
+updatedUtc: 2026-12-11T09:00:00Z
 completedUtc: null
 tags: [cdc, debezium, eventbus, outbox, products, shoppingcart, chatagent, apphost]
 ---
@@ -61,33 +61,34 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
   - [x] Write the plan above
   - [x] Write `specs/data-sync-events/` (spec, design, acceptance criteria AC-1 to AC-19, test plan) — admin route changes, so a spec was written
   - [x] Plan and spec approved by the user — Dang Phan (repo owner), 2026-12-10, lead session: "approve" after the second builder check
-- [ ] **Step 2 — Execute**
-  - [ ] Contracts: `SyncEvent<TData>`, `ISyncData`, `SyncSnapshotRequestedEvent`, `ProductData`, `CatalogTypeData`
-  - [ ] EventBus: generic routing keys, outbox round trip of closed generics, `AddSubscription` comment, remove stream support
-  - [ ] Framework (Mango.Infrastructure/Sync): `ISyncSource`, interceptor, soft-delete filter, snapshot publisher and request handler, `ISyncReplica`, `ISyncMapper`, generic handler, `AddSync`, start-up request; test-only entity tests
-  - [ ] Products.API: implement `ISyncSource` on `Product` and `CatalogType`, `ReleaseProductStock` explicit helper, snapshot route, migration (revision, is_deleted, signal table, publications, slot)
-  - [ ] ShoppingCart.API: replica, mapper, `AddSync`, migration, remove CDC code
-  - [ ] ChatAgent.App: replicas, mappers (vector indexing), `VectorIndexer` no-op, `AddSync`, migration, remove CDC code
-  - [ ] AppHost and Docker Compose: remove Debezium, `cdc-topology`, configs, init script (keep `wal_level=logical`)
-  - [ ] Expand-only migrations (`[Obsolete]` mappings kept); idempotent slot/publication cleanup on every Products.API start; source epoch
-  - [ ] Create follow-up ticket REFACTOR-CDC-002 (contract step)
-- [ ] **Step 3 — Verification**
-  - [ ] Build/tests green with behavior unchanged
-  - [ ] Zero new compiler warnings (fix-warnings)
-  - [ ] Code review, findings fixed
-  - [ ] e2e (lead, serial) and manual checks from the test plan; ACs ticked with evidence
-- [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`: replace `docs/CDC.md` with `docs/DATA_SYNC.md`, update the docs listed in design.md §11
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`
+- [x] **Step 2 — Execute**
+  - [x] Contracts: `SyncEvent<TData>`, `ISyncData`, `SyncSnapshotRequestedEvent`, `ProductData`, `CatalogTypeData` — `60d12b0`, `2a8e778`
+  - [x] EventBus: generic routing keys, outbox round trip of closed generics, `AddSubscription` comment, remove stream support — `60d12b0`, `b7322f4`, `dd2beab`
+  - [x] Framework (Mango.Infrastructure/Sync): `ISyncSource`, interceptor, soft-delete filter, snapshot publisher and request handler, `ISyncReplica`, `ISyncMapper`, generic handler, `AddSync`, start-up request; test-only entity tests — `f1a2a6d`, `b7322f4`, `7878213`
+  - [x] Products.API: implement `ISyncSource` on `Product` and `CatalogType`, `ReleaseProductStock` explicit helper, snapshot route, migration `AddDataSync` (revision, is_deleted, sync_epoch; drops nothing) and start-up `DebeziumCleanupService` for the slot and publications — `49b4917`, `a0dc1b7`, `d145173`
+  - [x] ShoppingCart.API: replica, mapper, `AddSync`, migration, remove CDC code — `4f85a96`
+  - [x] ChatAgent.App: replicas, mappers (vector indexing), `VectorIndexer` no-op, `AddSync`, migration, remove CDC code — `0b36d2d`
+  - [x] AppHost and Docker Compose: remove Debezium, `cdc-topology`, configs, init script (keep `wal_level=logical`) — `dd2beab`
+  - [x] Expand-only migrations (`[Obsolete]` mappings kept); idempotent slot/publication cleanup on every Products.API start; source epoch — `49b4917`, `a0dc1b7`, `4f85a96`, `0b36d2d`
+  - [x] Create follow-up ticket REFACTOR-CDC-002 (contract step) — `cbb4c2e`
+- [x] **Step 3 — Verification**
+  - [x] Build/tests green with behavior unchanged — `dotnet test MangoAspire.sln` 1125 passed, 0 failed (ff3c1fe)
+  - [x] Zero new compiler warnings (fix-warnings) — 154 warnings, 0 new vs the 5feab83 baseline; `dotnet format --verify-no-changes` clean on the branch's changed files
+  - [x] Code review, findings fixed — a task review per task, one whole-branch review ("with fixes", no Critical), fix wave `e62cc8e`..`ff3c1fe`, scoped re-review clean
+  - [x] e2e (lead, serial) and manual checks from the test plan; ACs ticked with evidence — Duende 113 + 7, OpenIddict 114, master on the expanded schema 109; manual AC-3/7/11/15/18 in `specs/data-sync-events/acceptance-criteria.md`
+- [x] **Step 4 — Documentation, memory and completion**
+  - [x] Sync `/docs`: replace `docs/CDC.md` with `docs/DATA_SYNC.md`, update the docs listed in design.md §11 — `cbb4c2e`, `75f5edb`
+  - [x] Conventional commit created
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/` — `.agent/memory/domains/data-sync.md`
 
 ## Links
 - Branch: `refactor/REFACTOR-CDC-001-data-sync`
-- Commits:
+- Commits: `a7a50d3` (spec), `d5a0599` (plan), `60d12b0` `2a8e778` (contracts), `f1a2a6d` (source side), `b7322f4` (snapshots), `7878213` (consumer side), `49b4917` (Products source), `a0dc1b7` `d145173` (snapshot route, cleanup), `4f85a96` (cart), `0b36d2d` (chat), `dd2beab` (removals), `cbb4c2e` (docs), `e62cc8e` `75f5edb` `ff3c1fe` (final fix wave), `8be646d` (e2e assertion)
 - PRs:
 - Files:
 - Docs: `specs/data-sync-events/` (spec.md, design.md, acceptance-criteria.md, test-plan.md)
-- Memory:
+- Memory: `.agent/memory/domains/data-sync.md`
+- Follow-up: `.agent/tickets/REFACTOR-CDC-002/ticket.md`
 
 ## Decisions
 - 2026-12-10 — Replace Debezium with integration events: owner. Debezium's only purpose here is syncing data.
@@ -95,6 +96,9 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
 - 2026-12-10 — Missed deletes are repaired by soft-deleting products in Products.API, so snapshots carry tombstones: owner (OQ-1, B).
 - 2026-12-10 — A generic sync framework that publishes automatically on save (framework approach A), so a new synced object needs no new events or handlers: owner.
 - Designer calls (overrulable): design.md §13.
+- 2026-12-11 — Built subagent-driven (owner: "with your recommend"); the controller's rulings (R1 registry = EF model, R2 five-parameter `AddSync`, R3 `[Obsolete]` without new warnings, R4 `RequestedBy` = application name, R5 route-test format, and per-task rulings) are listed in the PR body.
+- 2026-12-11 — The generic handler sets `IsDeleted` before the mapper (and again after it), so a mapper can tell a tombstone; design.md notes the change.
+- 2026-12-11 — AC-8's "404": the old route answers 405 like any unknown POST path under `/api/products`; the e2e asserts it answers like an unknown path.
 
 ## Gotchas
 - Postgres refuses to start with a logical replication slot and `wal_level` below `logical`, so the
@@ -112,6 +116,8 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
   Cover its sync path against Postgres: the `revision + 1` in the update, one `SyncEvent<ProductData>`
   per released product with the read-back stock, and a soft-deleted product updating no row and
   publishing nothing.
+- Deferred minors from the reviews (none load-bearing): open-generic routing-key tests; `Stamp` from the original revision; `Mango.Infrastructure` → `EventBus.RabbitMQ` dependency; design.md §3 "named filter" wording.
+
 ## Blockers
 *One `### blk-N — <one-line summary> (severity: low|medium|high, opened: YYYY-MM-DD, resolved: YYYY-MM-DD|open)` heading per blocker.*
 
@@ -125,3 +131,12 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
 - Second builder check: shared dev volumes (expand-only migrations, start-up slot cleanup), source
   epoch, snapshot request on every consuming start, one-source limitation, failed-save discard. The
   owner approved the spec ("approve"); status approved, ticket in progress.
+
+### 2026-12-11
+- Built Tasks 1–9 subagent-driven with a task review each (fix rounds: Task 1 constraint, Task 6 cleanup
+  logging); master merged twice (#81, #83, then #82, #80). Whole-branch review: with fixes, no
+  Critical; one fix wave, re-review clean.
+- Lead verification: full test 1125 passed; warnings 0 new; format and `-Check` clean; e2e Duende
+  113 (+ product-sync 7) and OpenIddict 114; master's suite 109 on the expanded schema; manual checks
+  (broker restart, missed delete, epoch change, slot cleanup after a master run). All ACs ticked.
+  Status awaiting_approval for the PR.
