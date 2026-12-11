@@ -235,8 +235,25 @@ public class AnswerFactCheckerTests
         string info,
         string answer)
     {
-        // Arrange - round 3 of BUGHUNT-001: leading zeros are skipped only for times, so the minutes
-        // of a time or a route number are not a discount.
+        // Arrange - round 3 of BUGHUNT-001: leading zeros are skipped only for times, so a
+        // zero-padded minute or a route number is not a discount.
+        var grounding = Grounding($$"""[{"Info":"{{info}}"}]""");
+
+        // Act
+        var result = CreateChecker().Check(answer, grounding);
+
+        // Assert
+        result.RuleIds.ShouldContain("ungrounded-percentage");
+    }
+
+    [Theory]
+    [InlineData("Saturday 09:00 to 23:00, last order 22:30", "Take 30% off.")]
+    [InlineData("Open 9:00 to 21:00", "Take 9% off.")]
+    public void Check_When_PercentageMatchesOnlyPartOfATime_Then_ReportsUngroundedPercentage(
+        string info,
+        string answer)
+    {
+        // Arrange - round 4 of BUGHUNT-001: the hour or the minutes of a time are not a discount.
         var grounding = Grounding($$"""[{"Info":"{{info}}"}]""");
 
         // Act
