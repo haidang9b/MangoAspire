@@ -10,7 +10,7 @@ in-memory cache, and search it with `string.Contains`. That coupled a chat turn 
 service's availability, could not answer "something spicy and vegetarian", had no knowledge
 of the store itself, and put no checks around what the model said.
 
-It now owns a local read-model, replicated by CDC, indexed for both semantic and keyword
+It now owns a local read-model, replicated by the data-sync framework, indexed for both semantic and keyword
 search, with a relevance check before the agent runs and a verification pass before the
 customer sees anything.
 
@@ -22,12 +22,11 @@ flowchart TB
         PDB[(productdb)]
     end
 
-    Deb[Debezium] -->|mango-cdc-exchange| Log[["mango.cdc.stream<br/>retained log"]]
-    Log -->|own offset| Handlers
-    PDB -->|WAL| Deb
+    PDB -->|outbox| Ex["catalog.events"]
+    Ex -->|SyncEvent| Handlers
 
     subgraph ChatAgent["ChatAgent.App"]
-        Handlers[CDC handlers] --> Mirror[(products<br/>product_categories)]
+        Handlers[SyncEventHandler + mappers] --> Mirror[(products<br/>product_categories)]
         Handlers --> Index[(vector_documents)]
 
         MD[KnowledgeBase/*.md] --> Seeder[KnowledgeBaseSeeder]
@@ -138,14 +137,14 @@ Four things the diagram is meant to make obvious:
 
 ## Replication
 
-Products and categories arrive over the existing Debezium stream — see [CDC.md](CDC.md).
-`ProductCdcEventHandler` and `CatalogTypeCdcEventHandler` upsert the mirror row and its
-index entry in one `SaveChangesAsync`, so the agent can never see a product with no
+Products and categories arrive as `SyncEvent<ProductData>` and `SyncEvent<CatalogTypeData>` — see [DATA_SYNC.md](DATA_SYNC.md).
+The generic sync handler applies the epoch/revision rule, and `ProductSyncMapper` and `CatalogTypeSyncMapper` fill
+the mirror row and its index entry; the handler then saves once in one `SaveChangesAsync`, so the agent can never see a product with no
 searchable text.
 
-Handlers never call the embedding model. They mark the index entry as needing a vector and
-return, which is what keeps a slow or failing Azure OpenAI call from dead-lettering a CDC
-message. An upsert whose text is unchanged leaves the existing embedding alone, so CDC's
+Mappers never call the embedding model. They mark the index entry as needing a vector and
+return, which is what keeps a slow or failing Azure OpenAI call from dead-lettering a sync
+message. An upsert whose text is unchanged leaves the existing embedding alone, so
 at-least-once redeliveries cost nothing.
 
 Carts and coupons are still live HTTP calls. Those are transactional writes against another
@@ -536,35 +535,22 @@ queue with documents that can never be embedded.
 
 ## Operations
 
-**Rebuilding the read-model.** The mirror and its vector index are rebuilt by replaying the
-CDC log — delete this service's stored stream position and restart:
+**Rebuilding the read-model.** The mirror and its vector index rebuild themselves: on every
+start the service requests a snapshot from Products.API, which republishes every product and
+category at its current revision (tombstones included). Restarting the service, or dropping
+`chatagentdb` outright, is enough. The revision rule makes re-applying already-current rows a
+no-op, and `VectorIndexer` only invalidates an embedding when the searchable text actually
+changed, so a rebuild costs no tokens for rows that did not move.
 
-```sql
--- in chatagentdb
-DELETE FROM cdc_stream_offsets;
-```
-
-With no stored offset the consumer reads `mango.cdc.stream` from the beginning. The LSN fence
-makes re-applying already-current records a no-op, and `VectorIndexer` only invalidates an
-embedding when the searchable text actually changed, so a replay costs no tokens for rows that
-did not move. Dropping `chatagentdb` outright has the same effect on first boot.
-
-If the history you need has aged out of the log's retention window — or a table was only just
-added to the capture list — ask Debezium to re-read the source instead. This does **not**
-require discarding offsets or dropping the replication slot, and leaves ShoppingCart.API
-undisturbed:
+To republish without restarting, call the admin endpoint:
 
 ```http
-POST /api/products/cdc-snapshots
+POST /api/products/snapshots
 Authorization: Bearer <admin access token>
-Content-Type: application/json
-
-{ "tables": ["public.products", "public.catalog_types"] }
 ```
 
-The endpoint is `AdminOnly`: send an admin's access token, or it answers `401` (`403` for a customer).
-
-See [CDC.md](CDC.md) for the full replay and backfill runbook.
+It answers `200` with the number of events published, `401` when anonymous and `403` for a
+customer. See [DATA_SYNC.md](DATA_SYNC.md) for the full runbook.
 
 The Postgres data volume is kept. `pgvector/pgvector:pg18` is the stock PostgreSQL 18 image
 plus the extension, so it mounts the existing data directory unchanged and no dev data is
@@ -604,8 +590,7 @@ FROM vector_documents WHERE source_type = 3;
 ## Testing
 
 `tests/Services/ChatAgent.App.Tests` covers the chunker (heading splits, recursive descent,
-merging, overlap, code fences and tables, a multi-MB document), the CDC handlers and
-Debezium decimal decoding, and both guards including their fail-open and fail-closed paths.
+merging, overlap, code fences and tables, a multi-MB document), the sync mappers, and both guards including their fail-open and fail-closed paths.
 It also pins the chat limits (SEC-CHAT-001): `RateLimitingExtensionsTests` runs requests through
 `UseRateLimiter()` with principals built by JwtBearer's default token handler and the real
 `POST /api/chat` metadata, and `ChatHistoryWindowTests`, `ChatHistoryMemoryStorageTests` and

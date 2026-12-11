@@ -240,15 +240,16 @@ Constraints the builder must handle:
 ## 5. Consumer side (`src/Shared/Mango.Infrastructure/Sync/`)
 
 ```csharp
-public interface ISyncReplica<TKey>
+public interface ISyncReplica<TKey> where TKey : IParsable<TKey>
 {
-    TKey Id { get; set; }
+    TKey Id { get; set; }                // keys must be ValueGeneratedNever()
     Guid? SourceEpoch { get; set; }      // null: filled before epochs existed
     long? SourceRevision { get; set; }   // null: filled before revisions existed, so the next event applies
     bool IsDeleted { get; set; }
 }
 
 public interface ISyncMapper<TData, TReplica>
+    where TData : class, ISyncData
 {
     // Copy the data's fields onto the replica. isNew is true for a row the consumer did not hold.
     // Side effects such as ChatAgent's vector indexing go here; the framework saves afterwards.
@@ -260,7 +261,7 @@ public interface ISyncMapper<TData, TReplica>
 
 ```csharp
 builder.AddRabbitMQEventBus(ResourceNames.EventBus)
-    .AddSync<ProductData, Product, ProductSyncMapper, ShoppingCartDbContext>(fromExchange: "catalog.events");
+    .AddSync<ProductData, Product, Guid, ProductSyncMapper, ShoppingCartDbContext>(fromExchange: "catalog.events");
 ```
 
 This registers the generic handler for `SyncEvent<ProductData>` and adds the type to the start-up
@@ -282,7 +283,8 @@ snapshot request (§4).
 3. Creates the replica if it is missing, **including for a delete**. A tombstone is created from the
    delete's full state. Outbox retries can deliver an older upsert after a delete, and without the
    tombstone it would bring the row back.
-4. Calls the mapper, then sets `SourceEpoch`, `SourceRevision` and `IsDeleted`, then saves.
+4. Sets `IsDeleted` from the event, calls the mapper (so a mapper can tell a tombstone), then sets
+   `SourceEpoch` and `SourceRevision` and saves once. A throwing mapper saves nothing.
 
 **Constraints:**
 - **One message at a time.** The read → check → write rule is safe only while each consumer handles
@@ -295,6 +297,12 @@ snapshot request (§4).
 - **Placement:** the framework lives in the existing shared projects. If `AddSync` needs EF types
   that `EventBus.RabbitMQ` must not reference, the extension lives in Mango.Infrastructure. No new
   project.
+
+> **Changed during implementation (§5).** `AddSync` has five type parameters,
+> `<TData, TReplica, TKey, TMapper, TDbContext>`, with `TKey : IParsable<TKey>` and `TReplica : new()`
+> (the handler creates replicas and sets their `Id`). `IsDeleted` is set from the event *before* the
+> mapper runs, not after, because ChatAgent's mapper removes a tombstone from the vector index.
+> Replica keys must be `ValueGeneratedNever()`. The acceptance criteria are unchanged.
 
 ## 6. First user: Products.API (source)
 
@@ -336,7 +344,7 @@ snapshot request (§4).
 ### ShoppingCart.API
 - `Product` implements `ISyncReplica<Guid>`, adding `SourceEpoch` and `SourceRevision`. A
   `ProductSyncMapper` copies the fields; the cart keeps no stock.
-- Wiring: `.AddSync<ProductData, Product, ProductSyncMapper, ShoppingCartDbContext>("catalog.events")`.
+- Wiring: `.AddSync<ProductData, Product, Guid, ProductSyncMapper, ShoppingCartDbContext>("catalog.events")`.
 - Delete `Cdc/`, `IntegrationHandlers/ProductCdcEventHandler.cs`, `CdcOffsetStore`, the
   `ICdcOffsetStore` registration and any `EventBus:Stream` settings.
 - **Expand only (§9).** The migration adds `source_epoch` and `source_revision`. `SourceLsn`,

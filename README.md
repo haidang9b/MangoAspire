@@ -20,7 +20,7 @@ The project follows a microservices architecture, leveraging .NET Aspire to simp
 - **Communication**: Synchronous REST APIs and Asynchronous EventBus.
 - **Data Persistence**: Dedicated PostgreSQL databases for each microservice.
 - **Security**: Centralized identity management using Duende IdentityServer.
-- **Data Synchronization**: Change Data Capture (CDC) with Debezium.
+- **Data Synchronization**: Outbox-based data sync: source entities publish full-state `SyncEvent`s, consumers keep read copies (see [DATA_SYNC.md](docs/DATA_SYNC.md)).
 - **Frontend Variety**: Choice of a traditional **ASP.NET Core MVC** or a modern **React SPA**.
 
 ---
@@ -37,7 +37,7 @@ The project follows a microservices architecture, leveraging .NET Aspire to simp
 - **Gateway**: [YARP Reverse Proxy](https://microsoft.github.io/reverse-proxy/)
 - **Patterns**: MediatR (CQRS), FluentValidation, Result Pattern, Vertical Slice Architecture
 - **Observability**: OpenTelemetry (Metrics, Tracing, Logging) → Aspire Dashboard + [Grafana / Prometheus / Loki](docs/OBSERVABILITY.md)
-- **CDC**: [Debezium](https://debezium.io/)
+- **Data sync**: transactional outbox + generic sync framework over RabbitMQ
 - **Containerization**: Optimized **Alpine-based** Docker images for reduced size and enhanced security.
 
 ---
@@ -130,7 +130,7 @@ For detailed information on project-specific setups:
 - [Tickets](.agent/tickets/) — one `ticket.md` per ticket; `status` lives in its front-matter
 - [Checkout Saga Workflow](docs/CHECKOUT_SAGA.md)
 - [Event Bus Usage & Switching](docs/EVENT_BUS.md)
-- [Change Data Capture (CDC)](docs/CDC.md)
+- [Data sync](docs/DATA_SYNC.md)
 - [Observability: Grafana, Prometheus & Loki](docs/OBSERVABILITY.md)
 
 ---

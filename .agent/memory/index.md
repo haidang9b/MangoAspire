@@ -27,6 +27,10 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   (`xmin`), the product name and price each order line keeps, the saga's lookup indexes, the queue
   consumer's prefetch, why outbox pruning still loads rows →
   `.agent/memory/domains/checkout-saga.md`
+- Syncing data between services: `ISyncSource`/`AddSync`, revision and epoch, soft deletes, snapshots and
+  the request on every consuming start, the `ExecuteUpdate` blind spot, the migration rule, why
+  `wal_level=logical` is still set →
+  `.agent/memory/domains/data-sync.md`
 - Tracing across services: trace context through HTTP, RabbitMQ and the outbox, the relay's span,
   span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
   record leaks every property, why SQL and per-command pipeline lines are not logged →

@@ -161,7 +161,7 @@ Every choice not made by the owner is recorded in design.md → Calls made in th
 
 ## Related
 - Ticket: `.agent/tickets/REFACTOR-CDC-001/ticket.md`
-- Current design: [docs/CDC.md](../../docs/CDC.md), [docs/EVENT_BUS.md](../../docs/EVENT_BUS.md)
+- Current design: [docs/DATA_SYNC.md](../../docs/DATA_SYNC.md), [docs/EVENT_BUS.md](../../docs/EVENT_BUS.md)
 - Outbox: `.agent/tickets/REL-OUTBOX-001/ticket.md`
 - Project memory: [.agent/memory/index.md](../../.agent/memory/index.md)
 - Architecture: [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)
