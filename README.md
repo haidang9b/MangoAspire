@@ -108,6 +108,7 @@ MangoAspire/
      ```bash
      docker-compose up -d
      ```
+   - Known limitation: anonymous calls work, but signed-in API calls may fail issuer validation, because Duende issues `iss` for the host the browser uses while the APIs read their metadata from `identity.api`.
 
 4. **Access the Dashboard**:
    Once running, the .NET Aspire Dashboard URL will be printed in the console. Open it to monitor services, logs, and traces.

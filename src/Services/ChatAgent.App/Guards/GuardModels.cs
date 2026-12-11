@@ -56,6 +56,12 @@ public enum ReviewVerdictKind
 
     /// <summary>The draft could not be salvaged; send the configured fallback.</summary>
     Rejected = 2,
+
+    /// <summary>
+    /// The relevance guard turned the question away, so nothing was drafted. Set on the customer's
+    /// message itself: it stays in the transcript but never reaches the agent model again.
+    /// </summary>
+    Blocked = 3,
 }
 
 /// <param name="Content">The text to actually send to the customer.</param>

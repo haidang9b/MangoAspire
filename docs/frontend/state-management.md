@@ -5,7 +5,10 @@ The `mango-ui` project purposefully avoids heavy monolithic global state managem
 ## Key Context Providers
 Our state is broadly distributed into specific concern providers wrapped around the root `App.tsx`:
 - **`AuthProvider`**: Manages the OpenID Connect (OIDC) authentication process and user claims.
-- **`CartProvider`**: Manages the user's localized state for their shopping cart.
+- **`CartProvider`**: Manages the user's localized state for their shopping cart. It loads the cart
+  once per sign-in; `refresh()` reloads it, keeping the loaded cart on screen meanwhile. `CartPage`
+  and `CheckoutPage` call it on mount, because prices, the coupon or another tab may have changed
+  the cart, and `CheckoutPage` again after placing an order, which deletes the cart (BUGHUNT-001).
 - **`ThemeProvider`**: Globally toggles color schemes (e.g., Light vs Dark mode).
 - **`ToastProvider`**: Holds the short-lived notifications shown in the bottom-right corner and
   renders their viewport. It sits inside `BrowserRouter`, so a toast's action can be a router link.

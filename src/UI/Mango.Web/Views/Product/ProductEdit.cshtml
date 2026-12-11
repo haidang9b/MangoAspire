@@ -20,6 +20,8 @@
     <div class="form-card__body">
         <form asp-action="ProductEdit" novalidate>
             <input asp-for="Id" hidden />
+            @* The version the product was read at: Products.API refuses the edit if it changed since. *@
+            <input asp-for="Version" type="hidden" />
             <div asp-validation-summary="ModelOnly" class="mango-alert mango-alert--danger mb-3" role="alert"></div>
 
             <div class="mango-form__group">

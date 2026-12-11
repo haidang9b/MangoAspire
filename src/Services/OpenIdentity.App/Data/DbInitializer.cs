@@ -11,7 +11,8 @@ public class DbInitializer(
     IOpenIddictApplicationManager applicationManager,
     IOpenIddictScopeManager scopeManager,
     IOptions<SeedUsersOptions> seedUsers,
-    IOptions<OpenIddictClientsOptions> clients) : IDbInitializer
+    IOptions<OpenIddictClientsOptions> clients,
+    ILogger<DbInitializer> logger) : IDbInitializer
 {
     // UserManager and RoleManager take no token; the OpenIddict managers do.
     public async Task InitializeAsync(CancellationToken cancellationToken)
@@ -40,14 +41,38 @@ public class DbInitializer(
             await roleManager.CreateAsync(new IdentityRole(customer.Role));
         }
 
-        await CreateSeedUserAsync(admin);
-        await CreateSeedUserAsync(customer);
+        await CreateSeedUserAsync(admin, nameof(SeedUsersOptions.Admin));
+        await CreateSeedUserAsync(customer, nameof(SeedUsersOptions.Customer));
     }
 
-    private async Task CreateSeedUserAsync(SeedUserOptions seedUser)
+    private async Task CreateSeedUserAsync(SeedUserOptions seedUser, string account)
     {
-        if (await userManager.FindByNameAsync(seedUser.UserName) != null)
+        // An existing account is never touched. It is looked up by both keys: an Id or a user name
+        // that already belongs to a different account means the settings no longer match the
+        // database (a renamed seed user, or the name registered by someone else); creating it would
+        // clash on a key and stop the provider on every start.
+        var byName = await userManager.FindByNameAsync(seedUser.UserName);
+        var byId = await userManager.FindByIdAsync(seedUser.Id);
+        if (byName is not null && string.Equals(byName.Id, seedUser.Id, StringComparison.OrdinalIgnoreCase))
         {
+            return;
+        }
+
+        if (byName is not null || byId is not null)
+        {
+            logger.LogWarning(
+                "Seed user {UserName} was not created: its Id or user name already belongs to another account. Check {SettingKey}.",
+                seedUser.UserName, $"{SeedUsersOptions.SectionName}:{account}");
+            return;
+        }
+
+        // The passwords live in appsettings.Development.json only (SEC-CRED-001), so elsewhere the
+        // account is not created until an operator sets one.
+        if (string.IsNullOrWhiteSpace(seedUser.Password))
+        {
+            logger.LogWarning(
+                "Seed user {UserName} was not created: {SettingKey} is not set.",
+                seedUser.UserName, $"{SeedUsersOptions.SectionName}:{account}:Password");
             return;
         }
 
@@ -69,10 +94,10 @@ public class DbInitializer(
         }
 
         await userManager.AddToRoleAsync(user, seedUser.Role);
+        // No stored role claim: tokens take roles from role membership (BUGHUNT-001).
         await userManager.AddClaimsAsync(user,
         [
             new Claim(Claims.Name, user.Name!),
-            new Claim(Claims.Role, seedUser.Role),
             new Claim(Claims.Email, user.Email!)
         ]);
     }

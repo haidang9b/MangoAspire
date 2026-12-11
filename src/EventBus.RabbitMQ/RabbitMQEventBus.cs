@@ -12,6 +12,7 @@ using Polly.Retry;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
@@ -35,6 +36,11 @@ public sealed class RabbitMQEventBus(
     private readonly EventBusSubscriptionInfo _eventBusSubscriptionInfo = subscriptionOptions.Value;
     private readonly ActivitySource _activitySource = rabbitMQTelemetry.ActivitySource;
     private readonly ResiliencePipeline _pipeline = CreateResiliencePipeline(options.Value.RetryCount);
+    private readonly ResiliencePipeline _handlerPipeline = CreateHandlerPipeline(
+        options.Value.HandlerRetryCount, options.Value.HandlerRetryBudget, timeProvider ?? TimeProvider.System, logger);
+
+    /// <summary>When a message's first handler attempt started (<see cref="TimeProvider.GetTimestamp"/>), for the retry budget.</summary>
+    private static readonly ResiliencePropertyKey<long> FirstAttemptStartedAt = new("EventBus.FirstAttemptStartedAt");
     private readonly TimeSpan _publishAttemptTimeout = options.Value.PublishAttemptTimeout;
     private readonly HashSet<string> _unroutableEvents = new(options.Value.UnroutableEvents, StringComparer.Ordinal);
     private readonly TextMapPropagator _propagator = rabbitMQTelemetry.Propagator;
@@ -56,9 +62,11 @@ public sealed class RabbitMQEventBus(
         publisherConfirmationsEnabled: true,
         publisherConfirmationTrackingEnabled: true);
 
-    // The consumer's start-up runs in the background (see StartAsync); these record how it went for
-    // the rabbitmq-consumer health check. The error is written before the state.
+    // The consumer's start-up runs in the background (see StartAsync), and again when the broker closes
+    // its channel (see OnConsumerChannelShutdown); these record how it went for the rabbitmq-consumer
+    // health check. The error is written before the state. The lock orders a restart against StopAsync.
     private readonly CancellationTokenSource _stopping = new();
+    private readonly Lock _restartLock = new();
     private Task _consumerStartup = Task.CompletedTask;
     private volatile ConsumerStartupState _consumerState = ConsumerStartupState.Starting;
     private Exception? _consumerError;
@@ -244,7 +252,7 @@ public sealed class RabbitMQEventBus(
     internal Task ConsumerStartupTask => _consumerStartup;
 
     /// <summary>A set-up attempt that fails for a transient reason waits this long before the next one.</summary>
-    private static TimeSpan SetupRetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt - 1), 30));
+    internal static TimeSpan SetupRetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attempt - 1), 30));
 
     /// <inheritdoc />
     /// <remarks>
@@ -286,9 +294,10 @@ public sealed class RabbitMQEventBus(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        // Not awaited: the connection wait retries for as long as the broker is unreachable, and host
-        // start-up (HTTP, /health) must not wait for it. Unlike the fire-and-forget task this
-        // replaces, the outcome is kept and reported by the rabbitmq-consumer health check.
+        // Not awaited: the start-up retries for as long as the broker is unreachable (when the
+        // connection is first created, and while it is not open), and host start-up (HTTP, /health)
+        // must not wait for it. Unlike the fire-and-forget task this replaces, the outcome is kept and
+        // reported by the rabbitmq-consumer health check.
         _consumerStartup = Task.Run(() => StartConsumingAsync(_stopping.Token), CancellationToken.None);
 
         return Task.CompletedTask;
@@ -300,22 +309,24 @@ public sealed class RabbitMQEventBus(
         {
             logger.LogInformation("Starting RabbitMQ connection on a background thread");
 
-            _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
-
             for (var attempt = 1; ; attempt++)
             {
-                await WaitForConnectionAsync(_rabbitMQConnection, cancellationToken);
                 try
                 {
+                    // Inside the retry: Aspire creates the connection lazily, in the IConnection
+                    // singleton's factory, which throws BrokerUnreachableException once its own connect
+                    // retries are spent. The container does not cache that, so the next resolve connects again.
+                    _rabbitMQConnection = serviceProvider.GetRequiredService<IConnection>();
+                    await WaitForConnectionAsync(_rabbitMQConnection, cancellationToken);
                     await DeclareAndConsumeAsync(_rabbitMQConnection, cancellationToken);
                     break;
                 }
                 catch (Exception ex) when (IsTransientSetupFailure(ex) && !cancellationToken.IsCancellationRequested)
                 {
-                    // The connection dropped between the wait and the declares: not a configuration
-                    // error, so wait for the connection again instead of giving up for good.
+                    // The broker was unreachable, or the connection dropped between the wait and the
+                    // declares: not a configuration error, so try again instead of giving up for good.
                     var delay = SetupRetryDelay(attempt);
-                    logger.LogWarning(ex, "RabbitMQ connection lost while starting the consumer for queue {QueueName}; retrying in {Delay}s",
+                    logger.LogWarning(ex, "Could not reach RabbitMQ while starting the consumer for queue {QueueName}; retrying in {Delay}s",
                         _queueName, delay.TotalSeconds);
                     await DiscardConsumerChannelAsync();
                     await Task.Delay(delay, _timeProvider, cancellationToken);
@@ -354,6 +365,26 @@ public sealed class RabbitMQEventBus(
         BrokerUnreachableException or SocketException or IOException or TimeoutException => true,
         _ => false,
     };
+
+    /// <summary>
+    /// True when a handler's database work failed for a reason worth
+    /// trying again: the exception, or one it wraps, is a <see cref="DbException"/> its provider reports
+    /// as transient (a failover, a dropped connection) or a <see cref="TimeoutException"/>. The inner
+    /// exceptions are walked because EF Core wraps the provider's error, in <c>DbUpdateException</c> or,
+    /// once its own retries are spent, in <c>RetryLimitExceededException</c>.
+    /// </summary>
+    internal static bool IsTransientHandlerFailure(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is DbException { IsTransient: true } or TimeoutException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private async Task WaitForConnectionAsync(IConnection connection, CancellationToken cancellationToken)
     {
@@ -402,6 +433,7 @@ public sealed class RabbitMQEventBus(
         channel.ChannelShutdownAsync += (sender, ea) =>
         {
             ResetConsumingSince();
+            OnConsumerChannelShutdown(channel, ea);
             return Task.CompletedTask;
         };
 
@@ -469,6 +501,45 @@ public sealed class RabbitMQEventBus(
             autoAck: false,
             consumer: consumer,
             cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Subscribes again when the consumer channel closes and we did not close it: e.g. the broker
+    /// closes it with 406 when a delivery stays unacknowledged past its consumer_timeout. The client
+    /// recovers channels only with their connection, never one the broker closed, so without this the
+    /// service would consume nothing until restarted. Health is Degraded until it consumes again.
+    /// </summary>
+    private void OnConsumerChannelShutdown(IChannel channel, ShutdownEventArgs reason)
+    {
+        // Our own close (StopAsync, Dispose, a set-up retry dropping the channel), or a channel already replaced.
+        if (reason.Initiator == ShutdownInitiator.Application || !ReferenceEquals(channel, _consumerChannel))
+        {
+            return;
+        }
+
+        lock (_restartLock)
+        {
+            // Never while stopping, and one restart at a time: while a start-up (or restart) runs, the
+            // state is Starting and that start-up deals with its own channel's failures.
+            if (_stopping.IsCancellationRequested || _consumerState != ConsumerStartupState.Consuming)
+            {
+                return;
+            }
+
+            _consumerState = ConsumerStartupState.Starting;
+            logger.LogWarning("The RabbitMQ consumer channel for queue {QueueName} was closed ({ReplyCode} {ReplyText}); subscribing again",
+                _queueName, reason.ReplyCode, reason.ReplyText);
+
+            // The old channel is dropped first, so a connection recovery cannot bring its consumer back
+            // beside the new one; off this event's thread, because closing a channel from its own
+            // shutdown handler can deadlock the client.
+            var stopping = _stopping.Token;
+            _consumerStartup = Task.Run(async () =>
+            {
+                await DiscardConsumerChannelAsync();
+                await StartConsumingAsync(stopping);
+            }, CancellationToken.None);
+        }
     }
 
     /// <summary>Drops a consumer channel left half set up by a lost connection, before a retry.</summary>
@@ -554,10 +625,18 @@ public sealed class RabbitMQEventBus(
         // Ack (or dead-letter) on the channel that delivered the message: a delivery tag means nothing
         // on any other channel, e.g. one a set-up retry created after this delivery started.
         var channel = (sender as IAsyncBasicConsumer)?.Channel;
+
+        // Keyed by the event name, so a retry's warning says which event it retries.
+        var context = ResilienceContextPool.Shared.Get(eventName, _stopping.Token);
+        context.Properties.Set(FirstAttemptStartedAt, _timeProvider.GetTimestamp());
         try
         {
-            // The stopping token reaches the handler, so a shutdown stops the work in progress.
-            await ProcessEventAsync(eventName, message, _stopping.Token);
+            // The stopping token reaches the handler, so a shutdown stops the work in progress. A
+            // transient failure (a database failover, a timeout) runs the handler again, in a new DI
+            // scope (ProcessEventAsync creates one per call) so a failed DbContext is never reused;
+            // handlers are idempotent, so that is safe.
+            await _handlerPipeline.ExecuteAsync(
+                async ctx => await ProcessEventAsync(eventName, message, ctx.CancellationToken), context);
 
             if (channel != null)
             {
@@ -566,9 +645,9 @@ public sealed class RabbitMQEventBus(
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
-            // Stopped mid-handler: neither ack nor dead-letter. The broker redelivers an unacked
-            // message when its channel closes, and the handlers are idempotent; dead-lettering it here
-            // would turn every restart into lost messages.
+            // Stopped mid-handler or while waiting to retry it: neither ack nor dead-letter. The broker
+            // redelivers an unacked message when its channel closes, and the handlers are idempotent;
+            // dead-lettering it here would turn every restart into lost messages.
             logger.LogInformation("Stopping: {EventName} was left unacknowledged for redelivery", eventName);
         }
         catch (Exception ex)
@@ -578,6 +657,10 @@ public sealed class RabbitMQEventBus(
             activity?.SetExceptionTags(ex);
 
             await HandleDeadLetterMessageAsync(channel, eventArgs, ex);
+        }
+        finally
+        {
+            ResilienceContextPool.Shared.Return(context);
         }
     }
 
@@ -719,9 +802,15 @@ public sealed class RabbitMQEventBus(
         // Each attempt is bounded inside PublishAsync (PublishAttemptTimeout), after it has taken
         // the publish semaphore, so a broker that never confirms (a resource alarm, say) cannot hold
         // the semaphore indefinitely and time spent waiting for another publish does not count.
-        return new ResiliencePipelineBuilder()
-            .AddRetry(retryOptions)
-            .Build();
+        var builder = new ResiliencePipelineBuilder();
+
+        // Polly needs at least one retry; 0 turns retrying off.
+        if (retryCount > 0)
+        {
+            builder.AddRetry(retryOptions);
+        }
+
+        return builder.Build();
 
         // Capped like the connection retry in StartAsync. Uncapped, the default 10 retries could hold
         // one publish for over half an hour. Capped, the worst case is 11 attempts x
@@ -733,13 +822,62 @@ public sealed class RabbitMQEventBus(
         }
     }
 
+    /// <summary>
+    /// Runs a handler again while it fails for a transient reason (<see cref="IsTransientHandlerFailure"/>),
+    /// up to <paramref name="retryCount"/> times with an exponential backoff (1 s, 2 s, 4 s … 30 s),
+    /// so a database failover longer than EF's own retries does not dead-letter the message. A retry is
+    /// made only if it would start, wait included, before <paramref name="budget"/> has passed since the
+    /// first attempt: each attempt includes EF's own retries, so the count alone does not bound the time.
+    /// Never once the service is stopping: that leaves the message unacknowledged for redelivery, as before.
+    /// </summary>
+    private static ResiliencePipeline CreateHandlerPipeline(int retryCount, TimeSpan budget, TimeProvider timeProvider, ILogger logger)
+    {
+        var builder = new ResiliencePipelineBuilder { TimeProvider = timeProvider };
+
+        // Polly needs at least one retry; 0 turns retrying off.
+        if (retryCount > 0)
+        {
+            builder.AddRetry(new RetryStrategyOptions
+            {
+                // Polly passes the same attempt number to ShouldHandle and DelayGenerator, so the wait
+                // checked against the budget here is the one DelayGenerator then returns.
+                ShouldHandle = args => ValueTask.FromResult(
+                    !args.Context.CancellationToken.IsCancellationRequested
+                    && args.Outcome.Exception is { } ex
+                    && IsTransientHandlerFailure(ex)
+                    && args.Context.Properties.TryGetValue(FirstAttemptStartedAt, out var startedAt)
+                    && timeProvider.GetElapsedTime(startedAt) + HandlerRetryDelay(args.AttemptNumber) < budget),
+                MaxRetryAttempts = retryCount,
+                DelayGenerator = args => ValueTask.FromResult((TimeSpan?)HandlerRetryDelay(args.AttemptNumber)),
+                OnRetry = args =>
+                {
+                    logger.LogWarning(args.Outcome.Exception, "Transient failure handling {EventName}; retry {Attempt} of {RetryCount} in {Delay}s",
+                        args.Context.OperationKey, args.AttemptNumber + 1, retryCount, args.RetryDelay.TotalSeconds);
+                    return ValueTask.CompletedTask;
+                }
+            });
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>The wait before a handler's retry: 1 s, doubling to at most 30 s (Polly's attempt number starts at 0).</summary>
+    private static TimeSpan HandlerRetryDelay(int attemptNumber) => TimeSpan.FromSeconds(Math.Min(Math.Pow(2, attemptNumber), 30));
+
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        // Ends a start-up still waiting for the broker, so it cannot open a channel after this.
+        // Ends a start-up (or restart) still waiting for the broker, so it cannot open a channel after
+        // this. Read under the lock: a restart begun before the cancel is awaited, and none begins after it.
         await _stopping.CancelAsync();
+        Task startup;
+        lock (_restartLock)
+        {
+            startup = _consumerStartup;
+        }
+
         try
         {
-            await _consumerStartup.WaitAsync(cancellationToken);
+            await startup.WaitAsync(cancellationToken);
         }
         catch (OperationCanceledException)
         {

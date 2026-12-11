@@ -1,5 +1,6 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useCart } from '@/hooks';
+import { useCart, useToast } from '@/hooks';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components/PageMetadata';
 import { ROUTES } from '@/constants';
@@ -8,7 +9,33 @@ import './CartPage.css';
 
 export function CartPage() {
     const { cart, isLoading, error, removeItem, applyCoupon, removeCoupon, refresh } = useCart();
+    const { showToast } = useToast();
     const { t } = useTranslation();
+
+    // The cart is loaded once per sign-in, and prices, the coupon or another tab may have changed
+    // it since. The cart already loaded stays on screen while this reloads it.
+    useEffect(() => {
+        refresh();
+    }, [refresh]);
+
+    // A refused change usually means this cart is out of date (say, the line was already removed
+    // in another tab), so reload it as well as saying so.
+    const reportFailure = (messageKey: string) => {
+        refresh();
+        showToast({ message: t(messageKey), variant: 'error' });
+    };
+
+    const handleRemoveItem = async (cartDetailsId: string) => {
+        if (!(await removeItem(cartDetailsId))) reportFailure('cart.removeFailedToast');
+    };
+
+    const handleApplyCoupon = async (couponCode: string) => {
+        if (!(await applyCoupon(couponCode))) reportFailure('cart.applyCouponFailedToast');
+    };
+
+    const handleRemoveCoupon = async () => {
+        if (!(await removeCoupon())) reportFailure('cart.removeCouponFailedToast');
+    };
 
     if (isLoading && !cart) {
         return (
@@ -67,7 +94,7 @@ export function CartPage() {
                             <div className="cart-item__total">
                                 <p>${((item.product?.price ?? 0) * item.count).toFixed(2)}</p>
                             </div>
-                            <button className="cart-item__remove" onClick={() => removeItem(item.id)}>
+                            <button className="cart-item__remove" onClick={() => handleRemoveItem(item.id)}>
                                 🗑️
                             </button>
                         </div>
@@ -94,7 +121,7 @@ export function CartPage() {
 
                         <div className="cart-page__coupon">
                             {cart.cartHeader.couponCode ? (
-                                <button className="coupon-btn coupon-btn--remove" onClick={() => removeCoupon()}>
+                                <button className="coupon-btn coupon-btn--remove" onClick={handleRemoveCoupon}>
                                     {t('cart.removeCoupon')}
                                 </button>
                             ) : (
@@ -104,7 +131,7 @@ export function CartPage() {
                                         className="coupon-btn"
                                         onClick={() => {
                                             const input = document.getElementById('couponCode') as HTMLInputElement;
-                                            if (input.value) applyCoupon(input.value);
+                                            if (input.value) handleApplyCoupon(input.value);
                                         }}
                                     >
                                         {t('checkout.apply')}

@@ -28,14 +28,16 @@ export function AuthCallback() {
         if (handled.current) return;
         handled.current = true;
 
+        // Replace /callback in the history: Back would land on it again, and its sign-in state is
+        // used up, so the callback would fail and send the user to `/`.
         userManager
             .signinRedirectCallback()
             .then((user) => {
-                navigate(returnPath(user.url_state));
+                navigate(returnPath(user.url_state), { replace: true });
             })
             .catch((err) => {
                 console.error('OIDC callback error:', err);
-                navigate('/');
+                navigate('/', { replace: true });
             });
     }, [navigate]);
 

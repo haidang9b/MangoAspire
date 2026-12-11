@@ -11,7 +11,7 @@ internal enum ConsumerStartupState
     /// <summary>The queue is declared, bound and consumed.</summary>
     Consuming,
 
-    /// <summary>The start-up threw after the connection opened; nothing is consumed.</summary>
+    /// <summary>The start-up failed for a reason that is not transient; nothing is consumed.</summary>
     Failed
 }
 

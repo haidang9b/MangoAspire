@@ -73,6 +73,8 @@
                                            class="mango-form__input"
                                            type="datetime-local"
                                            value="@(Model.CartHeader.PickupDateTime > DateTime.MinValue ? Model.CartHeader.PickupDateTime.ToString("yyyy-MM-ddTHH:mm") : "")" />
+                                    @* Filled on submit: the input above posts local wall time without an offset. *@
+                                    <input id="pickup-utc-offset" name="pickupUtcOffsetMinutes" type="hidden" />
                                 </div>
                             </div>
                         </div>
@@ -192,6 +194,14 @@ else
                 var now = new Date();
                 now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
                 el.min = now.toISOString().slice(0, 16);
+
+                // Post this browser's UTC offset for the picked time (daylight saving included),
+                // so the server can tell which instant the local wall time means.
+                el.form.addEventListener('submit', function () {
+                    var picked = new Date(el.value);
+                    var at = isNaN(picked.getTime()) ? new Date() : picked;
+                    document.getElementById('pickup-utc-offset').value = at.getTimezoneOffset();
+                });
             }
         })();
     </script>

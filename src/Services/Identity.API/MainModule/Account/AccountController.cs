@@ -9,12 +9,14 @@ using Duende.IdentityServer.Extensions;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
 using Duende.IdentityServer.Stores;
+using Identity.API.Extensions;
 using Identity.API.Models;
 using Mango.Core.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 
 namespace Identity.API.MainModule.Account;
@@ -84,6 +86,7 @@ public class AccountController : Controller
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Login(LoginInputModel model, string button)
     {
         // check if we are in the context of an authorization request
@@ -118,7 +121,7 @@ public class AccountController : Controller
 
         if (ModelState.IsValid)
         {
-            var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
+            var result = await _signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: true);
             if (result.Succeeded)
             {
                 // Cannot happen after a successful password sign-in.
@@ -157,9 +160,14 @@ public class AccountController : Controller
                 }
             }
 
-            await _events.RaiseAsync(new UserLoginFailureEvent(model.Username, "invalid credentials", clientId: context?.Client.ClientId));
+            await _events.RaiseAsync(new UserLoginFailureEvent(model.Username,
+                result.IsLockedOut ? "locked out" : "invalid credentials", clientId: context?.Client.ClientId));
 
-            ModelState.AddModelError(string.Empty, AccountOptions.InvalidCredentialsErrorMessage);
+            // Only an existing account can be locked, but registration already tells whether a
+            // username is taken, so this says nothing new.
+            ModelState.AddModelError(string.Empty, result.IsLockedOut
+                ? AccountOptions.LockedOutErrorMessage
+                : AccountOptions.InvalidCredentialsErrorMessage);
         }
 
         // something went wrong, show form with error
@@ -243,6 +251,7 @@ public class AccountController : Controller
     [HttpPost]
     [AllowAnonymous]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Register(RegisterViewModel model, string returnUrl = null)
     {
         ViewData["ReturnUrl"] = returnUrl;
@@ -271,13 +280,27 @@ public class AccountController : Controller
 
                 await _userManager.AddToRoleAsync(user, AuthRoles.Customer);
 
-                await _userManager.AddClaimsAsync(user, new Claim[]{
-                        new Claim(JwtClaimTypes.Name, model.Username),
-                        new Claim(JwtClaimTypes.Email, model.Email),
-                        new Claim(JwtClaimTypes.FamilyName, model.FirstName),
-                        new Claim(JwtClaimTypes.GivenName, model.LastName),
-                        new Claim(JwtClaimTypes.WebSite, "http://"+model.Username+".com"),
-                        new Claim(JwtClaimTypes.Role,"User") });
+                List<Claim> claims =
+                [
+                    new Claim(JwtClaimTypes.Name, model.Username),
+                    new Claim(JwtClaimTypes.Email, model.Email),
+                    new Claim(JwtClaimTypes.WebSite, "http://" + model.Username + ".com"),
+                    new Claim(JwtClaimTypes.Role, "User")
+                ];
+
+                // The names are optional, and a blank one binds as null: a Claim with a null value
+                // throws, which used to fail the request after the account was already created.
+                if (!string.IsNullOrWhiteSpace(model.FirstName))
+                {
+                    claims.Add(new Claim(JwtClaimTypes.GivenName, model.FirstName));
+                }
+
+                if (!string.IsNullOrWhiteSpace(model.LastName))
+                {
+                    claims.Add(new Claim(JwtClaimTypes.FamilyName, model.LastName));
+                }
+
+                await _userManager.AddClaimsAsync(user, claims);
 
                 var context = await _interaction.GetAuthorizationContextAsync(model.ReturnUrl);
                 var loginresult = await _signInManager.PasswordSignInAsync(model.Username, model.Password, false, lockoutOnFailure: true);

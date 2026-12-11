@@ -18,7 +18,8 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `ToastProvider`, which sits inside `BrowserRouter` so an action can be a router `<Link>`. The
   bottom-right corner belongs to `ChatPopup` (fixed 30px/30px, `z-index: 2000`), so the toast
   viewport sits above its button (`bottom: 104px`) at `z-index: 2100`. Reuse it for new
-  confirmations instead of inline success messages. The hover pause listens to `pointermove` from a
+  confirmations instead of inline success messages (`CartPage` also uses it for a refused remove or
+  coupon change, after reloading the cart). The hover pause listens to `pointermove` from a
   mouse, never `mouseenter`: the browser fires `mouseenter` on a toast that appears under a resting
   pointer, which would pin it open over the button just clicked. Interpolate quantities as `{{quantity}}`, not
   `{{count}}`, which makes i18next look up plural keys. In e2e, measure a toast only after
@@ -85,7 +86,8 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   `login()`, because a sign-in redirect can cancel the end-session redirect and the IdP cookie signs
   the user straight back in.
 - `login()` passes the current path as `url_state`; `AuthCallback` returns to it only if it is a
-  same-origin path (`/…`, not `//…` or `/\…`), else `/`.
+  same-origin path (`/…`, not `//…` or `/\…`), else `/`. It navigates with `replace` (BUGHUNT-001):
+  Back would reach `/callback` again, whose sign-in state is used up.
 - A failed renewal removes the user only on a refused grant (changed by SPA-DEBT-001, see below;
   SEC-SPA-001 removed it on any timer error); `ProtectedRoute` / `AdminRoute` treat `user.expired`
   as signed out (an expired user may have no `userInfo`, since the IdP's userinfo returns 401, so
@@ -132,7 +134,14 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   (`src/UI/mango-ui/src/i18n.ts`) before `changeLanguage` (PERF-SPA-001). Fine while every visit starts in English; a remembered
   language would have to load before the first render. `CartProvider` loads on
   `user.profile.sub`, not the `user` object (new on every renewal), so a failed cart load no longer
-  retries on the next renewal.
+  retries on the next renewal. So the cart loads once per sign-in: `CartPage` and `CheckoutPage`
+  call `refresh()` on mount (the server charges the current cart), and `CheckoutPage` again after
+  an order (BUGHUNT-001).
+- Checkout pick-up time: `datetime-local` holds local wall time with no offset. The default is local
+  time + 75 min (`toISOString()` alone gave UTC wall time, which failed the 1-hour minimum east of
+  UTC), and the request sends `new Date(value).toISOString()`, a UTC instant.
+- `useProductsSearchParams` clamps `?size=` to 1–100 (`MAX_PAGE_SIZE`), like the API's
+  `Paginate`, so the page count matches the rows returned.
 - i18n: i18next returns the key for a missing key, so `t('k') || 'English'` never falls back.
   Vietnamese plurals have only `_other`. Text kept in state goes stale on a language switch, so
   `useFetch` keeps the thrown value and translates at render (`LocalizedError` / `fetchFailure`;

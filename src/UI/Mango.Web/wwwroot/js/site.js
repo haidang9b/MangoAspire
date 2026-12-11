@@ -2096,7 +2096,9 @@ $(document).ready(function () {
             fetch('/Chat/SendMessage', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
+                    // Every POST is antiforgery-checked; _ChatWidget.cshtml renders the token.
+                    'RequestVerificationToken': $('#chat-container input[name="__RequestVerificationToken"]').val()
                 },
                 body: JSON.stringify({ content: message })
             }).then(response => {

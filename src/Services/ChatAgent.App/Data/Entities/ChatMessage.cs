@@ -17,7 +17,9 @@ public class ChatMessage
     /// <remarks>
     /// Null for customer messages, and for refusals that never reached the reviewer. Without it an
     /// approved answer and a guard-rejected fallback look identical in the transcript, which is
-    /// precisely the distinction anyone auditing the guard needs.
+    /// precisely the distinction anyone auditing the guard needs. The one exception on a customer
+    /// message is <see cref="ReviewVerdictKind.Blocked"/>: the relevance guard turned it away, and
+    /// it is never sent to the agent model again, even after the history is reloaded.
     /// </remarks>
     public ReviewVerdictKind? ReviewVerdict { get; set; }
 }

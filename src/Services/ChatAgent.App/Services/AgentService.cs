@@ -127,9 +127,15 @@ public class AgentService : IAgentService
 
         // Persisted after validation but regardless of the verdict, so the transcript still
         // reflects what the customer actually asked — including questions that were turned away —
-        // without an oversized or control-character payload ever reaching the column.
+        // without an oversized or control-character payload ever reaching the column. A turned-away
+        // question is marked Blocked, which keeps it out of the prompt after a cold reload too.
         var storedQuestion = PromptFormatValidator.Truncate(question, _guardOptions.MaxStoredMessageChars);
-        await _chatHistory.SaveMessageAsync(userId, ChatMessageRole.User, storedQuestion, reviewVerdict: null, cancellationToken);
+        await _chatHistory.SaveMessageAsync(
+            userId,
+            ChatMessageRole.User,
+            storedQuestion,
+            verdict.Allowed ? null : ReviewVerdictKind.Blocked,
+            cancellationToken);
 
         if (!verdict.Allowed)
         {
@@ -145,10 +151,12 @@ public class AgentService : IAgentService
             };
 
             // The agent is never invoked, so no tools run and no tokens are spent on it.
-            // Both turns still go into history so the conversation stays coherent.
+            // Both turns still go into history so the conversation stays coherent, but the
+            // question is marked: a blocked injection must not reach the tool-enabled model as
+            // history on the next turn, so later prompts carry a placeholder instead of its text.
             lock (chatHistory)
             {
-                chatHistory.AddUserMessage(storedQuestion);
+                chatHistory.Add(ChatHistoryWindow.BlockedUserMessage(storedQuestion));
                 chatHistory.AddAssistantMessage(refusal);
                 ChatHistoryWindow.TrimToRecent(chatHistory, _historyOptions.MaxCachedMessages);
             }

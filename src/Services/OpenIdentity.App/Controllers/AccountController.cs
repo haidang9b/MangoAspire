@@ -1,4 +1,6 @@
 ﻿using Mango.Core.Auth;
+using Microsoft.AspNetCore.RateLimiting;
+using OpenIdentity.App.Extensions;
 
 namespace OpenIdentity.App.Controllers;
 
@@ -19,13 +21,14 @@ public class AccountController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
         ViewData["ReturnUrl"] = model.ReturnUrl;
 
         if (ModelState.IsValid)
         {
-            var result = await signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: false);
+            var result = await signInManager.PasswordSignInAsync(model.Username, model.Password, model.RememberLogin, lockoutOnFailure: true);
 
             if (result.Succeeded)
             {
@@ -42,7 +45,11 @@ public class AccountController(
                 return Redirect("~/");
             }
 
-            ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+            // Only an existing account can be locked, but registration already tells whether a
+            // username is taken, so this says nothing new.
+            ModelState.AddModelError(string.Empty, result.IsLockedOut
+                ? AccountOptions.LockedOutErrorMessage
+                : "Invalid login attempt.");
         }
 
         return View(model);
@@ -57,6 +64,7 @@ public class AccountController(
 
     [HttpPost]
     [ValidateAntiForgeryToken]
+    [EnableRateLimiting(RateLimitingExtensions.AccountPolicyName)]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
         ViewData["ReturnUrl"] = model.ReturnUrl;
@@ -88,11 +96,12 @@ public class AccountController(
 
                 await userManager.AddToRoleAsync(user, AuthRoles.Customer);
 
+                // No stored role claim: tokens take roles from role membership, and a stored copy
+                // outlives a role removal (BUGHUNT-001).
                 await userManager.AddClaimsAsync(user,
                 [
                     new Claim(OpenIddictConstants.Claims.Name, user.Name!),
-                    new Claim(OpenIddictConstants.Claims.Email, user.Email!),
-                    new Claim(OpenIddictConstants.Claims.Role, AuthRoles.Customer)
+                    new Claim(OpenIddictConstants.Claims.Email, user.Email!)
                 ]);
 
                 await signInManager.SignInAsync(user, isPersistent: false);

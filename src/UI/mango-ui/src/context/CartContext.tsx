@@ -51,6 +51,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
                         } catch {
                             // Non-fatal: coupon might be invalid or service down
                         }
+                        // A newer load (a page's refresh) may have started meanwhile; its cart wins.
+                        if (cancelled) return;
                     }
 
                     let orderTotal = 0;

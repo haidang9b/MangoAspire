@@ -44,7 +44,7 @@ Two consequences worth knowing when switching providers:
 
 - **Scope claim format differs.** Duende emits one `scope` claim per scope; OpenIddict emits a single space-delimited `scope` claim. Authorization policies split on whitespace so both formats satisfy the same policy — see [API & Endpoints](../api/endpoints.md).
 - **Both providers issue the same audiences.** Each API accepts only tokens whose `aud` names it, so Duende (API resources) and OpenIddict (token resources, plus the seeded `mango` scope) must both issue every name in `Mango.Core.Auth.ApiAudiences` — see [Token Audience](../api/endpoints.md#token-audience).
-- **Seed user IDs must match.** Both providers bind the shared `Mango.Core.Options.SeedUsersOptions` section, and each seed account carries a fixed `Id` that is issued as the OIDC `sub` claim. Carts and orders are keyed by that subject, so a mismatch between the two providers' configured IDs orphans existing user data across a toggle. `SeedUserOptions.Validate` fails fast on missing `Id`, `UserName`, `Password`, or `Role`.
+- **Seed user IDs must match.** Both providers bind the shared `Mango.Core.Options.SeedUsersOptions` section, and each seed account carries a fixed `Id` that is issued as the OIDC `sub` claim. Carts and orders are keyed by that subject, so a mismatch between the two providers' configured IDs orphans existing user data across a toggle. `SeedUsersOptions.Validate` fails fast on a missing `Id`, `UserName` or `Role`. The password is optional: it lives only in each provider's `appsettings.Development.json`, and a seeder skips an account without one, with a warning.
 
 ### Licensing
 

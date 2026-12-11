@@ -86,6 +86,41 @@ public class OptionsRegistrationExtensionsTests
     }
 
     [Fact]
+    public void AddMangoJwtAuthentication_When_AuthorityIsHttpInDevelopment_Then_ResolvesBearerOptions()
+    {
+        // Arrange - docker-compose: Development containers, identity over plain http. No static
+        // Configuration is set, so JwtBearer's post-configuration builds the metadata manager from
+        // the authority, as it does on a real service's first request.
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = "http://identity.api:8080" },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Products),
+            Environments.Development);
+
+        // Act
+        var options = host.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+
+        // Assert
+        options.RequireHttpsMetadata.ShouldBeFalse();
+        options.ConfigurationManager.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AddMangoJwtAuthentication_When_AuthorityIsHttpInProduction_Then_RequiresHttpsMetadata()
+    {
+        // Arrange
+        using var host = BuildHost(new() { ["ServiceUrls:IdentityApp"] = "http://identity.api:8080" },
+            (services, configuration) => services.AddMangoJwtAuthentication(configuration, ApiAudiences.Products),
+            Environments.Production);
+        var monitor = host.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>();
+
+        // Act
+        var act = () => monitor.Get(JwtBearerDefaults.AuthenticationScheme);
+
+        // Assert
+        Should.Throw<InvalidOperationException>(act).Message.ShouldContain("HTTPS");
+    }
+
+    [Fact]
     public void AddServiceUrlsOptions_When_CalledByTwoRegistrations_Then_ValidatesOnce()
     {
         // Arrange - ShoppingCart and ChatAgent register it for their Refit clients and again through
@@ -105,13 +140,12 @@ public class OptionsRegistrationExtensionsTests
     [Theory]
     [InlineData("Admin", "Id")]
     [InlineData("Admin", "UserName")]
-    [InlineData("Admin", "Password")]
     [InlineData("Admin", "Role")]
-    [InlineData("Customer", "Password")]
+    [InlineData("Customer", "Id")]
     [InlineData("Customer", "Role")]
     public async Task AddSeedUsersOptions_When_AnAccountFieldIsMissing_Then_StartThrowsNamingTheExactKey(string account, string field)
     {
-        // Arrange - the message names the key an operator searches for, e.g. SeedUsers:Admin:Password.
+        // Arrange - the message names the key an operator searches for, e.g. SeedUsers:Admin:Role.
         using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:{field}"] = "" }),
             (services, configuration) => services.AddSeedUsersOptions(configuration));
 
@@ -121,6 +155,25 @@ public class OptionsRegistrationExtensionsTests
         // Assert
         exception.Message.ShouldContain($"SeedUsers:{account}:{field} is required.");
         exception.Failures.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("Admin")]
+    [InlineData("Customer")]
+    public async Task AddSeedUsersOptions_When_AnAccountPasswordIsMissing_Then_ValidationPasses(string account)
+    {
+        // Arrange - BUGHUNT-001: passwords live only in appsettings.Development.json; outside
+        // Development the seeders skip an account without one, so start-up must not refuse it.
+        using var host = BuildHost(SeedUsers(new() { [$"SeedUsers:{account}:Password"] = "" }),
+            (services, configuration) => services.AddSeedUsersOptions(configuration));
+
+        // Act
+        await Should.NotThrowAsync(
+            () => host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None));
+
+        // Assert
+        var options = host.Services.GetRequiredService<IOptions<SeedUsersOptions>>().Value;
+        (account == "Admin" ? options.Admin : options.Customer).Password.ShouldBeEmpty();
     }
 
     [Fact]
@@ -161,9 +214,14 @@ public class OptionsRegistrationExtensionsTests
 
     private static IHost BuildHost(
         Dictionary<string, string?> settings,
-        Action<IServiceCollection, IConfiguration> register)
+        Action<IServiceCollection, IConfiguration> register,
+        string? environmentName = null)
     {
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            DisableDefaults = true,
+            EnvironmentName = environmentName
+        });
         builder.Configuration.AddInMemoryCollection(settings);
         register(builder.Services, builder.Configuration);
         return builder.Build();

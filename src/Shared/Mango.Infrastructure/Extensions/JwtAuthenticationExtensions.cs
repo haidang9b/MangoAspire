@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -53,8 +54,15 @@ public static class JwtAuthenticationExtensions
             // The authority comes from the validated options, so a malformed ServiceUrls:IdentityApp
             // stops the service at startup instead of failing the first token validation.
             services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-                .Configure<IOptions<ServiceUrlsOptions>>((options, serviceUrls) =>
-                    options.Authority = serviceUrls.Value.IdentityApp);
+                .Configure<IOptions<ServiceUrlsOptions>, IServiceProvider>((options, serviceUrls, serviceProvider) =>
+                {
+                    options.Authority = serviceUrls.Value.IdentityApp;
+                    // docker-compose runs Development containers against http://identity.api:8080, and
+                    // JwtBearer refuses a plain-http authority on every request unless this is off.
+                    // Any other environment, or none registered, keeps requiring HTTPS metadata.
+                    options.RequireHttpsMetadata =
+                        serviceProvider.GetService<IHostEnvironment>()?.IsDevelopment() != true;
+                });
 
             services.AddAuthorizationBuilder()
                 .AddPolicy(AuthPolicies.ApiScope, policy => policy.RequireMangoScope())

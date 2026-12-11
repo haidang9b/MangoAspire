@@ -1,4 +1,6 @@
 <div id="chat-container">
+    @* site.js sends this token in the RequestVerificationToken header of its POST to /Chat/SendMessage. *@
+    @Html.AntiForgeryToken()
     <div id="chat-button" class="btn btn-primary rounded-circle shadow">
         <i class="fas fa-comment"></i>
     </div>

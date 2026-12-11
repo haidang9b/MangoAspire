@@ -333,6 +333,7 @@ namespace ChatAgent.App.Data.Migrations
                         .HasColumnName("source_type");
 
                     b.Property<DateTime>("UpdatedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 

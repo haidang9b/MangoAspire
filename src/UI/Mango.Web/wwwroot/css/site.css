@@ -228,6 +228,17 @@ img {
     text-decoration: none !important;
 }
 
+/* Logout is a POST form (antiforgery); its button looks like the links beside it */
+.mango-nav__form {
+    margin: 0;
+}
+
+.mango-nav__link--button {
+    background-color: transparent;
+    border: 0;
+    cursor: pointer;
+}
+
 .mango-nav__link:hover,
 .mango-nav__link--active {
     color: var(--ec-nav-text-hover) !important;

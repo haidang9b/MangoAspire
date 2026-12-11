@@ -68,6 +68,11 @@ internal static partial class ClaimExtractor
     /// <summary>
     /// Concatenates every captured tool result into one normalised haystack for containment tests.
     /// </summary>
+    /// <remarks>
+    /// Ids and links are removed: every product result carries a GUID, and its digits are not
+    /// facts, so "$11" must not be grounded by the "11" in an id or an image path (BUGHUNT-001).
+    /// Each is replaced with a space so the text on either side stays two tokens.
+    /// </remarks>
     public static string Flatten(GroundingSnapshot grounding)
     {
         if (grounding.Entries.Count == 0)
@@ -81,7 +86,8 @@ internal static partial class ClaimExtractor
             builder.Append(entry.Result).Append('\n');
         }
 
-        return PromptFormatValidator.Normalise(builder.ToString());
+        var normalised = PromptFormatValidator.Normalise(builder.ToString());
+        return GuidRegex().Replace(UrlRegex().Replace(normalised, " "), " ");
     }
 
     /// <summary>
@@ -114,27 +120,76 @@ internal static partial class ClaimExtractor
         => StockValueRegex().IsMatch(flattenedGrounding);
 
     /// <summary>
-    /// Whether a claim's significant text appears in the grounding. Normalised on both sides so
-    /// casing and spacing differences do not count as a contradiction.
+    /// Whether a claim's significant text appears in the grounding as whole tokens. Normalised on
+    /// both sides so casing and spacing differences do not count as a contradiction.
     /// </summary>
+    /// <remarks>
+    /// Punctuation varies freely between a tool's JSON and the assistant's prose ("9:00 am" vs
+    /// "9:00am"), so any spacing or punctuation may sit between the claim's characters. What may
+    /// not happen is a match that starts or ends inside a longer number or word ("25%" is not in
+    /// "12.5"), or a decimal mark between two digits the claim writes side by side ("15%" is not
+    /// "1.5"). The pattern is literal characters with separator runs between them, so it cannot
+    /// backtrack badly.
+    /// <para>
+    /// A claim that starts with a digit may match leading zeros ("9:00" is in "09:00") but not the
+    /// digits after a decimal mark ("50%" is not the cents of 12.50). One that ends with a digit may
+    /// be followed by a unit ("10:00" is in "10:00h") but not by more digits or a decimal part
+    /// ("50%" is not in "50.5").
+    /// </para>
+    /// </remarks>
     public static bool GroundingContains(string flattenedGrounding, string claim)
     {
-        var needle = PromptFormatValidator.Normalise(claim);
+        var pattern = new StringBuilder();
+        var previous = '\0';
+        var separated = false;
+        // Only a time may skip leading zeros ("9:00" grounded by "09:00"): for anything else "5%"
+        // would be grounded by the minutes of "09:05" or by a route number "03". And anything else
+        // may not be the hour or the minutes of a time: "30%" is not grounded by "22:30".
+        var isTime = claim.Contains(':');
 
-        if (needle.Length == 0)
+        foreach (var c in PromptFormatValidator.Normalise(claim))
+        {
+            if (!char.IsLetterOrDigit(c))
+            {
+                separated = true;
+                continue;
+            }
+
+            if (previous == '\0')
+            {
+                pattern.Append(char.IsDigit(c)
+                    ? @"(?<![\p{L}\p{N}])(?<!\p{N}[.,])" + (isTime ? "0*" : @"(?<!\p{N}:)")
+                    : @"(?<![\p{L}\p{N}])");
+            }
+            else
+            {
+                pattern.Append(!separated && char.IsDigit(previous) && char.IsDigit(c)
+                    ? @"[^\p{L}\p{N}.,]*"
+                    : @"[^\p{L}\p{N}]*");
+            }
+
+            pattern.Append(Regex.Escape(c.ToString()));
+            previous = c;
+            separated = false;
+        }
+
+        // Nothing alphanumeric to look for.
+        if (previous == '\0')
         {
             return true;
         }
 
-        // Punctuation varies freely between a tool's JSON and the assistant's prose ("9:00 am"
-        // vs "9:00am"), so compare on the alphanumerics alone.
-        return Compact(flattenedGrounding).Contains(Compact(needle), StringComparison.Ordinal);
+        pattern.Append(char.IsDigit(previous)
+            ? @"(?![.,]?\p{N})" + (isTime ? "" : @"(?!:\p{N})")
+            : @"(?![\p{L}\p{N}])");
+        return Regex.IsMatch(flattenedGrounding, pattern.ToString());
     }
 
     /// <summary>
     /// Every number in the grounding, currency-marked or not. The grounding side is deliberately
     /// broader than the draft side: a price arrives as a bare <c>"price":12.5</c> in serialised
-    /// tool output, and the draft's "$12.50" has to be able to match it.
+    /// tool output, and the draft's "$12.50" has to be able to match it. Only whole tokens count,
+    /// though: digits glued to letters or other digits belong to an identifier, not a price.
     /// </summary>
     private static IReadOnlyList<(string Text, decimal Value)> ExtractAllNumbers(string text)
     {
@@ -173,20 +228,6 @@ internal static partial class ClaimExtractor
         return decimal.TryParse(cleaned, NumberStyles.Number, CultureInfo.InvariantCulture, out value);
     }
 
-    private static string Compact(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var c in text)
-        {
-            if (char.IsLetterOrDigit(c))
-            {
-                builder.Append(c);
-            }
-        }
-
-        return builder.ToString();
-    }
-
     [GeneratedRegex(
         @"(?:[$£€]\s?(?<amount>\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?))|(?:(?<amount>\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s?(?:dollars?|usd|euros?|eur|pounds?|gbp))",
         RegexOptions.IgnoreCase)]
@@ -209,8 +250,12 @@ internal static partial class ClaimExtractor
         RegexOptions.IgnoreCase)]
     private static partial Regex StockClaimRegex();
 
-    [GeneratedRegex(@"\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?")]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?:\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![\p{L}\p{N}])")]
     private static partial Regex BareNumberRegex();
+
+    // Stops at the quote that closes a JSON string, so the fields after a URL survive.
+    [GeneratedRegex(@"https?://[^\s""'<>()\[\]{}]+", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlRegex();
 
     // Matches the serialised DTO field with a number after it, and deliberately not with null.
     [GeneratedRegex(@"availablestock""?\s*[:=]\s*\d+", RegexOptions.IgnoreCase)]

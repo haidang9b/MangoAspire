@@ -13,4 +13,6 @@ public class AccountOptions
     public const bool AutomaticRedirectAfterSignOut = false;
 
     public const string InvalidCredentialsErrorMessage = "Invalid username or password";
+
+    public const string LockedOutErrorMessage = "This account is locked after too many failed sign-in attempts. Try again later.";
 }

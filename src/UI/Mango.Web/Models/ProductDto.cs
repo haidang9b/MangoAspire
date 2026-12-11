@@ -29,6 +29,13 @@ public class ProductDto
 
     [Range(1, 100)]
     public int Count { get; set; }
+
+    /// <summary>
+    /// Row version the product was read at. The edit form posts it back, so Products.API refuses
+    /// an edit made from a stale form instead of overwriting the change made since. Null sends
+    /// none, which the API treats as an unconditional update.
+    /// </summary>
+    public uint? Version { get; set; }
 }
 
 public class CatalogTypeDto

@@ -21,11 +21,13 @@ Domain files also surface automatically through `.claude/rules/memory/`.
 - Identity, auth middleware, the Duende/OpenIddict provider switch, AppHost wiring, token
   revocation and refresh-token rotation per provider, per-API token audiences, JwtBearer's `sub` →
   `NameIdentifier` mapping in the APIs, the Duende licence, vendor advisories that NuGet audit
-  misses, the OpenIddict residual and OpenIddict's Quartz token pruning →
+  misses, the OpenIddict residual and OpenIddict's Quartz token pruning, where seed passwords live,
+  sign-in lockout and rate limits, how long a removed role stays in tokens →
   `.agent/memory/domains/identity.md`
 - Checkout across services, saga state, compensation, `CorrelationId`, Products stock concurrency
   (`xmin`), the product name and price each order line keeps, the saga's lookup indexes, the queue
-  consumer's prefetch, why outbox pruning still loads rows →
+  consumer's prefetch and transient-failure retry, consumer health checks, why outbox pruning still
+  loads rows →
   `.agent/memory/domains/checkout-saga.md`
 - Syncing data between services: `ISyncSource`/`AddSync`, revision and epoch, soft deletes, snapshots and
   the request on every consuming start, the `ExecuteUpdate` blind spot, the migration rule, why
@@ -38,7 +40,8 @@ Domain files also surface automatically through `.claude/rules/memory/`.
   span kinds, unit-testing spans and the propagator, finding one trace in Loki, why a logged
   record leaks every property, why SQL and per-command pipeline lines are not logged →
   `.agent/memory/domains/observability.md`
-- Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode →
+- Razor views in `Identity.API` or `Mango.Web`, Emerald Calm CSS, dark mode, `Mango.Web`
+  antiforgery and cookie-session expiry →
   `.agent/memory/domains/ui-web.md`
 - `Mango.Web` cart/checkout controller, coupons, `PickupDateTime` →
   `.agent/memory/domains/cart-checkout.md`

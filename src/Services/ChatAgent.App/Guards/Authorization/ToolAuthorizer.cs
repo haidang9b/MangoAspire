@@ -94,7 +94,7 @@ public class ToolAuthorizer : IToolAuthorizer
             }
         }
 
-        if (!_options.EnabledWriteTools.Contains(functionName, StringComparer.OrdinalIgnoreCase))
+        if (!_options.EffectiveEnabledWriteTools.Contains(functionName, StringComparer.OrdinalIgnoreCase))
         {
             return ToolAuthorizationDecision.Deny(
                 "tool-disabled", "That isn't something I can do right now.");

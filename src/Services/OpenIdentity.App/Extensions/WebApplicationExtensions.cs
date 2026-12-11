@@ -27,6 +27,9 @@ public static class WebApplicationExtensions
 
         app.UseRouting();
 
+        // After UseRouting: the account policy is read from the selected endpoint's metadata.
+        app.UseRateLimiter();
+
         app.UseAuthentication();
         app.UseAuthorization();
 

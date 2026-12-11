@@ -1,5 +1,4 @@
-﻿@using System.Text.Encodings.Web
-@model ProductDto
+﻿@model ProductDto
 
 @{
     ViewData["Title"] = Model?.Name ?? "Product Details";
@@ -63,7 +62,7 @@
 
                     @* Description *@
                     <div style="color:var(--ec-text-muted); font-size:0.9375rem; line-height:1.7; margin-bottom:1.5rem;">
-                        @HtmlEncoder.Default.Encode(System.Text.RegularExpressions.Regex.Replace(Model.Description ?? "", "<[^>]+>", " "))
+                        @(System.Text.RegularExpressions.Regex.Replace(Model.Description ?? "", "<[^>]+>", " "))
                     </div>
 
                     @* Quantity selector *@

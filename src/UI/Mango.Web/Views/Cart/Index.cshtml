@@ -57,12 +57,12 @@
                                 <span class="mango-badge mango-badge--neutral">@cartObj.Count</span>
                             </td>
                             <td>
-                                <a asp-action="Remove" asp-controller="Cart"
-                                   asp-route-cartDetailsId="@cartObj.Id"
-                                   class="mango-btn mango-btn--danger mango-btn--icon"
-                                   title="Remove item">
+                                <button type="submit" form="cart-remove-form"
+                                        name="cartDetailsId" value="@cartObj.Id"
+                                        class="mango-btn mango-btn--danger mango-btn--icon"
+                                        title="Remove item">
                                     <i class="fa-solid fa-trash"></i>
-                                </a>
+                                </button>
                             </td>
                         </tr>
                     }
@@ -113,6 +113,11 @@
             </div>
         </div>
     </form>
+
+    @* Removing a line is a POST with the antiforgery token. The trash buttons sit in the table above
+       but belong to this form (form="cart-remove-form"), so Enter in the coupon field still applies
+       the coupon instead of removing the first line. *@
+    <form id="cart-remove-form" method="post" asp-action="Remove" asp-controller="Cart"></form>
 }
 else
 {

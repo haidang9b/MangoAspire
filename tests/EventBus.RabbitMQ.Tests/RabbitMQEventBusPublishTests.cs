@@ -49,6 +49,19 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
     }
 
     [Fact]
+    public async Task PublishAsync_When_RetryCountIsZero_Then_TriesOnceAndThrows()
+    {
+        // Arrange - 0 passes validation, but Polly refuses a retry strategy with no retries, so the
+        // bus could not even be created.
+        SetupPublish().ThrowsAsync(new PublishException(publishSequenceNumber: 1, isReturn: false));
+        using var bus = CreateBus(retryCount: 0);
+
+        // Act & Assert
+        await Should.ThrowAsync<PublishException>(() => bus.PublishAsync(new StockReservedTestEvent(Guid.NewGuid())));
+        VerifyPublishAttempts(Times.Once());
+    }
+
+    [Fact]
     public async Task PublishAsync_When_BrokerNacksEveryAttempt_Then_RetriesAndThrows()
     {
         // Arrange - the outbox treats an exception as "not delivered" and keeps the row Pending.
@@ -226,14 +239,14 @@ public sealed class RabbitMQEventBusPublishTests : IDisposable
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<BasicProperties>(),
             It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()));
 
-    private RabbitMQEventBus CreateBus(List<string>? unroutableEvents = null, TimeSpan? attemptTimeout = null) => new(
+    private RabbitMQEventBus CreateBus(List<string>? unroutableEvents = null, TimeSpan? attemptTimeout = null, int retryCount = 1) => new(
         _logger,
         _provider,
         Options.Create(new EventBusOptions
         {
             SubscriptionClientName = "publish-tests",
             DomainName = "mango",
-            RetryCount = 1,
+            RetryCount = retryCount,
             PublishAttemptTimeout = attemptTimeout ?? TimeSpan.FromSeconds(30),
             UnroutableEvents = unroutableEvents ?? []
         }),

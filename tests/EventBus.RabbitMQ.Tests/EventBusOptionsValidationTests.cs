@@ -30,6 +30,8 @@ public class EventBusOptionsValidationTests
     [InlineData("EventBus:RetryCount", "-1")]
     [InlineData("EventBus:PublishAttemptTimeout", "00:00:00")]
     [InlineData("EventBus:PrefetchCount", "0")]
+    [InlineData("EventBus:HandlerRetryCount", "-1")]
+    [InlineData("EventBus:HandlerRetryBudget", "00:00:00")]
     public async Task StartAsync_When_TuningValueIsOutOfRange_Then_ThrowsNamingTheKey(string key, string value)
     {
         // Arrange
@@ -52,6 +54,8 @@ public class EventBusOptionsValidationTests
         await host.Services.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None);
 
         // Assert
+        host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryCount.ShouldBe(6);
+        host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.HandlerRetryBudget.ShouldBe(TimeSpan.FromMinutes(2));
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.PrefetchCount.ShouldBe((ushort)20);
         host.Services.GetRequiredService<IOptions<EventBusOptions>>().Value.SubscriptionClientName
             .ShouldBe("orders-domain.queue");

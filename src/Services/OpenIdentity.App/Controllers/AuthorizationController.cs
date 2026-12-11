@@ -242,7 +242,7 @@ public class AuthorizationController(
         return (parts[0], string.Join(' ', parts.Skip(1)));
     }
 
-    private async Task<ClaimsPrincipal> CreatePrincipalAsync(ApplicationUser user)
+    internal async Task<ClaimsPrincipal> CreatePrincipalAsync(ApplicationUser user)
     {
         var principal = await signInManager.CreateUserPrincipalAsync(user);
         var subject = principal.GetClaim(Claims.Subject);
@@ -270,12 +270,24 @@ public class AuthorizationController(
         }
 
         var profile = await userProfileCache.GetAsync(await userManager.GetUserIdAsync(user));
-        var roles = profile?.Roles ?? [];
-        if (roles.Count > 0 && principal.Identity is ClaimsIdentity identity)
+        if (principal.Identity is ClaimsIdentity identity)
         {
-            identity.SetClaims(Claims.Role, [.. roles]);
+            ApplyRoleClaims(identity, profile?.Roles ?? []);
         }
+
+        // Identity adds the security stamp, and GetDestinations sends any other claim to the access
+        // token, which every holder can read. The stamp is the key of the user's email and phone
+        // one-time codes, so it must never be issued.
+        principal.RemoveClaims(userManager.Options.ClaimsIdentity.SecurityStampClaimType);
 
         return principal;
     }
+
+    /// <summary>
+    /// Makes the role claims exactly the user's current roles, removing them all when there are none.
+    /// The principal also carries the user's stored claims, and registrations before SEC-AUTH-001
+    /// stored <c>role: Admin</c> there, so keeping it for a user with no roles left kept them Admin.
+    /// </summary>
+    internal static void ApplyRoleClaims(ClaimsIdentity identity, IReadOnlyCollection<string> roles)
+        => identity.SetClaims(Claims.Role, [.. roles]);
 }

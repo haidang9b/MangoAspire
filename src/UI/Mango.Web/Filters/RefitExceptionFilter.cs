@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Refit;
@@ -46,8 +46,11 @@ public class RefitExceptionFilter : IAsyncExceptionFilter
         {
             if (apiException.HasContent)
             {
-                // Try to read a ProblemDetails or { message } shaped response
+                // Try to read a ResultModel refusal (how the services answer a business or
+                // validation error, e.g. Products.API's stale-version edit) or a ProblemDetails
                 var content = await apiException.GetContentAsAsync<ProblemDetailsError>();
+                if (!string.IsNullOrWhiteSpace(content?.ErrorMessage))
+                    return content.ErrorMessage;
                 if (!string.IsNullOrWhiteSpace(content?.Detail))
                     return content.Detail;
                 if (!string.IsNullOrWhiteSpace(content?.Title))
@@ -62,5 +65,5 @@ public class RefitExceptionFilter : IAsyncExceptionFilter
         return apiException.ReasonPhrase;
     }
 
-    private sealed record ProblemDetailsError(string? Title, string? Detail);
+    private sealed record ProblemDetailsError(string? Title, string? Detail, string? ErrorMessage);
 }

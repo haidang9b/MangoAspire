@@ -77,6 +77,9 @@ interface ToastContextType {
 - Pass translated text: the toast renders `message` as plain text and doesn't translate it.
 - Used by Add to Cart on `ProductDetailsPage` (CART-TOAST-001). End-to-end coverage is in
   `tests/e2e/tests/cart-toast.spec.ts`.
+- Used by `CartPage` for a refused change (removing a line, applying or removing a coupon): it
+  reloads the cart and shows an error toast (`cart.removeFailedToast`, `cart.applyCouponFailedToast`,
+  `cart.removeCouponFailedToast`) (BUGHUNT-001).
 
 ## Lazy routes
 The admin pages and the signed-in shopper pages (cart, checkout, confirmation, orders, order

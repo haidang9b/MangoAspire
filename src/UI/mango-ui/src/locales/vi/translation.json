@@ -72,7 +72,10 @@
     "loadFailed": "Không tải được giỏ hàng.",
     "addedToast": "Đã thêm {{quantity}} × {{name}} vào giỏ hàng",
     "addFailedToast": "Không thể thêm vào giỏ hàng, vui lòng thử lại.",
-    "viewCart": "Xem giỏ hàng"
+    "viewCart": "Xem giỏ hàng",
+    "removeFailedToast": "Không thể xóa sản phẩm này. Giỏ hàng đã được tải lại.",
+    "applyCouponFailedToast": "Không thể áp dụng mã giảm giá này. Hãy kiểm tra mã và thử lại.",
+    "removeCouponFailedToast": "Không thể gỡ mã giảm giá. Giỏ hàng đã được tải lại."
   },
   "checkout": {
     "title": "Thanh toán",

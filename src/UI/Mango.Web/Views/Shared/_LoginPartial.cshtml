@@ -17,9 +17,12 @@
         </span>
     </li>
     <li>
-        <a class="mango-nav__link" asp-action="Logout" asp-controller="Home">
-            <i class="fa-solid fa-right-from-bracket"></i> Logout
-        </a>
+        @* A POST form, so it carries the antiforgery token; a GET logout could be fired by any page. *@
+        <form class="mango-nav__form" method="post" asp-action="Logout" asp-controller="Home">
+            <button type="submit" class="mango-nav__link mango-nav__link--button">
+                <i class="fa-solid fa-right-from-bracket"></i> Logout
+            </button>
+        </form>
     </li>
 }
 else

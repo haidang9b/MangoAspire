@@ -14,11 +14,19 @@ function readAppSettings<T>(relativePath: string): T {
 }
 
 interface SeedUser { UserName: string; Password: string }
+type SeedUsers = { Admin: SeedUser; Customer: SeedUser };
 
 // Defaults come from the committed local-dev settings, so they can't drift from what the stack
-// seeds. Both identity providers seed the same accounts (`SeedUsersOptions`).
-const seedUsers = readAppSettings<{ SeedUsers: { Admin: SeedUser; Customer: SeedUser } }>(
+// seeds. Both identity providers seed the same accounts (`SeedUsersOptions`). The passwords are
+// only in the Development file (BUGHUNT-001), which the stack runs with, as ASP.NET layers it.
+const baseSeedUsers = readAppSettings<{ SeedUsers: SeedUsers }>(
     'src/Services/OpenIdentity.App/appsettings.json').SeedUsers;
+const devSeedUsers = readAppSettings<{ SeedUsers: { Admin: Partial<SeedUser>; Customer: Partial<SeedUser> } }>(
+    'src/Services/OpenIdentity.App/appsettings.Development.json').SeedUsers;
+const seedUsers: SeedUsers = {
+    Admin: { ...baseSeedUsers.Admin, ...devSeedUsers.Admin },
+    Customer: { ...baseSeedUsers.Customer, ...devSeedUsers.Customer },
+};
 const appHostParameters = readAppSettings<{ Parameters: Record<string, string> }>(
     'src/Mango.AppHost/appsettings.json').Parameters;
 

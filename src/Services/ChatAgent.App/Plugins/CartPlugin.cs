@@ -14,7 +14,7 @@ public class CartPlugin : ICartPlugin
         _currentUserContext = currentUserContext;
     }
 
-    [KernelFunction]
+    [KernelFunction("ApplyCouponAsync")]
     [Description("Apply a discount coupon code to the user's shopping cart. Use this when the user provides a coupon or discount code they want to use.")]
     public async Task<bool> ApplyCouponAsync([Description("The coupon or discount code to apply")] string code, CancellationToken cancellationToken = default)
     {
@@ -26,7 +26,7 @@ public class CartPlugin : ICartPlugin
         return result.Data;
     }
 
-    [KernelFunction]
+    [KernelFunction("RemoveCouponAsync")]
     [Description("Remove the currently applied coupon from the user's cart. Use this when the user wants to remove or change their discount code.")]
     public async Task<bool> RemoveCouponAsync(CancellationToken cancellationToken = default)
     {
@@ -35,7 +35,7 @@ public class CartPlugin : ICartPlugin
         return result.Data;
     }
 
-    [KernelFunction]
+    [KernelFunction("AddProductAsync")]
     [Description("Add a product to the user's shopping cart with the specified quantity. Use this when the user wants to order or add items to their cart.")]
     public async Task<bool> AddProductAsync(
         [Description("The unique identifier (GUID) of the product to add")] Guid productId,
@@ -51,7 +51,7 @@ public class CartPlugin : ICartPlugin
         return result.Data;
     }
 
-    [KernelFunction]
+    [KernelFunction("GetCurrentCartAsync")]
     [Description("Retrieve the current user's shopping cart with all items, quantities, prices, and applied coupons. Use this to show what's in the cart or calculate totals.")]
     public async Task<CartDto?> GetCurrentCartAsync(CancellationToken cancellationToken = default)
     {

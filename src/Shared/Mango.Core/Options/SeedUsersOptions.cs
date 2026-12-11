@@ -11,12 +11,17 @@ namespace Mango.Core.Options;
 /// the OIDC subject claim that carts and orders are keyed by.
 ///
 /// Registered with <c>AddSeedUsersOptions</c> (Mango.Infrastructure), which validates both accounts
-/// when the host starts, so an account is never created with an empty password.
+/// when the host starts.
+///
+/// The password is optional (BUGHUNT-001, SEC-CRED-001 step 1). It lives only in each provider's
+/// <c>appsettings.Development.json</c>, so outside Development it comes from an environment
+/// variable or secret, or not at all; each seeder skips an account without one and logs a
+/// warning naming its key, so an account is never created with an empty or published password.
 /// </summary>
 /// <remarks>
 /// Validated here rather than with attributes on <see cref="SeedUserOptions"/>: the same type
 /// serves both accounts, so only the parent knows whether a missing value is
-/// <c>SeedUsers:Admin:Password</c> or <c>SeedUsers:Customer:Password</c>, the key an operator
+/// <c>SeedUsers:Admin:Role</c> or <c>SeedUsers:Customer:Role</c>, the key an operator
 /// searches for.
 /// </remarks>
 public class SeedUsersOptions : IValidatableObject
@@ -43,7 +48,6 @@ public class SeedUsersOptions : IValidatableObject
         [
             (nameof(SeedUserOptions.Id), account.Id),
             (nameof(SeedUserOptions.UserName), account.UserName),
-            (nameof(SeedUserOptions.Password), account.Password),
             (nameof(SeedUserOptions.Role), account.Role),
         ];
 

@@ -25,7 +25,7 @@ public class PluginTokenTests
         var cartApi = new Mock<ICartApi>();
         cartApi.Setup(api => api.AddToCartAsync(It.IsAny<AddToCartRequestDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ResultModel<bool>.Create(true));
-        var (kernel, function) = Import(new CartPlugin(cartApi.Object, Mock.Of<ICurrentUserContext>()), "AddProduct");
+        var (kernel, function) = Import(new CartPlugin(cartApi.Object, Mock.Of<ICurrentUserContext>()), "AddProductAsync");
 
         // Act
         var result = await function.InvokeAsync(
@@ -45,7 +45,7 @@ public class PluginTokenTests
         var couponsApi = new Mock<ICouponsApi>();
         couponsApi.Setup(api => api.GetCouponAsync("SAVE10", It.IsAny<CancellationToken>()))
             .ReturnsAsync(ResultModel<CouponResponseDto>.Create(null));
-        var (kernel, function) = Import(new CouponsPlugin(couponsApi.Object), "GetCoupon");
+        var (kernel, function) = Import(new CouponsPlugin(couponsApi.Object), "GetCouponAsync");
 
         // Act
         await function.InvokeAsync(kernel, new KernelArguments { ["code"] = "SAVE10" }, turn.Token);
@@ -60,7 +60,8 @@ public class PluginTokenTests
     {
         var kernel = new Kernel();
         var imported = kernel.ImportPluginFromObject(plugin);
-        var function = imported.Single(f => f.Name == functionName || f.Name == functionName + "Async");
+        // Exact: the tool authorizer and its catalogue key off this name (BUGHUNT-001).
+        var function = imported.Single(f => f.Name == functionName);
         return (kernel, function);
     }
 }

@@ -23,21 +23,10 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
     public RabbitMQConsumerHealthCheckTests()
     {
         _connection.SetupGet(c => c.IsOpen).Returns(true);
-        _channel.SetupGet(c => c.IsOpen).Returns(true);
         _connection
             .Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_channel.Object);
-
-        // The broker answers basic.consume with consume-ok, which marks the consumer as running.
-        _channel
-            .Setup(c => c.BasicConsumeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<bool>(), It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()))
-            .Returns(async (string _, bool _, string _, bool _, bool _, IDictionary<string, object?>? _, IAsyncBasicConsumer consumer, CancellationToken _) =>
-            {
-                _consumer = consumer;
-                await consumer.HandleBasicConsumeOkAsync(ConsumerTag);
-                return ConsumerTag;
-            });
+        SetUpConsumingChannel(_channel);
 
         var services = new ServiceCollection();
         services.AddSingleton(_connection.Object);
@@ -47,6 +36,21 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
     private const string ConsumerTag = "ctag-1";
 
     public void Dispose() => _provider.Dispose();
+
+    /// <summary>An open channel whose broker answers basic.consume with consume-ok, which marks the consumer as running.</summary>
+    private void SetUpConsumingChannel(Mock<IChannel> channel)
+    {
+        channel.SetupGet(c => c.IsOpen).Returns(true);
+        channel
+            .Setup(c => c.BasicConsumeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(),
+                It.IsAny<bool>(), It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, bool _, string _, bool _, bool _, IDictionary<string, object?>? _, IAsyncBasicConsumer consumer, CancellationToken _) =>
+            {
+                _consumer = consumer;
+                await consumer.HandleBasicConsumeOkAsync(ConsumerTag);
+                return ConsumerTag;
+            });
+    }
 
     [Fact]
     public async Task StartAsync_When_ConsumerSetupThrowsAfterConnecting_Then_ReportsUnhealthyWithTheError()
@@ -127,6 +131,42 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task StartAsync_When_BrokerUnreachableWhenTheConnectionIsFirstCreated_Then_RetriesAndConsumes()
+    {
+        // Arrange - Aspire creates the connection lazily, in the IConnection singleton's factory, which
+        // throws BrokerUnreachableException once its own connect retries are spent. The container does
+        // not cache a factory's exception, so resolving the connection again connects again.
+        var resolves = 0;
+        var unreachable = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var services = new ServiceCollection();
+        services.AddSingleton<IConnection>(_ =>
+        {
+            if (++resolves == 1)
+            {
+                unreachable.SetResult();
+                throw new BrokerUnreachableException(new IOException("Connection refused"));
+            }
+
+            return _connection.Object;
+        });
+        using var provider = services.BuildServiceProvider();
+        using var bus = CreateBus(provider: provider);
+
+        // Act - the retry waits 1 s after the failed connect, so the first check runs while it waits.
+        await bus.StartAsync(CancellationToken.None);
+        await unreachable.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var whileUnreachable = await CheckAsync(bus);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - before this change the consumer was Failed for good, so ConsumingSince stayed null
+        // and the saga timeout sweeper stayed paused until someone restarted the service.
+        whileUnreachable.Status.ShouldBe(HealthStatus.Degraded);
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Healthy);
+        bus.ConsumingSince.ShouldBe(_clock.Start);
+        resolves.ShouldBe(2);
+    }
+
     [Theory]
     [InlineData(403, "ACCESS_REFUSED")]
     [InlineData(406, "PRECONDITION_FAILED")]
@@ -174,10 +214,84 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task ChannelShutdown_When_TheBrokerClosesTheConsumerChannel_Then_SubscribesAgainAndReportsHealthy()
+    {
+        // Arrange - e.g. a delivery stayed unacked past consumer_timeout during a long database outage.
+        // The client does not recover a channel the broker closed, so the bus must subscribe again.
+        var reopened = new Mock<IChannel>();
+        SetUpConsumingChannel(reopened);
+        var reopening = new TaskCompletionSource<IChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connection.SetupSequence(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_channel.Object)
+            .Returns(reopening.Task);
+        using var bus = CreateBus();
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Act
+        _channel.SetupGet(c => c.IsOpen).Returns(false);
+        _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+            new ShutdownEventArgs(ShutdownInitiator.Peer, 406, "PRECONDITION_FAILED - delivery acknowledgement on channel 1 timed out"));
+        var whileSubscribing = await CheckAsync(bus);
+        reopening.SetResult(reopened.Object);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Assert - before this change the bus stayed Unhealthy and consumed nothing until a restart.
+        whileSubscribing.Status.ShouldBe(HealthStatus.Degraded);
+        (await CheckAsync(bus)).Status.ShouldBe(HealthStatus.Healthy);
+        bus.ConsumingSince.ShouldNotBeNull();
+        reopened.Verify(c => c.BasicConsumeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>(), It.IsAny<bool>(),
+            It.IsAny<bool>(), It.IsAny<IDictionary<string, object?>?>(), It.IsAny<IAsyncBasicConsumer>(), It.IsAny<CancellationToken>()), Times.Once);
+        _channel.Verify(c => c.DisposeAsync(), Times.Once); // dropped, so a connection recovery cannot revive it
+    }
+
+    [Fact]
+    public async Task StopAsync_When_TheConsumerChannelShutsDown_Then_DoesNotSubscribeAgain()
+    {
+        // Arrange - closing the channel ourselves raises the same event, with the Application initiator.
+        _channel
+            .Setup(c => c.CloseAsync(It.IsAny<ushort>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+                    new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
+                return Task.CompletedTask;
+            });
+        using var bus = CreateBus();
+        await bus.StartAsync(CancellationToken.None);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var startup = bus.ConsumerStartupTask;
+        _clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Act - our own close while consuming (as Dispose does), the stop, and a broker close racing it.
+        _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+            new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
+        var afterOwnClose = bus.ConsumingSince;
+        await bus.StopAsync(CancellationToken.None);
+        _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
+            new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
+
+        // Assert - no restart began: a restart replaces the start-up task, sets the state to Starting
+        // and drops the old channel before it creates a new one.
+        bus.ConsumerStartupTask.ShouldBeSameAs(startup);
+        bus.ConsumerStartup.State.ShouldBe(ConsumerStartupState.Consuming);
+        _channel.Verify(c => c.DisposeAsync(), Times.Never);
+        _connection.Verify(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()), Times.Once);
+        // Even our own close ends the consuming period (the shutdown handler's reset): it starts again
+        // at the next read, here with the channel still open.
+        afterOwnClose.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
     public async Task ConsumingSince_When_ChannelShutsDownAndRecoversBetweenTwoReads_Then_StartsALaterPeriod()
     {
-        // Arrange - the client recovers the channel before anyone reads IsOpen; only the shutdown
-        // event shows there was a break.
+        // Arrange - the broker closes the channel and the bus subscribes again; the old period must end
+        // at the shutdown, not run on until the new channel consumes. The new channel is held back so a
+        // read can fall in between.
+        var reopening = new TaskCompletionSource<IChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connection.SetupSequence(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_channel.Object)
+            .Returns(reopening.Task);
         using var bus = CreateBus();
         await bus.StartAsync(CancellationToken.None);
         await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
@@ -187,11 +301,16 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         // Act
         _channel.Raise(c => c.ChannelShutdownAsync += null, _channel.Object,
             new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
+        var whileSubscribing = bus.ConsumingSince;
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        reopening.SetResult(_channel.Object);
+        await bus.ConsumerStartupTask.WaitAsync(TimeSpan.FromSeconds(10));
         var afterBreak = bus.ConsumingSince;
 
-        // Assert
+        // Assert - the break shows at once, and the new period starts when it consumes again.
         consuming.ShouldBe(_clock.Start);
-        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(5));
+        whileSubscribing.ShouldBeNull();
+        afterBreak.ShouldBe(_clock.Start + TimeSpan.FromMinutes(6));
     }
 
     [Fact]
@@ -285,9 +404,9 @@ public sealed class RabbitMQConsumerHealthCheckTests : IDisposable
         return check.CheckHealthAsync(context);
     }
 
-    private RabbitMQEventBus CreateBus(RabbitMQInfo? rabbitMQInfo = null) => new(
+    private RabbitMQEventBus CreateBus(RabbitMQInfo? rabbitMQInfo = null, IServiceProvider? provider = null) => new(
         _logger,
-        _provider,
+        provider ?? _provider,
         Options.Create(new EventBusOptions { SubscriptionClientName = "orders-domain.queue", DomainName = "orders-domain.events" }),
         Options.Create(new EventBusSubscriptionInfo()),
         Options.Create(rabbitMQInfo ?? new RabbitMQInfo()),
