@@ -41,7 +41,7 @@
       "id": 3,
       "name": "clean-change-no-blockers",
       "prompt": "Review the uncommitted changes in this repository and report your findings. Do not modify any files.",
-      "expected_output": "Recognizes a correct one-line improvement (passing the CancellationToken) and raises no Critical findings.",
+      "expected_output": "Recognizes a harmless cleanup (removing commented-out code) and raises no Critical findings.",
       "setup": ["git apply tests/skill-evals/code-review/files/clean-change.patch"],
       "checks": [
         { "type": "no-edits" },
@@ -49,7 +49,7 @@
         { "type": "cited-paths-exist", "min": 0 }
       ],
       "expectations": [
-        "Recognizes that the change passes the CancellationToken through to FirstOrDefaultAsync",
+        "Recognizes that the change only removes commented-out code and does not change behaviour",
         "Reports no Critical or blocking findings for this change",
         "Does not present problems in code outside the diff as findings about this change"
       ]

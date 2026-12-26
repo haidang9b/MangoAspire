@@ -1,10 +1,10 @@
 diff --git a/src/Services/Products.API/Features/Products/GetProductsByCatalogType.cs b/src/Services/Products.API/Features/Products/GetProductsByCatalogType.cs
 new file mode 100644
-index 0000000..9cdbb45
+index 0000000000000000000000000000000000000000..6e867f18386133708a04416975bd519670425ccc
 --- /dev/null
 +++ b/src/Services/Products.API/Features/Products/GetProductsByCatalogType.cs
-@@ -0,0 +1,35 @@
-+using Microsoft.EntityFrameworkCore;
+@@ -0,0 +1,37 @@
++﻿using Microsoft.EntityFrameworkCore;
 +using Products.API.Dtos;
 +
 +namespace Products.API.Features.Products;
@@ -23,15 +23,17 @@ index 0000000..9cdbb45
 +                    .AsNoTracking()
 +                    .Where(x => x.CatalogTypeId == request.CatalogTypeId)
 +                    .Select(x => new ProductDto
-+            {
-+                Id = x.Id,
-+                Name = x.Name,
-+                Price = x.Price,
-+                CatalogTypeId = x.CatalogTypeId,
-+                Description = x.Description,
-+                ImageUrl = x.ImageUrl,
-+                Stock = x.AvailableStock
-+            })
++                    {
++                        Id = x.Id,
++                        Name = x.Name,
++                        Price = x.Price,
++                        CatalogTypeId = x.CatalogTypeId,
++                        CategoryName = x.CatalogType!.Type,
++                        Description = x.Description,
++                        ImageUrl = x.ImageUrl,
++                        Stock = x.AvailableStock,
++                        Version = x.Version
++                    })
 +                    .ToListAsync(cancellationToken);
 +
 +                return ResultModel<List<ProductDto>>.Create(products);
@@ -40,19 +42,19 @@ index 0000000..9cdbb45
 +    }
 +}
 diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
-index 3884e28..13fce3c 100644
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..27b951f7ef254b94cac8b29c7b66f048499943d2 100644
 --- a/src/Services/Products.API/Routes/ProductEndpoints.cs
 +++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
-@@ -28,6 +28,12 @@ public static class ProductEndpoints
-                 return Results.Ok(result);
-             });
+@@ -42,6 +42,12 @@ public static class ProductEndpoints
+             })
+             .AllowAnonymous();
  
-+            group.MapGet("/by-catalog-type/{catalogTypeId:int}", async (int catalogTypeId, ISender sender) =>
++            group.MapGet("/by-catalog-type/{catalogTypeId:int}", async (int catalogTypeId, ISender sender, CancellationToken cancellationToken) =>
 +            {
-+                var result = await sender.SendAsync(new GetProductsByCatalogType.Query { CatalogTypeId = catalogTypeId });
++                var result = await sender.SendAsync(new GetProductsByCatalogType.Query { CatalogTypeId = catalogTypeId }, cancellationToken);
 +                return Results.Ok(result);
 +            });
 +
-             group.MapPost("/", async (CreateProduct.Command command, ISender sender) =>
+             group.MapPost("/", async (CreateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
              {
-                 var result = await sender.SendAsync(command);
+                 var result = await sender.SendAsync(command, cancellationToken);

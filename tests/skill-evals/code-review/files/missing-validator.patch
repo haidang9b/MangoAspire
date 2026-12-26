@@ -1,10 +1,10 @@
 diff --git a/src/Services/Products.API/Features/Products/UpdateProductPrice.cs b/src/Services/Products.API/Features/Products/UpdateProductPrice.cs
 new file mode 100644
-index 0000000..af625dc
+index 0000000000000000000000000000000000000000..2aa1dc6582f7c8649662b55c926ce05a75e08c56
 --- /dev/null
 +++ b/src/Services/Products.API/Features/Products/UpdateProductPrice.cs
 @@ -0,0 +1,27 @@
-+using Mango.Core.Exceptions;
++﻿using Mango.Core.Exceptions;
 +
 +namespace Products.API.Features.Products;
 +
@@ -32,20 +32,20 @@ index 0000000..af625dc
 +    }
 +}
 diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
-index 3884e28..3d59766 100644
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..67ebdd8397bf03a6815faf270efe9c88e898b37d 100644
 --- a/src/Services/Products.API/Routes/ProductEndpoints.cs
 +++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
-@@ -40,6 +40,13 @@ public static class ProductEndpoints
+@@ -54,6 +54,13 @@ public static class ProductEndpoints
                  return Results.Ok(result);
              });
  
-+            group.MapPut("/{id:guid}/price", async (Guid id, UpdateProductPrice.Command command, ISender sender) =>
++            group.MapPut("/{id:guid}/price", async (Guid id, UpdateProductPrice.Command command, ISender sender, CancellationToken cancellationToken) =>
 +            {
 +                command.Id = id;
-+                var result = await sender.SendAsync(command);
++                var result = await sender.SendAsync(command, cancellationToken);
 +                return Results.Ok(result);
 +            });
 +
-             group.MapDelete("/{id:guid}", async (Guid id, ISender sender) =>
+             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
              {
-                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id });
+                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);
