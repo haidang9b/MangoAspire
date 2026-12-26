@@ -1,0 +1,94 @@
+diff --git a/src/Services/Products.API/Features/Products/AdjustProductStock.cs b/src/Services/Products.API/Features/Products/AdjustProductStock.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..228f27dddb0734df928dae625909101feb6e66d0
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/AdjustProductStock.cs
+@@ -0,0 +1,71 @@
++﻿using Mango.Core.Exceptions;
++using Mango.Infrastructure.Sync;
++using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Corrects a product's stock after a shelf count, by a positive or negative amount.</summary>
++public class AdjustProductStock
++{
++    public record Command : ICommand<int>
++    {
++        /// <summary>Taken from the route, not the body.</summary>
++        public Guid ProductId { get; init; }
++
++        public int Quantity { get; init; }
++
++        public required string Reason { get; init; }
++
++        public class Validator : AbstractValidator<Command>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.ProductId).NotEmpty();
++                RuleFor(x => x.Quantity).InclusiveBetween(-10_000, 10_000).NotEqual(0);
++                RuleFor(x => x.Reason).NotEmpty().MaximumLength(200);
++            }
++        }
++
++        internal class Handler(
++            ProductDbContext dbContext,
++            ISyncOutbox syncOutbox,
++            ILogger<Handler> logger
++        ) : IRequestHandler<Command, ResultModel<int>>
++        {
++            public async Task<ResultModel<int>> HandleAsync(Command request, CancellationToken cancellationToken)
++            {
++                var current = await dbContext.Products
++                    .AsNoTracking()
++                    .Where(p => p.Id == request.ProductId)
++                    .Select(p => (int?)p.AvailableStock)
++                    .FirstOrDefaultAsync(cancellationToken)
++                    ?? throw new DataVerificationException("Product not found");
++
++                var adjusted = current + request.Quantity;
++                if (adjusted < 0)
++                {
++                    throw new DataVerificationException($"Only {current} in stock; it cannot go below zero.");
++                }
++
++                await dbContext.Products
++                    .Where(p => p.Id == request.ProductId)
++                    .ExecuteUpdateAsync(s => s
++                        .SetProperty(p => p.AvailableStock, adjusted)
++                        .SetProperty(p => p.Revision, p => p.Revision + 1), cancellationToken);
++
++                // The statement above bypasses the change tracker, so the product is read back and its sync
++                // event added here.
++                var product = await dbContext.Products
++                    .AsNoTracking()
++                    .SingleAsync(p => p.Id == request.ProductId, cancellationToken);
++                syncOutbox.EnqueueCurrent(product);
++                await dbContext.SaveChangesAsync(cancellationToken);
++
++                logger.LogInformation("Stock of product {ProductId} adjusted by {Quantity} to {Stock}: {Reason}",
++                    request.ProductId, request.Quantity, adjusted, request.Reason);
++
++                return ResultModel<int>.Create(adjusted);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..94cdbae437d05208fd6574f13bd026b5cfe42c92 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -54,6 +54,12 @@ public static class ProductEndpoints
+                 return Results.Ok(result);
+             });
+ 
++            group.MapPost("/{id:guid}/stock-adjustments", async (Guid id, AdjustProductStock.Command command, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(command with { ProductId = id }, cancellationToken);
++                return Results.Ok(result);
++            });
++
+             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);

@@ -103,6 +103,31 @@ not what the skill adds.
 Eval sessions run with `MANGO_SESSION_CONTEXT=off`, so the SessionStart hook adds no ticket context to
 them.
 
+## Compare two versions of the code-review skill
+
+`scripts/eval-code-review.mjs` answers a different question: did an edit to the skill make its reviews
+better or worse? It reviews the 30 labelled changes in `tests/skill-evals/code-review/cases.json` (18
+with a planted bug, 12 clean) and reports how many bugs were caught and how many clean changes were
+blocked by mistake.
+
+```powershell
+node scripts/eval-code-review.mjs --dry-run                          # list the reviews, run nothing
+node scripts/eval-code-review.mjs --variant baseline                 # the skill as it is now
+node scripts/eval-code-review.mjs --variant v1                       # after editing the skill
+node scripts/eval-code-review.mjs --variant v1 --regrade             # judge the saved reviews again
+```
+
+- It tests the skill in your **working tree**, so there is no need to commit an edit first.
+- A buggy case is right when the review ends with `VERDICT: changes` and a judge model finds the
+  planted problem named (`_judge.md`). A clean case is right when it ends with `VERDICT: approve`.
+- Failed runs go to `errors.jsonl` and are not scored. The same command again retries only those.
+- Results go to `tests/skill-evals/_results/code-review/<variant>/`; read `reviews.html` beside it.
+- With 30 cases and 2 runs each, treat a difference under about 13 points as noise.
+- Each change is applied to the commit in `base`, so later commits cannot break a case. A clean case
+  must pass every CI check on that commit, the harness lint included.
+- After you edit a case, run every variant you compare again. Only the edited case is reviewed again.
+- A case that needs a realistic made-up secret also needs its line in `.gitleaksignore`, or CI fails.
+
 ## Baseline
 
 `tests/skill-evals/baseline.json` (committed) holds the last accepted with-skill and without-skill pass

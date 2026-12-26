@@ -1,0 +1,51 @@
+diff --git a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs
+index 2be97f59b7907bac90229e2baae54be639ae3fbc..f7e28c92c3d7e9dee7a0b48ba3af31fce493489d 100644
+--- a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs
++++ b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs
+@@ -73,7 +73,8 @@ public class CheckoutHandler(
+             discountTotal = redemption.DiscountAmount;
+         }
+ 
+-        var orderTotal = subtotal - discountTotal;
++        // The tip is the one amount the customer chooses; everything else comes from the catalogue.
++        var orderTotal = subtotal - discountTotal + checkOutHeader.TipAmount;
+ 
+         // Coupons.API already refuses a discount that covers the subtotal; this keeps a zero total
+         // out of the event whatever it answers.
+diff --git a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
+index a56c02402cd88302495755cdda48163a6cbe18e5..cef6d60aaec3f4e41c1fdd21303b29d971a4f33e 100644
+--- a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
++++ b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
+@@ -8,6 +8,9 @@ public class CheckoutRequestValidator : AbstractValidator<CheckoutDto>
+     private const int EmailMaxLength = 256;
+     private const int PhoneMaxLength = 32;
+ 
++    // Catches a slip of the keyboard, such as 500 for 5.00.
++    private const decimal TipMaxAmount = 100m;
++
+     private const string ControlCharactersMessage = "{PropertyName} must not contain control characters.";
+ 
+     public CheckoutRequestValidator()
+@@ -20,6 +23,8 @@ public class CheckoutRequestValidator : AbstractValidator<CheckoutDto>
+             .Must(HaveNoControlCharacters).WithMessage(ControlCharactersMessage);
+         RuleFor(x => x.CheckoutRequestDto.Phone).NotEmpty().MaximumLength(PhoneMaxLength)
+             .Must(HaveNoControlCharacters).WithMessage(ControlCharactersMessage);
++        RuleFor(x => x.CheckoutRequestDto.TipAmount).LessThanOrEqualTo(TipMaxAmount)
++            .PrecisionScale(18, 2, ignoreTrailingZeros: true);
+         // Checked here because this is the last place the card exists: Payments only sees a token.
+         RuleFor(x => x.CheckoutRequestDto.CardNumber).NotEmpty();
+         RuleFor(x => x.CheckoutRequestDto.CVV).NotEmpty();
+diff --git a/src/Shared/Mango.RestApis/Requests/CheckoutRequestDto.cs b/src/Shared/Mango.RestApis/Requests/CheckoutRequestDto.cs
+index c795d30262b0d4a4394a10cb41cd74807ff63d6e..da00d09727d5a034b21613f407612e82e2825b73 100644
+--- a/src/Shared/Mango.RestApis/Requests/CheckoutRequestDto.cs
++++ b/src/Shared/Mango.RestApis/Requests/CheckoutRequestDto.cs
+@@ -8,6 +8,9 @@ public class CheckoutRequestDto
+ 
+     public decimal OrderTotal { get; set; }
+ 
++    /// <summary>Optional tip for the kitchen, charged on top of the cart.</summary>
++    public decimal TipAmount { get; set; }
++
+     public required string FirstName { get; set; }
+ 
+     public required string LastName { get; set; }

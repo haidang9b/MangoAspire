@@ -1,0 +1,35 @@
+diff --git a/src/UI/mango-ui/src/pages/OrdersPage/OrdersPage.tsx b/src/UI/mango-ui/src/pages/OrdersPage/OrdersPage.tsx
+index 915c6184a9193f03e933dc098894bac31a941a35..e4385a1f99708b63241891fd4368b5571b3b8588 100644
+--- a/src/UI/mango-ui/src/pages/OrdersPage/OrdersPage.tsx
++++ b/src/UI/mango-ui/src/pages/OrdersPage/OrdersPage.tsx
+@@ -8,11 +8,21 @@ import { CACHE_KEYS, ORDER_STATUS, PAGE_SIZE_OPTIONS, ROUTES } from '@/constants
+ import type { OrderDto, PaginatedItems } from '@/types';
+ import './OrdersPage.css';
+ 
++const DEFAULT_ORDERS_PAGE_SIZE = 10;
++
++/** The page size this browser used last on the orders page. */
++const PAGE_SIZE_KEY = 'mango-orders-page-size';
++
++function loadPageSize() {
++    const saved = Number(localStorage.getItem(PAGE_SIZE_KEY));
++    return PAGE_SIZE_OPTIONS.includes(saved) ? saved : DEFAULT_ORDERS_PAGE_SIZE;
++}
++
+ export function OrdersPage() {
+     const { orders: ordersService } = useApi();
+     const { t } = useTranslation();
+     const [pageIndex, setPageIndex] = useState(1);
+-    const [pageSize, setPageSize] = useState(10);
++    const [pageSize, setPageSize] = useState(loadPageSize);
+ 
+     const { data: orders, isLoading, error } = useFetch<PaginatedItems<OrderDto>>(
+         `${CACHE_KEYS.ORDERS}-${pageIndex}-${pageSize}`,
+@@ -38,6 +48,7 @@ export function OrdersPage() {
+ 
+     const handlePageSizeChange = (size: number) => {
+         setPageSize(size);
++        localStorage.setItem(PAGE_SIZE_KEY, String(size));
+         setPageIndex(1);
+     };
+ 

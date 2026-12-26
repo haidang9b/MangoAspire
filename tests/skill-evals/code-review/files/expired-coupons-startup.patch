@@ -1,0 +1,28 @@
+diff --git a/src/Services/Coupons.API/Program.cs b/src/Services/Coupons.API/Program.cs
+index 04666c8869566a141389f0245edf37b0db88c2e9..e1b5bfc51121cc7fd54fb10e9ded87ac6d084de6 100644
+--- a/src/Services/Coupons.API/Program.cs
++++ b/src/Services/Coupons.API/Program.cs
+@@ -1,4 +1,6 @@
+-﻿using Coupons.API.Extensions;
++﻿using Coupons.API.Data;
++using Coupons.API.Extensions;
++using Microsoft.EntityFrameworkCore;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+@@ -10,4 +12,15 @@ var app = builder.Build();
+ app.UseApiPipeline();
+ await app.MigrateDatabaseAsync();
+ 
++// An expired coupon is refused everywhere already; switch it off too, so the admin list shows it as inactive.
++using (var scope = app.Services.CreateScope())
++{
++    var dbContext = scope.ServiceProvider.GetRequiredService<CouponDbContext>();
++    var now = DateTime.UtcNow;
++
++    await dbContext.Coupons
++        .Where(c => c.IsActive && c.ExpiresAt != null && c.ExpiresAt <= now)
++        .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
++}
++
+ app.Run();

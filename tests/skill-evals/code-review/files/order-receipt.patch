@@ -1,0 +1,94 @@
+diff --git a/src/Services/Orders.API/Dtos/OrderReceiptDto.cs b/src/Services/Orders.API/Dtos/OrderReceiptDto.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2884ac5cc9ecb58baa0888e81e30518978a35d57
+--- /dev/null
++++ b/src/Services/Orders.API/Dtos/OrderReceiptDto.cs
+@@ -0,0 +1,14 @@
++﻿namespace Orders.API.Dtos;
++
++/// <summary>What was bought and paid, for the printable receipt.</summary>
++public record OrderReceiptDto
++{
++    public Guid OrderId { get; init; }
++    public DateTime OrderTime { get; init; }
++    public required string CustomerName { get; init; }
++    public required string Email { get; init; }
++    public string? CardLast4 { get; init; }
++    public decimal DiscountTotal { get; init; }
++    public decimal OrderTotal { get; init; }
++    public List<OrderItemDto> Items { get; init; } = [];
++}
+diff --git a/src/Services/Orders.API/Features/Orders/GetOrderReceipt.cs b/src/Services/Orders.API/Features/Orders/GetOrderReceipt.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d78bd55d0507e5e091347affc268ce55c7c75a8d
+--- /dev/null
++++ b/src/Services/Orders.API/Features/Orders/GetOrderReceipt.cs
+@@ -0,0 +1,46 @@
++﻿using Mango.Core.Exceptions;
++using Microsoft.EntityFrameworkCore;
++using Orders.API.Dtos;
++
++namespace Orders.API.Features.Orders;
++
++/// <summary>The receipt of a paid order, for the "Print receipt" button on the order page.</summary>
++public class GetOrderReceipt
++{
++    public class Query : IQuery<OrderReceiptDto>
++    {
++        public Guid OrderId { get; set; }
++
++        internal class Handler(OrdersDbContext dbContext) : IRequestHandler<Query, ResultModel<OrderReceiptDto>>
++        {
++            public async Task<ResultModel<OrderReceiptDto>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                var receipt = await dbContext.OrderHeaders
++                    .AsNoTracking()
++                    .Where(x => x.Id == request.OrderId && x.PaymentStatus)
++                    .Select(x => new OrderReceiptDto
++                    {
++                        OrderId = x.Id,
++                        OrderTime = x.OrderTime,
++                        CustomerName = x.FirstName + " " + x.LastName,
++                        Email = x.Email,
++                        CardLast4 = x.CardLast4,
++                        DiscountTotal = x.DiscountTotal,
++                        OrderTotal = x.OrderTotal,
++                        Items = x.OrderDetails.Select(d => new OrderItemDto
++                        {
++                            Id = d.Id,
++                            ProductId = d.ProductId,
++                            ProductName = d.ProductName,
++                            Price = d.Price,
++                            Count = d.Count
++                        }).ToList()
++                    })
++                    .FirstOrDefaultAsync(cancellationToken)
++                    ?? throw new DataVerificationException("Receipt not found");
++
++                return ResultModel<OrderReceiptDto>.Create(receipt);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Orders.API/Routes/OrderEndpoints.cs b/src/Services/Orders.API/Routes/OrderEndpoints.cs
+index 93ae004e85f04c72afab65b3c4ee92418ad7781d..7970e44cddbdcc51193da20fe497635557ab77f8 100644
+--- a/src/Services/Orders.API/Routes/OrderEndpoints.cs
++++ b/src/Services/Orders.API/Routes/OrderEndpoints.cs
+@@ -51,6 +51,17 @@ public static class OrderEndpoints
+             })
+             .WithName("GetOrderById");
+ 
++            group.MapGet("/{id:guid}/receipt", async (
++                Guid id,
++                [FromServices] ISender sender,
++                CancellationToken cancellationToken
++            ) =>
++            {
++                var result = await sender.SendAsync(new GetOrderReceipt.Query { OrderId = id }, cancellationToken);
++                return Results.Ok(result);
++            })
++            .WithName("GetOrderReceipt");
++
+             return group;
+         }
+     }

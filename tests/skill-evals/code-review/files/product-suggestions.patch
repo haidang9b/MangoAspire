@@ -1,0 +1,84 @@
+diff --git a/src/Services/Products.API/Features/Products/GetProductSuggestions.cs b/src/Services/Products.API/Features/Products/GetProductSuggestions.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f734c71ebb1cd51fb2ed8e6d5af89a90141d6229
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/GetProductSuggestions.cs
+@@ -0,0 +1,48 @@
++﻿using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Product names that start with what the shopper has typed, for the search box.</summary>
++public class GetProductSuggestions
++{
++    public class Query : IQuery<List<string>>
++    {
++        public required string Term { get; set; }
++
++        public class Validator : AbstractValidator<Query>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.Term).NotEmpty().MaximumLength(100);
++            }
++        }
++
++        internal class Handler(ProductDbContext dbContext) : IRequestHandler<Query, ResultModel<List<string>>>
++        {
++            private const int MaxSuggestions = 8;
++
++            public async Task<ResultModel<List<string>>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                // Escape the LIKE wildcards, so "50%" looks for a percent sign.
++                var prefix = request.Term.Trim()
++                    .Replace(@"\", @"\\")
++                    .Replace("%", @"\%")
++                    .Replace("_", @"\_");
++
++                // ILIKE for a case-insensitive match, which Contains and StartsWith do not give on PostgreSQL.
++                var sql = $"""
++                    SELECT name AS "Value" FROM products
++                    WHERE NOT is_deleted AND name ILIKE '{prefix}%'
++                    ORDER BY name
++                    LIMIT {MaxSuggestions}
++                    """;
++
++                var names = await dbContext.Database
++                    .SqlQueryRaw<string>(sql)
++                    .ToListAsync(cancellationToken);
++
++                return ResultModel<List<string>>.Create(names);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..5f3f7b00ed1152cfcafda4e5bb285cf806590ee5 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -28,6 +28,13 @@ public static class ProductEndpoints
+             .AllowAnonymous();
+ 
+ 
++            group.MapGet("/suggestions", async (string term, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(new GetProductSuggestions.Query { Term = term }, cancellationToken);
++                return Results.Ok(result);
++            })
++            .AllowAnonymous();
++
+             // Admin-only through the group default (SEC-AUTH-002, OQ-3): only the admin inventory page reads it.
+             group.MapGet("/stock-levels", async (ISender sender, CancellationToken cancellationToken) =>
+             {
+diff --git a/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs b/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
+index b52c0e3436d6facf5b18bea746d4138f8360e85c..103e46cd893548c4837c95e7f648406c033c76f4 100644
+--- a/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
++++ b/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
+@@ -19,6 +19,7 @@ public class RouteAuthorizationTests
+     [
+         "GET /api/products/",
+         "GET /api/products/{id:guid}",
++        "GET /api/products/suggestions",
+         "GET /api/catalog-types/",
+     ];
+ 

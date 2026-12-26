@@ -1,10 +1,10 @@
 diff --git a/src/Services/Products.API/Data/ProductRepository.cs b/src/Services/Products.API/Data/ProductRepository.cs
 new file mode 100644
-index 0000000..9188f4d
+index 0000000000000000000000000000000000000000..aec65344df0dae601993a3e5153d7e6c59c4b848
 --- /dev/null
 +++ b/src/Services/Products.API/Data/ProductRepository.cs
-@@ -0,0 +1,29 @@
-+using Microsoft.EntityFrameworkCore;
+@@ -0,0 +1,30 @@
++﻿using Microsoft.EntityFrameworkCore;
 +using Products.API.Dtos;
 +
 +namespace Products.API.Data;
@@ -28,16 +28,17 @@ index 0000000..9188f4d
 +                CatalogTypeId = x.CatalogTypeId,
 +                Description = x.Description,
 +                ImageUrl = x.ImageUrl,
-+                Stock = x.AvailableStock
++                Stock = x.AvailableStock,
++                Version = x.Version
 +            })
 +            .FirstOrDefaultAsync(cancellationToken);
 +    }
 +}
 diff --git a/src/Services/Products.API/Features/Products/GetProductById.cs b/src/Services/Products.API/Features/Products/GetProductById.cs
-index ce26093..871e385 100644
+index 20405ad649772c74089ec9e134f99a14ec846d05..871e3855fdc01d59385e7cb8ddaf6588f56f569a 100644
 --- a/src/Services/Products.API/Features/Products/GetProductById.cs
 +++ b/src/Services/Products.API/Features/Products/GetProductById.cs
-@@ -10,25 +10,11 @@ public class GetProductById
+@@ -10,26 +10,11 @@ public class GetProductById
      {
          public Guid ProductId { get; set; }
  
@@ -58,8 +59,9 @@ index ce26093..871e385 100644
 -                        CategoryName = x.CatalogType!.Type,
 -                        Description = x.Description,
 -                        ImageUrl = x.ImageUrl,
--                        Stock = x.AvailableStock
--                    }).FirstOrDefaultAsync()
+-                        Stock = x.AvailableStock,
+-                        Version = x.Version
+-                    }).FirstOrDefaultAsync(cancellationToken)
 -
 +                var product = await repository.GetByIdAsync(request.ProductId, cancellationToken)
                      ?? throw new DataVerificationException("Product not found");

@@ -1,13 +1,21 @@
-diff --git a/src/Services/Products.API/Features/Products/GetProductById.cs b/src/Services/Products.API/Features/Products/GetProductById.cs
-index ce26093..73fa10e 100644
---- a/src/Services/Products.API/Features/Products/GetProductById.cs
-+++ b/src/Services/Products.API/Features/Products/GetProductById.cs
-@@ -27,7 +27,7 @@ public class GetProductById
-                         Description = x.Description,
-                         ImageUrl = x.ImageUrl,
-                         Stock = x.AvailableStock
--                    }).FirstOrDefaultAsync()
-+                    }).FirstOrDefaultAsync(cancellationToken)
+diff --git a/src/Services/Products.API/Features/Products/UpdateProduct.cs b/src/Services/Products.API/Features/Products/UpdateProduct.cs
+index 4435d02f1c831fd9853f142f45fae98256ea83b9..3ea59105888e3324a15be9cb54670c0fb0174401 100644
+--- a/src/Services/Products.API/Features/Products/UpdateProduct.cs
++++ b/src/Services/Products.API/Features/Products/UpdateProduct.cs
+@@ -16,8 +16,6 @@ public class UpdateProduct
  
-                     ?? throw new DataVerificationException("Product not found");
+         public required string Description { get; set; }
  
+-        //public string CategoryName { get; set; }
+-
+         public int? CatalogTypeId { get; set; }
+ 
+         public required string ImageUrl { get; set; }
+@@ -45,7 +43,6 @@ public class UpdateProduct
+                     .NotEmpty()
+                     .Must(d => d is null || !Regex.IsMatch(d, @"<[a-zA-Z/!?]"))
+                     .WithMessage("Description must be plain text; HTML markup is not allowed.");
+-                //RuleFor(x => x.CategoryName).NotEmpty();
+                 RuleFor(x => x.ImageUrl).NotEmpty();
+                 RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
+             }

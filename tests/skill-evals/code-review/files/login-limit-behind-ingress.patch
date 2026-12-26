@@ -1,0 +1,35 @@
+diff --git a/src/Services/OpenIdentity.App/Extensions/RateLimitingExtensions.cs b/src/Services/OpenIdentity.App/Extensions/RateLimitingExtensions.cs
+index d639b016f6efdda9c3f2e49f56e3aa82e2dcaa3a..cd3bf1712b45b5a39182b0d108c1690c13a80f60 100644
+--- a/src/Services/OpenIdentity.App/Extensions/RateLimitingExtensions.cs
++++ b/src/Services/OpenIdentity.App/Extensions/RateLimitingExtensions.cs
+@@ -17,10 +17,10 @@ public static class RateLimitingExtensions
+         {
+             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+ 
+-            // Per client IP: nobody is signed in yet. Browsers reach the identity provider directly,
+-            // not through the gateway, so the remote address is the client's own.
++            // Per client IP: nobody is signed in yet. Behind the ingress the remote address is the
++            // ingress's own, which would put every customer in one bucket.
+             limiter.AddPolicy(AccountPolicyName, httpContext => RateLimitPartition.GetFixedWindowLimiter(
+-                httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
++                ResolveClientAddress(httpContext),
+                 _ => new FixedWindowRateLimiterOptions
+                 {
+                     PermitLimit = 10,
+@@ -28,4 +28,16 @@ public static class RateLimitingExtensions
+                     QueueLimit = 0,
+                 }));
+         });
++
++    /// <summary>The browser's address: the first one the proxies forwarded, else the connection's.</summary>
++    private static string ResolveClientAddress(HttpContext httpContext)
++    {
++        var forwarded = httpContext.Request.Headers["X-Forwarded-For"].ToString();
++        if (!string.IsNullOrEmpty(forwarded))
++        {
++            return forwarded.Split(',')[0].Trim();
++        }
++
++        return httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
++    }
+ }

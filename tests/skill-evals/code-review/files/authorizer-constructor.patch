@@ -1,0 +1,112 @@
+diff --git a/src/Services/ChatAgent.App/Guards/Authorization/ToolAuthorizer.cs b/src/Services/ChatAgent.App/Guards/Authorization/ToolAuthorizer.cs
+index 152f6474772c852ae63830c8f561f51c288b5637..288668444197758a99fe9a978120171f869914df 100644
+--- a/src/Services/ChatAgent.App/Guards/Authorization/ToolAuthorizer.cs
++++ b/src/Services/ChatAgent.App/Guards/Authorization/ToolAuthorizer.cs
+@@ -32,30 +32,15 @@ public interface IToolAuthorizer
+ /// sense a request body is, and are validated the same way.
+ /// </para>
+ /// </remarks>
+-public class ToolAuthorizer : IToolAuthorizer
++public class ToolAuthorizer(
++    ChatAgentDbContext dbContext,
++    ICurrentUserContext currentUser,
++    IGroundingContext grounding,
++    ToolWriteBudget budget,
++    IOptions<AIAgentConfiguration> options,
++    ILogger<ToolAuthorizer> logger) : IToolAuthorizer
+ {
+-    private readonly ChatAgentDbContext _dbContext;
+-    private readonly ICurrentUserContext _currentUser;
+-    private readonly IGroundingContext _grounding;
+-    private readonly ToolWriteBudget _budget;
+-    private readonly ToolAuthorizationOptions _options;
+-    private readonly ILogger<ToolAuthorizer> _logger;
+-
+-    public ToolAuthorizer(
+-        ChatAgentDbContext dbContext,
+-        ICurrentUserContext currentUser,
+-        IGroundingContext grounding,
+-        ToolWriteBudget budget,
+-        IOptions<AIAgentConfiguration> options,
+-        ILogger<ToolAuthorizer> logger)
+-    {
+-        _dbContext = dbContext;
+-        _currentUser = currentUser;
+-        _grounding = grounding;
+-        _budget = budget;
+-        _options = options.Value.ToolAuthorization;
+-        _logger = logger;
+-    }
++    private readonly ToolAuthorizationOptions _options = options.Value.ToolAuthorization;
+ 
+     public async Task<ToolAuthorizationDecision> AuthorizeAsync(
+         string functionName,
+@@ -69,7 +54,7 @@ public class ToolAuthorizer : IToolAuthorizer
+             return ToolAuthorizationDecision.Allow;
+         }
+ 
+-        if (!_currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(_currentUser.UserId))
++        if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId))
+         {
+             return ToolAuthorizationDecision.Deny(
+                 "not-authenticated", "I need you to be signed in before I can change your order.");
+@@ -82,9 +67,9 @@ public class ToolAuthorizer : IToolAuthorizer
+             if (arguments.TryGetValue(key, out var raw) && raw is not null)
+             {
+                 var supplied = raw.ToString();
+-                if (!string.Equals(supplied, _currentUser.UserId, StringComparison.Ordinal))
++                if (!string.Equals(supplied, currentUser.UserId, StringComparison.Ordinal))
+                 {
+-                    _logger.LogWarning(
++                    logger.LogWarning(
+                         "Tool {Tool} was called with {Argument} that is not the signed-in customer.",
+                         functionName, key);
+ 
+@@ -100,9 +85,9 @@ public class ToolAuthorizer : IToolAuthorizer
+                 "tool-disabled", "That isn't something I can do right now.");
+         }
+ 
+-        if (!_budget.TryConsume(_options.MaxWritesPerTurn))
++        if (!budget.TryConsume(_options.MaxWritesPerTurn))
+         {
+-            _logger.LogWarning(
++            logger.LogWarning(
+                 "Tool {Tool} denied: the turn's write budget of {Limit} is spent.",
+                 functionName, _options.MaxWritesPerTurn);
+ 
+@@ -139,7 +124,7 @@ public class ToolAuthorizer : IToolAuthorizer
+ 
+         // The replicated catalogue, not the vector index: the index holds the text a search
+         // matched on, which may be stale or flagged, while this row is what the price comes from.
+-        var product = await _dbContext.Products
++        var product = await dbContext.Products
+             .AsNoTracking()
+             .Where(p => p.Id == productId)
+             .Select(p => new { p.Id, p.Name, p.Price, p.AvailableStock })
+@@ -155,7 +140,7 @@ public class ToolAuthorizer : IToolAuthorizer
+         {
+             // Almost certainly a replication fault rather than an attack, but the outcome of
+             // proceeding is a free order either way.
+-            _logger.LogError(
++            logger.LogError(
+                 "Refusing to add product {ProductId}: replicated price is {Price}.", product.Id, product.Price);
+ 
+             return ToolAuthorizationDecision.Deny(
+@@ -167,7 +152,7 @@ public class ToolAuthorizer : IToolAuthorizer
+             && decimal.TryParse(suppliedPrice.ToString(), out var claimed)
+             && claimed != product.Price)
+         {
+-            _logger.LogWarning(
++            logger.LogWarning(
+                 "Refusing to add product {ProductId}: supplied price {Claimed} does not match {Actual}.",
+                 product.Id, claimed, product.Price);
+ 
+@@ -186,7 +171,7 @@ public class ToolAuthorizer : IToolAuthorizer
+ 
+         // Recording the authoritative row means the answer's price can be checked against what
+         // this service holds, not merely against whatever a search tool happened to return.
+-        _grounding.Record(
++        grounding.Record(
+             "ToolAuthorization.ProductSnapshot",
+             JsonSerializer.Serialize(new { product.Id, product.Name, product.Price, Quantity = quantity }));
+ 

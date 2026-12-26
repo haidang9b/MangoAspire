@@ -1,0 +1,29 @@
+diff --git a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
+index a56c02402cd88302495755cdda48163a6cbe18e5..13c9977fee72fd0cfb8bab94cac8eab64f2f1a0e 100644
+--- a/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
++++ b/src/Services/ShoppingCart.API/Features/Carts/Checkout/CheckoutRequestValidator.cs
+@@ -22,7 +22,7 @@ public class CheckoutRequestValidator : AbstractValidator<CheckoutDto>
+             .Must(HaveNoControlCharacters).WithMessage(ControlCharactersMessage);
+         // Checked here because this is the last place the card exists: Payments only sees a token.
+         RuleFor(x => x.CheckoutRequestDto.CardNumber).NotEmpty();
+-        RuleFor(x => x.CheckoutRequestDto.CVV).NotEmpty();
++        RuleFor(x => x.CheckoutRequestDto.CVV).NotEmpty().Length(3, 4);
+     }
+ 
+     // These values travel on CartCheckedOutEvent into the Orders insert. Postgres text rejects a NUL,
+diff --git a/src/Shared/Mango.Infrastructure/Behaviors/ValidationBehavior.cs b/src/Shared/Mango.Infrastructure/Behaviors/ValidationBehavior.cs
+index 3a7f553a2177f82505da913a1fd226b2dec583c7..7821911ea7d45444fa99361fbc47fc0bcc36f86d 100644
+--- a/src/Shared/Mango.Infrastructure/Behaviors/ValidationBehavior.cs
++++ b/src/Shared/Mango.Infrastructure/Behaviors/ValidationBehavior.cs
+@@ -33,6 +33,11 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
+ 
+         if (failures.Count != 0)
+         {
++            // Which rule refused which value: a rejected request leaves no other trace on the server.
++            _logger.LogWarning("Validation of {CommandName} failed: {Failures}",
++                request!.GetGenericTypeName(),
++                string.Join("; ", failures.Select(f => $"{f.PropertyName} '{f.AttemptedValue}' ({f.ErrorCode})")));
++
+             throw new ValidationException(failures);
+         }
+ 

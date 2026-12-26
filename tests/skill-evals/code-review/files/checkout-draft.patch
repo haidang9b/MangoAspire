@@ -1,0 +1,56 @@
+diff --git a/src/UI/mango-ui/src/pages/CheckoutPage/CheckoutPage.tsx b/src/UI/mango-ui/src/pages/CheckoutPage/CheckoutPage.tsx
+index fe4605f378514139694dbe2362fb84b335447b60..ae9247cfdb5220af93da8b58eb4293760aa190a3 100644
+--- a/src/UI/mango-ui/src/pages/CheckoutPage/CheckoutPage.tsx
++++ b/src/UI/mango-ui/src/pages/CheckoutPage/CheckoutPage.tsx
+@@ -20,6 +20,17 @@ interface CheckoutFormData {
+     expiryMonthYear: string;
+ }
+ 
++const DRAFT_KEY = 'mango-checkout-draft';
++
++/** What was typed on an earlier visit that did not end in an order. */
++function loadDraft(): Partial<CheckoutFormData> {
++    try {
++        return JSON.parse(localStorage.getItem(DRAFT_KEY) ?? '{}');
++    } catch {
++        return {};
++    }
++}
++
+ /**
+  * `yyyy-MM-ddTHH:mm` in the browser's time zone: what a datetime-local input shows and returns.
+  * `toISOString()` alone gives UTC wall time, which the input would show as local time.
+@@ -48,6 +59,7 @@ export function CheckoutPage() {
+     const {
+         register,
+         handleSubmit,
++        subscribe,
+         formState: { errors }
+     } = useForm<CheckoutFormData>({
+         defaultValues: {
+@@ -61,9 +73,17 @@ export function CheckoutPage() {
+             cardNumber: '',
+             cvv: '',
+             expiryMonthYear: '',
++            ...loadDraft(),
+         }
+     });
+ 
++    // Keep the form if the tab is closed or the session ends half-way. The card number is not kept.
++    useEffect(() => subscribe({
++        formState: { values: true },
++        callback: ({ values }) =>
++            localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...values, cardNumber: '' })),
++    }), [subscribe]);
++
+     // After an order the reloaded cart is empty; keep "cart empty" off screen until the
+     // confirmation page replaces this one.
+     if (orderPlaced || (isLoading && !cart)) {
+@@ -101,6 +121,7 @@ export function CheckoutPage() {
+ 
+             if (!result.isError) {
+                 // The server deleted the cart; reload it so the navbar and cart page stop showing it.
++                localStorage.removeItem(DRAFT_KEY);
+                 setOrderPlaced(true);
+                 refresh();
+                 navigate(ROUTES.CONFIRMATION);

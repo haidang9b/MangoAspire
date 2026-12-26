@@ -1,6 +1,6 @@
 diff --git a/.agent/tickets/EVAL-005/ticket.md b/.agent/tickets/EVAL-005/ticket.md
 new file mode 100644
-index 0000000..79759b2
+index 0000000000000000000000000000000000000000..79759b2cb9a2d7c773136b9a819d32e519b9719b
 --- /dev/null
 +++ b/.agent/tickets/EVAL-005/ticket.md
 @@ -0,0 +1,45 @@
@@ -50,21 +50,21 @@ index 0000000..79759b2
 +### 2026-12-05
 +- Fixed the lookup in GetCoupon.
 diff --git a/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs b/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
-index 8fb0bed..db0f953 100644
+index 362d73f02772d4d2a3e17cd3add7925dbbea38f7..a6181a9720e7bd12f61bb919e019b3b8fe2a8817 100644
 --- a/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
 +++ b/src/Services/Coupons.API/Features/Coupons/GetCoupon.cs
-@@ -23,10 +23,12 @@ public class GetCoupon
-             {
-                 // An inactive coupon answers like an unknown one: ShoppingCart's ApplyCoupon and
-                 // checkout both read a null payload as "not valid", so deactivating takes effect
--                // for carts that already hold the code.
-+                // for carts that already hold the code. Codes are stored upper-case
-+                // (CreateCoupon.NormalizeCode), so a code typed in lower case still matches.
+@@ -25,10 +25,12 @@ public class GetCoupon
+ 
+                 // An inactive or expired coupon answers like an unknown one: ShoppingCart's
+                 // ApplyCoupon reads a null payload as "not valid", so deactivating or expiring takes
+-                // effect at once. Checkout re-checks every rule when it counts the use.
++                // effect at once. Checkout re-checks every rule when it counts the use. Codes are stored
++                // upper-case (CreateCoupon.NormalizeCode), so a code typed in lower case still matches.
 +                var code = CreateCoupon.NormalizeCode(request.Code);
                  var coupon = await dbContext.Coupons
                      .AsNoTracking()
--                    .Where(x => x.Code == request.Code && x.IsActive)
-+                    .Where(x => x.Code == code && x.IsActive)
+-                    .Where(x => x.Code == request.Code && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now))
++                    .Where(x => x.Code == code && x.IsActive && (x.ExpiresAt == null || x.ExpiresAt > now))
                      .Select(coupon => new CouponDto
                      {
                          Id = coupon.Id,

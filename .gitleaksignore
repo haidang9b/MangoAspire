@@ -1,5 +1,5 @@
 # Findings gitleaks has already been triaged as false positives.
-# Format: <commit-sha>:<file>:<rule-id>:<start-line>
+# Format: <commit-sha>:<file>:<rule-id>:<start-line>, or without the commit to match it in any commit
 #
 # curl-auth-user, docker-compose.yml, commit 07004df — the CDC topology bootstrap.
 # The matched text is `-u "guest:$$RABBITMQ_PASSWORD"`: a literal username plus a shell
@@ -25,3 +25,10 @@
 641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Orders.API.Tests/Features/Orders/CreateOrderTests.cs:generic-api-key:35
 641f08fcf25dd9b0fecf0bb031ce11e58631be90:tests/Services/Payments.API.Tests/IntegrationHandlers/CreatePaymentCommandHandlerTests.cs:generic-api-key:27
 0052dd10cd0d230d1f14aa5ecbb394168cde218a:tests/Services/Orders.API.Tests/Features/Orders/CreateOrderTests.cs:generic-api-key:109
+
+# generic-api-key, EVAL-REVIEW-001 code-review eval cases. Both values are made up and grant nothing:
+# a planted "committed API key" the skill has to catch, for an invented provider, and the foreign
+# signing key of a test that proves such tokens are refused. Nothing to rotate. These two entries name
+# no commit, because the squash merge gives the files a new one; each covers a single line.
+tests/skill-evals/code-review/files/payment-provider-client.patch:generic-api-key:60
+tests/skill-evals/code-review/files/order-token-tests.patch:generic-api-key:20

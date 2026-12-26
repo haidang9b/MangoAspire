@@ -1,0 +1,18 @@
+diff --git a/src/Services/ChatAgent.App/Routes/ChatRoute.cs b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+index 45741f3ea06d95384c5c0a02a2c9d1203d5e0382..abc1eda86b7acf79d6cc63699476f9629920c3c6 100644
+--- a/src/Services/ChatAgent.App/Routes/ChatRoute.cs
++++ b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+@@ -90,10 +90,12 @@ public static class ChatRoute
+         IChatHistoryRepository repository,
+         ICurrentUserContext currentUserContext,
+         CancellationToken cancellationToken,
++        string? customerId = null,
+         int pageSize = 10,
+         int pageIndex = 1)
+     {
+-        var userId = currentUserContext.UserId ?? throw new UnauthorizedAccessException();
++        // The help desk links to a customer's conversation with ?customerId=; the chat widget sends none.
++        var userId = customerId ?? currentUserContext.UserId ?? throw new UnauthorizedAccessException();
+         var result = await repository.GetRecentMessagesAsync(userId, pageSize, pageIndex, cancellationToken);
+ 
+         return Results.Ok(result);
