@@ -1,0 +1,54 @@
+diff --git a/src/Services/Orders.API/Features/Orders/GetOrderCount.cs b/src/Services/Orders.API/Features/Orders/GetOrderCount.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..06c3c7f9ca8f0ba2a2d76f359e1397cb4cd450e9
+--- /dev/null
++++ b/src/Services/Orders.API/Features/Orders/GetOrderCount.cs
+@@ -0,0 +1,23 @@
++﻿using Microsoft.EntityFrameworkCore;
++
++namespace Orders.API.Features.Orders;
++
++/// <summary>How many orders the signed-in customer has placed, for the badge in the navbar.</summary>
++public class GetOrderCount
++{
++    public class Query : IQuery<int>
++    {
++        public required string UserId { get; set; }
++
++        internal class Handler(OrdersDbContext dbContext) : IRequestHandler<Query, ResultModel<int>>
++        {
++            public async Task<ResultModel<int>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                var count = await dbContext.OrderHeaders
++                    .CountAsync(x => x.UserId == request.UserId, cancellationToken);
++
++                return ResultModel<int>.Create(count);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Orders.API/Routes/OrderEndpoints.cs b/src/Services/Orders.API/Routes/OrderEndpoints.cs
+index 93ae004e85f04c72afab65b3c4ee92418ad7781d..bc2437daaeba21afbfcd2f2ffe10adee60b2f9f5 100644
+--- a/src/Services/Orders.API/Routes/OrderEndpoints.cs
++++ b/src/Services/Orders.API/Routes/OrderEndpoints.cs
+@@ -51,6 +51,20 @@ public static class OrderEndpoints
+             })
+             .WithName("GetOrderById");
+ 
++            group.MapGet("/count", async (
++                [FromServices] ISender sender,
++                [FromServices] ICurrentUserContext userContext,
++                CancellationToken cancellationToken
++            ) =>
++            {
++                var result = await sender.SendAsync(new GetOrderCount.Query
++                {
++                    UserId = userContext.UserId ?? string.Empty
++                }, cancellationToken);
++                return Results.Ok(result);
++            })
++            .WithName("GetOrderCount");
++
+             return group;
+         }
+     }

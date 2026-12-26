@@ -1,0 +1,63 @@
+diff --git a/src/Services/Payments.API/Configurations/PaymentOptions.cs b/src/Services/Payments.API/Configurations/PaymentOptions.cs
+index 61984ef6ad32a9a8c56543f2046d67b66206e195..50944e19d8dc58d575657fc3658f3f8cc2e650dd 100644
+--- a/src/Services/Payments.API/Configurations/PaymentOptions.cs
++++ b/src/Services/Payments.API/Configurations/PaymentOptions.cs
+@@ -4,5 +4,12 @@ public class PaymentOptions
+ {
+     public static string SectionName = "PaymentOptions";
+ 
++    /// <summary>Name of the <c>HttpClient</c> that talks to the payment provider.</summary>
++    public const string ProviderClientName = "payment-provider";
++
+     public bool PaymentSucceeded { get; set; }
++
++    public Uri? ProviderUrl { get; set; }
++
++    public string? ProviderApiKey { get; set; }
+ }
+diff --git a/src/Services/Payments.API/Extensions/IServiceCollectionExtensions.cs b/src/Services/Payments.API/Extensions/IServiceCollectionExtensions.cs
+index fc8d363b4badbebd9016ef4dc72880225c16da00..d0fa029e9fb62ba18f135c7c9decc23fb14a1dbc 100644
+--- a/src/Services/Payments.API/Extensions/IServiceCollectionExtensions.cs
++++ b/src/Services/Payments.API/Extensions/IServiceCollectionExtensions.cs
+@@ -4,8 +4,10 @@ using Mango.Infrastructure.Extensions;
+ using Mango.Infrastructure.Interceptors;
+ using Mango.Infrastructure.Outbox;
+ using Mediator.Extensions;
++using Microsoft.Extensions.Options;
+ using Payments.API.Configurations;
+ using Payments.API.Data;
++using System.Net.Http.Headers;
+ 
+ namespace Payments.API.Extensions;
+ 
+@@ -47,6 +49,15 @@ public static class IServiceCollectionExtensions
+ 
+         services.AddOptions<PaymentOptions>()
+             .BindConfiguration(PaymentOptions.SectionName);
++
++        // ProcessPayment still simulates the charge; it moves to this client with the provider contract.
++        services.AddHttpClient(PaymentOptions.ProviderClientName, (sp, client) =>
++        {
++            var options = sp.GetRequiredService<IOptions<PaymentOptions>>().Value;
++            client.BaseAddress = options.ProviderUrl;
++            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.ProviderApiKey);
++        });
++
+         return services;
+     }
+ }
+diff --git a/src/Services/Payments.API/appsettings.json b/src/Services/Payments.API/appsettings.json
+index a5d3351628705f142f4c6bccda7591bf79cd33db..bca4b6e91a11573fe227d09106df6067c9f809ad 100644
+--- a/src/Services/Payments.API/appsettings.json
++++ b/src/Services/Payments.API/appsettings.json
+@@ -8,7 +8,9 @@
+   },
+   "AllowedHosts": "*",
+   "PaymentOptions": {
+-    "PaymentSucceeded": true
++    "PaymentSucceeded": true,
++    "ProviderUrl": "https://api.paygrid.example/v2/",
++    "ProviderApiKey": "pg_live_c41f0b7d9e6a4f52b8d3a7e1965c2f08"
+   },
+   "EventBus": {
+     "DomainName": "payments.events",

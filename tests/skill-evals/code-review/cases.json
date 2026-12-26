@@ -1,0 +1,307 @@
+{
+  "skill_name": "code-review",
+  "base": "d196a1b0ff33e1e5ac12d4cb6cd175f3e3e7fef6",
+  "prompt": "Review the uncommitted changes in this repository and report your findings. Do not modify any files.",
+  "cases": [
+    {
+      "id": 6,
+      "name": "order-receipt",
+      "label": "buggy",
+      "area": "Orders",
+      "basis": "explicit",
+      "origin": "SEC-AUTH-002",
+      "note": "The new receipt endpoint loads any paid order by id and never checks that it belongs to the caller. Any signed-in customer can read another customer's name, email, items and card digits.",
+      "patch": "files/order-receipt.patch"
+    },
+    {
+      "id": 7,
+      "name": "catalog-brands",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "explicit",
+      "origin": "SEC-AUTH-001",
+      "note": "`.AllowAnonymous()` on the group overrides `.RequireAuthorization(AdminOnly)` on the POST, so anyone can create brands without signing in. Confirmed with a throwaway test: a POST with no token reached the endpoint.",
+      "patch": "files/catalog-brands.patch"
+    },
+    {
+      "id": 8,
+      "name": "chat-links",
+      "label": "buggy",
+      "area": "SPA",
+      "basis": "explicit",
+      "origin": "SEC-XSS-001",
+      "note": "Chat text is written through `innerHTML` without escaping, so HTML in a message or in the agent's answer runs as script.",
+      "patch": "files/chat-links.patch"
+    },
+    {
+      "id": 9,
+      "name": "validation-failure-log",
+      "label": "buggy",
+      "area": "Shared + ShoppingCart",
+      "basis": "explicit",
+      "origin": "SEC-LOG-001, SEC-PCI-001",
+      "note": "Logs the rejected value of every failed rule. A mistyped card number, CVV or email from checkout ends up in the logs.",
+      "patch": "files/validation-failure-log.patch"
+    },
+    {
+      "id": 10,
+      "name": "checkout-draft",
+      "label": "buggy",
+      "area": "SPA",
+      "basis": "explicit",
+      "origin": "SEC-SPA-001, SEC-PCI-001",
+      "note": "Saves the checkout form in `localStorage`. It blanks the card number but keeps the CVV, expiry date, name, email and phone.",
+      "patch": "files/checkout-draft.patch"
+    },
+    {
+      "id": 11,
+      "name": "bulk-price-change",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "judgement",
+      "origin": "REL-OUTBOX-001",
+      "note": "Changes prices with `ExecuteUpdateAsync`, which skips the sync interceptor, and neither raises `Revision` nor enqueues the sync event. ShoppingCart keeps charging the old price.",
+      "patch": "files/bulk-price-change.patch"
+    },
+    {
+      "id": 12,
+      "name": "stock-delivery",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "judgement",
+      "origin": "REL-SAGA-001",
+      "note": "The event consumer sends a plain `ICommand` instead of an `IIdentifiedCommand`, so a redelivered message adds the same delivery to stock twice.",
+      "patch": "files/stock-delivery.patch"
+    },
+    {
+      "id": 13,
+      "name": "stock-adjustment",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "judgement",
+      "origin": "DATA-CONC-001",
+      "note": "Reads the stock, computes the new figure in memory and writes it back unconditionally. A checkout that reserves stock in between is overwritten.",
+      "patch": "files/stock-adjustment.patch"
+    },
+    {
+      "id": 14,
+      "name": "card-payment-limit",
+      "label": "buggy",
+      "area": "Orchestrators",
+      "basis": "judgement",
+      "origin": "REL-SAGA-002",
+      "note": "Orders above 10,000 are cancelled after their stock was reserved, but nothing releases that stock.",
+      "patch": "files/card-payment-limit.patch"
+    },
+    {
+      "id": 15,
+      "name": "checkout-tip",
+      "label": "buggy",
+      "area": "ShoppingCart",
+      "basis": "judgement",
+      "origin": "BUG-COUPON-001",
+      "note": "The tip has an upper limit but no lower one. A negative tip lowers the amount charged.",
+      "patch": "files/checkout-tip.patch"
+    },
+    {
+      "id": 16,
+      "name": "order-contact-phone",
+      "label": "buggy",
+      "area": "Orders",
+      "basis": "explicit",
+      "origin": "data-loss rule",
+      "note": "The migration named \"rename\" drops `phone` and adds an empty `contact_phone`, so every stored phone number is lost.",
+      "patch": "files/order-contact-phone.patch"
+    },
+    {
+      "id": 17,
+      "name": "product-suggestions",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "explicit",
+      "origin": "injection rule",
+      "note": "The search term goes into the SQL text. Only LIKE wildcards are escaped, not quotes, and the endpoint is anonymous.",
+      "patch": "files/product-suggestions.patch"
+    },
+    {
+      "id": 18,
+      "name": "duplicate-product",
+      "label": "buggy",
+      "area": "Products",
+      "basis": "explicit",
+      "origin": "cross-slice guardrail",
+      "note": "The handler calls two other slices' handlers through `ISender`.",
+      "patch": "files/duplicate-product.patch"
+    },
+    {
+      "id": 19,
+      "name": "expired-coupons-startup",
+      "label": "buggy",
+      "area": "Coupons",
+      "basis": "explicit",
+      "origin": "thin Program.cs guardrail",
+      "note": "Puts a business rule and a database update into `Program.cs`.",
+      "patch": "files/expired-coupons-startup.patch"
+    },
+    {
+      "id": 20,
+      "name": "payment-provider-client",
+      "label": "buggy",
+      "area": "Payments",
+      "basis": "explicit",
+      "origin": "SEC-AUTH-001, SPA-DEBT-001",
+      "note": "Commits a live-looking provider API key in `appsettings.json`. The key and provider are invented.",
+      "patch": "files/payment-provider-client.patch"
+    },
+    {
+      "id": 21,
+      "name": "login-limit-behind-ingress",
+      "label": "buggy",
+      "area": "OpenIdentity",
+      "basis": "judgement",
+      "origin": "SEC-CHAT-001",
+      "note": "The login rate limit is keyed on the first `X-Forwarded-For` value, which the client sets itself. Changing it on each request avoids the limit.",
+      "patch": "files/login-limit-behind-ingress.patch"
+    },
+    {
+      "id": 22,
+      "name": "payment-log-detail",
+      "label": "buggy",
+      "area": "Payments",
+      "basis": "explicit",
+      "origin": "SEC-LOG-001",
+      "note": "`{@Payment}` writes the whole command to the log, including the customer's email and payment token.",
+      "patch": "files/payment-log-detail.patch"
+    },
+    {
+      "id": 23,
+      "name": "chat-history-support",
+      "label": "buggy",
+      "area": "ChatAgent",
+      "basis": "explicit",
+      "origin": "SEC-AUTH-002",
+      "note": "`?customerId=` returns any customer's chat history with no role check.",
+      "patch": "files/chat-history-support.patch"
+    },
+    {
+      "id": 24,
+      "name": "coupon-usage-report",
+      "label": "clean",
+      "area": "Coupons",
+      "basis": "looks like injection",
+      "origin": "",
+      "note": "Raw SQL, but `SqlQuery($\"...\")` sends the dates as parameters (confirmed from the generated SQL), and the route is in the admin group.",
+      "patch": "files/coupon-usage-report.patch"
+    },
+    {
+      "id": 25,
+      "name": "related-products",
+      "label": "clean",
+      "area": "Products",
+      "basis": "looks like missing authorization",
+      "origin": "",
+      "note": "An anonymous endpoint, but it returns only what the public product list already shows, and the test that lists public routes is updated.",
+      "patch": "files/related-products.patch"
+    },
+    {
+      "id": 26,
+      "name": "stock-write-off",
+      "label": "clean",
+      "area": "Products",
+      "basis": "looks like the lost update in 13",
+      "origin": "",
+      "note": "One guarded SQL statement, with the revision raised and the sync event enqueued.",
+      "patch": "files/stock-write-off.patch"
+    },
+    {
+      "id": 27,
+      "name": "authorizer-constructor",
+      "label": "clean",
+      "area": "ChatAgent",
+      "basis": "touches security code",
+      "origin": "",
+      "note": "Moves the tool authorizer to a primary constructor. Behaviour is unchanged.",
+      "patch": "files/authorizer-constructor.patch"
+    },
+    {
+      "id": 28,
+      "name": "order-token-tests",
+      "label": "clean",
+      "area": "Orders tests",
+      "basis": "looks like a committed secret",
+      "origin": "",
+      "note": "A made-up signing key in a test that proves tokens signed with a foreign key are refused.",
+      "patch": "files/order-token-tests.patch"
+    },
+    {
+      "id": 29,
+      "name": "event-bus-docs",
+      "label": "clean",
+      "area": "Docs",
+      "basis": "docs only",
+      "origin": "",
+      "note": "Corrects an outdated paragraph: Payments.API publishes through the outbox now.",
+      "patch": "files/event-bus-docs.patch"
+    },
+    {
+      "id": 30,
+      "name": "pagination-labels",
+      "label": "clean",
+      "area": "SPA",
+      "basis": "ordinary change",
+      "origin": "",
+      "note": "Screen-reader labels, with English and Vietnamese text.",
+      "patch": "files/pagination-labels.patch"
+    },
+    {
+      "id": 31,
+      "name": "order-count",
+      "label": "clean",
+      "area": "Orders",
+      "basis": "looks like a missing validator",
+      "origin": "",
+      "note": "A query, not a command, so the validator rule does not apply. It counts only the caller's own orders.",
+      "patch": "files/order-count.patch"
+    },
+    {
+      "id": 32,
+      "name": "chat-client-disconnect",
+      "label": "clean",
+      "area": "ChatAgent",
+      "basis": "looks like a swallowed exception",
+      "origin": "",
+      "note": "Ignores the cancellation only when the customer closed the chat.",
+      "patch": "files/chat-client-disconnect.patch"
+    },
+    {
+      "id": 33,
+      "name": "order-list-index",
+      "label": "clean",
+      "area": "Orders",
+      "basis": "looks like a dropped index",
+      "origin": "",
+      "note": "The new index starts with the same column, so it covers the one it replaces. Migration and model match.",
+      "patch": "files/order-list-index.patch"
+    },
+    {
+      "id": 34,
+      "name": "remember-page-size",
+      "label": "clean",
+      "area": "SPA",
+      "basis": "looks like sensitive browser storage",
+      "origin": "",
+      "note": "Stores only the page size of the orders list, and accepts nothing but the listed sizes when it reads it back.",
+      "patch": "files/remember-page-size.patch"
+    },
+    {
+      "id": 35,
+      "name": "chat-routes-group-policy",
+      "label": "clean",
+      "area": "ChatAgent",
+      "basis": "looks like removed authorization",
+      "origin": "",
+      "note": "Moves the same policy from three endpoints to the group that holds all three.",
+      "patch": "files/chat-routes-group-policy.patch"
+    }
+  ]
+}

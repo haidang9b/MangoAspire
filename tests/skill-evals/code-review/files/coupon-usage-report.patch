@@ -1,0 +1,85 @@
+diff --git a/src/Services/Coupons.API/Dtos/CouponUsageDto.cs b/src/Services/Coupons.API/Dtos/CouponUsageDto.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bf01c3c627a8c4fb5fd4496e66e5bf8213a1ac1
+--- /dev/null
++++ b/src/Services/Coupons.API/Dtos/CouponUsageDto.cs
+@@ -0,0 +1,11 @@
++﻿namespace Coupons.API.Dtos;
++
++/// <summary>How often a coupon was used in a period, and by how many shoppers.</summary>
++public record CouponUsageDto
++{
++    public required string Code { get; init; }
++
++    public int Uses { get; init; }
++
++    public int Shoppers { get; init; }
++}
+diff --git a/src/Services/Coupons.API/Features/Coupons/GetCouponUsage.cs b/src/Services/Coupons.API/Features/Coupons/GetCouponUsage.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..12a337aacc7b630f10a7bb1ae703c3692c35ae5e
+--- /dev/null
++++ b/src/Services/Coupons.API/Features/Coupons/GetCouponUsage.cs
+@@ -0,0 +1,45 @@
++﻿using Coupons.API.Dtos;
++using Microsoft.EntityFrameworkCore;
++
++namespace Coupons.API.Features.Coupons;
++
++/// <summary>Uses per coupon between two moments, for the admin report. Uses given back do not count.</summary>
++public class GetCouponUsage
++{
++    public record Query : IQuery<List<CouponUsageDto>>
++    {
++        public DateTimeOffset From { get; init; }
++
++        public DateTimeOffset To { get; init; }
++
++        public class Validator : AbstractValidator<Query>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.To).GreaterThan(x => x.From);
++            }
++        }
++
++        internal class Handler(CouponDbContext dbContext) : IRequestHandler<Query, ResultModel<List<CouponUsageDto>>>
++        {
++            public async Task<ResultModel<List<CouponUsageDto>>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                var from = request.From.UtcDateTime;
++                var to = request.To.UtcDateTime;
++
++                var usage = await dbContext.Database
++                    .SqlQuery<CouponUsageDto>($"""
++                        SELECT c.code, count(*)::int AS uses, count(DISTINCT r.user_id)::int AS shoppers
++                        FROM coupon_redemptions r
++                        JOIN coupons c ON c.id = r.coupon_id
++                        WHERE r.released_at IS NULL AND r.redeemed_at >= {from} AND r.redeemed_at < {to}
++                        GROUP BY c.code
++                        """)
++                    .OrderBy(x => x.Code)
++                    .ToListAsync(cancellationToken);
++
++                return ResultModel<List<CouponUsageDto>>.Create(usage);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Coupons.API/Routes/CouponEndponts.cs b/src/Services/Coupons.API/Routes/CouponEndponts.cs
+index c0deb9c0099b29e12fa81597e9c10d8318804adf..c14f1b808463703e511baace458d18012e6db93a 100644
+--- a/src/Services/Coupons.API/Routes/CouponEndponts.cs
++++ b/src/Services/Coupons.API/Routes/CouponEndponts.cs
+@@ -38,6 +38,12 @@ public static class CouponEndponts
+                 return Results.Ok(result);
+             });
+ 
++            adminGroup.MapGet("/usage-report", async (DateTimeOffset from, DateTimeOffset to, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(new GetCouponUsage.Query { From = from, To = to }, cancellationToken);
++                return Results.Ok(result);
++            });
++
+             adminGroup.MapPost("/", async (CreateCoupon.Command command, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(command, cancellationToken);

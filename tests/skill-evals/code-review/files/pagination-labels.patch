@@ -1,0 +1,57 @@
+diff --git a/src/UI/mango-ui/src/components/Pagination/Pagination.tsx b/src/UI/mango-ui/src/components/Pagination/Pagination.tsx
+index e864e3bb28559d50dfc9fc79d523a475bda3444d..413d76e75f942e9223acf18b6a578efcf45e3803 100644
+--- a/src/UI/mango-ui/src/components/Pagination/Pagination.tsx
++++ b/src/UI/mango-ui/src/components/Pagination/Pagination.tsx
+@@ -29,16 +29,16 @@ export const Pagination = ({
+     const options = [...new Set([...pageSizeOptions, pageSize].filter((s): s is number => s !== undefined))].sort((a, b) => a - b);
+ 
+     return (
+-        <nav className={`pagination ${className}`}>
++        <nav className={`pagination ${className}`} aria-label={t('common.pagination')}>
+             <div className="pagination__controls">
+                 <button
+                     className="pagination-btn"
+                     disabled={currentPage <= 1}
+                     onClick={() => onPageChange(currentPage - 1)}
+                 >
+-                    ← {t('common.previous')}
++                    <span aria-hidden="true">←</span> {t('common.previous')}
+                 </button>
+-                <span className="pagination-info">
++                <span className="pagination-info" aria-live="polite">
+                     {t('common.pageOf', { page: currentPage, total: totalPages || 1 })}
+                 </span>
+                 <button
+@@ -46,7 +46,7 @@ export const Pagination = ({
+                     disabled={currentPage >= totalPages || totalPages === 0}
+                     onClick={() => onPageChange(currentPage + 1)}
+                 >
+-                    {t('common.next')} →
++                    {t('common.next')} <span aria-hidden="true">→</span>
+                 </button>
+             </div>
+ 
+diff --git a/src/UI/mango-ui/src/locales/en/translation.json b/src/UI/mango-ui/src/locales/en/translation.json
+index d19658a461f381e9e658dd3922a564d8da8108a1..7620c14f1cb71e84e8f0a14dd24aafce936d01c0 100644
+--- a/src/UI/mango-ui/src/locales/en/translation.json
++++ b/src/UI/mango-ui/src/locales/en/translation.json
+@@ -19,6 +19,7 @@
+     "select": "Select",
+     "show": "Show",
+     "pageOf": "Page {{page}} of {{total}}",
++    "pagination": "Pages",
+     "backToProducts": "Back to Products",
+     "backToOrders": "Back to Orders",
+     "notAvailable": "N/A",
+diff --git a/src/UI/mango-ui/src/locales/vi/translation.json b/src/UI/mango-ui/src/locales/vi/translation.json
+index 1ee8b1bdf1e880340288156e2c14c7785531c39e..2d4ad9ab5eae3c4e3c0e40c41fe90b294e369c13 100644
+--- a/src/UI/mango-ui/src/locales/vi/translation.json
++++ b/src/UI/mango-ui/src/locales/vi/translation.json
+@@ -19,6 +19,7 @@
+     "select": "Chọn",
+     "show": "Hiển thị",
+     "pageOf": "Trang {{page}}/{{total}}",
++    "pagination": "Phân trang",
+     "backToProducts": "Quay lại sản phẩm",
+     "backToOrders": "Quay lại đơn hàng",
+     "notAvailable": "Không có",

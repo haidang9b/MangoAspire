@@ -1,0 +1,72 @@
+diff --git a/src/Services/Products.API/Features/Products/ChangeCategoryPrices.cs b/src/Services/Products.API/Features/Products/ChangeCategoryPrices.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d994ffb845d8307aaf4a55fea13b0ed65c8e6f5
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/ChangeCategoryPrices.cs
+@@ -0,0 +1,49 @@
++﻿using Mango.Core.Exceptions;
++using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Raises or lowers every price in one category by a percentage. Returns how many changed.</summary>
++public class ChangeCategoryPrices
++{
++    public class Command : ICommand<int>
++    {
++        public int CatalogTypeId { get; set; }
++
++        /// <summary>For example 10 for ten percent more, -10 for ten percent less.</summary>
++        public decimal Percent { get; set; }
++
++        public class Validator : AbstractValidator<Command>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.CatalogTypeId).GreaterThan(0);
++                RuleFor(x => x.Percent).InclusiveBetween(-50, 100).NotEqual(0);
++            }
++        }
++
++        internal class Handler(ProductDbContext dbContext, ILogger<Handler> logger) : IRequestHandler<Command, ResultModel<int>>
++        {
++            public async Task<ResultModel<int>> HandleAsync(Command request, CancellationToken cancellationToken)
++            {
++                if (!await dbContext.CatalogTypes.AnyAsync(x => x.Id == request.CatalogTypeId, cancellationToken))
++                {
++                    throw new DataVerificationException("Category not found");
++                }
++
++                var factor = 1 + (request.Percent / 100);
++
++                // One statement for the whole category instead of loading every product.
++                var changed = await dbContext.Products
++                    .Where(p => p.CatalogTypeId == request.CatalogTypeId)
++                    .ExecuteUpdateAsync(s => s
++                        .SetProperty(p => p.Price, p => Math.Round(p.Price * factor, 2)), cancellationToken);
++
++                logger.LogInformation("Changed {Count} prices in category {CatalogTypeId} by {Percent}%",
++                    changed, request.CatalogTypeId, request.Percent);
++
++                return ResultModel<int>.Create(changed);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..50c4d142ff117163858a86b5e23d6cd53f40a7e6 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -54,6 +54,12 @@ public static class ProductEndpoints
+                 return Results.Ok(result);
+             });
+ 
++            group.MapPost("/price-changes", async (ChangeCategoryPrices.Command command, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(command, cancellationToken);
++                return Results.Ok(result);
++            });
++
+             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);

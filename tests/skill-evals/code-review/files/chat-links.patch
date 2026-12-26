@@ -1,0 +1,61 @@
+diff --git a/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.css b/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.css
+index b03e60b827f363afa62656fe6e9d3cbad01d28d1..04a17efe5c57f60dfb3a12af0d9711f4ffbd2a0a 100644
+--- a/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.css
++++ b/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.css
+@@ -50,6 +50,11 @@
+     }
+ }
+ 
++.chat-msg__text a {
++    color: inherit;
++    text-decoration: underline;
++}
++
+ .chat-header {
+     padding: 16px 20px;
+     background: var(--bg-mantle);
+diff --git a/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.tsx b/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.tsx
+index 21d73bae8c0981e2618bfbc88ebfbe17d7218d6a..d85b5eb3bdedebdcd72bdebebba2f03caa4fb1e4 100644
+--- a/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.tsx
++++ b/src/UI/mango-ui/src/components/ChatPopup/ChatPopup.tsx
+@@ -6,6 +6,7 @@ import { ChatDisabledError } from '@/api/chat';
+ import { CACHE_KEYS } from '@/constants/cacheKeys';
+ import { useTranslation } from 'react-i18next';
+ import type { ChatMessage, ChatStatus } from '@/types/chat';
++import { MessageText } from './MessageText';
+ import './ChatPopup.css';
+ 
+ /**
+@@ -64,7 +65,7 @@ const ChatMessageRow = memo(function ChatMessageRow({ msg, isPending }: ChatMess
+     return (
+         <div className={`chat-msg chat-msg--${msg.role.toLowerCase()}`}>
+             <div className={`chat-msg__bubble${isPending ? ' chat-msg__bubble--typing' : ''}`}>
+-                {isPending ? <TypingIndicator /> : msg.content}
++                {isPending ? <TypingIndicator /> : <MessageText content={msg.content} />}
+             </div>
+             {/* A timestamp on a reply that has not arrived yet is noise. */}
+             {!isPending && (
+diff --git a/src/UI/mango-ui/src/components/ChatPopup/MessageText.tsx b/src/UI/mango-ui/src/components/ChatPopup/MessageText.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..d47b6e39097470b93d8171ae90174a8b2530f3e3
+--- /dev/null
++++ b/src/UI/mango-ui/src/components/ChatPopup/MessageText.tsx
+@@ -0,0 +1,18 @@
++import { useEffect, useRef } from 'react';
++
++const URL_PATTERN = /https?:\/\/[^\s<]+/g;
++
++/** A chat message whose web addresses are links that open in a new tab. */
++export function MessageText({ content }: { content: string }) {
++    const ref = useRef<HTMLSpanElement>(null);
++
++    useEffect(() => {
++        if (!ref.current) return;
++        ref.current.innerHTML = content.replace(
++            URL_PATTERN,
++            url => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
++        );
++    }, [content]);
++
++    return <span ref={ref} className="chat-msg__text" />;
++}

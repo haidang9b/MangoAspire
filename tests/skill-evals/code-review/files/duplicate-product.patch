@@ -1,0 +1,61 @@
+diff --git a/src/Services/Products.API/Features/Products/DuplicateProduct.cs b/src/Services/Products.API/Features/Products/DuplicateProduct.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..308890533f8213e7db0beb66e13528a9d85eb2cc
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/DuplicateProduct.cs
+@@ -0,0 +1,38 @@
++﻿namespace Products.API.Features.Products;
++
++/// <summary>Copies a product as a starting point for a similar one. The copy starts with no stock.</summary>
++public class DuplicateProduct
++{
++    public class Command : ICommand<Guid>
++    {
++        public Guid ProductId { get; set; }
++
++        public class Validator : AbstractValidator<Command>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.ProductId).NotEmpty();
++            }
++        }
++
++        internal class Handler(ISender sender) : IRequestHandler<Command, ResultModel<Guid>>
++        {
++            public async Task<ResultModel<Guid>> HandleAsync(Command request, CancellationToken cancellationToken)
++            {
++                var original = await sender.SendAsync(new GetProductById.Query { ProductId = request.ProductId }, cancellationToken);
++                var product = original.Data!;
++
++                return await sender.SendAsync(new CreateProduct.Command
++                {
++                    Name = $"{product.Name} (copy)",
++                    Price = product.Price,
++                    Description = product.Description,
++                    CategoryName = product.CategoryName ?? string.Empty,
++                    CatalogTypeId = product.CatalogTypeId,
++                    ImageUrl = product.ImageUrl,
++                    Stock = 0
++                }, cancellationToken);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..27b93e0f918205240d89bcb28a0495435b4510c1 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -54,6 +54,12 @@ public static class ProductEndpoints
+                 return Results.Ok(result);
+             });
+ 
++            group.MapPost("/{id:guid}/copies", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(new DuplicateProduct.Command { ProductId = id }, cancellationToken);
++                return Results.Created($"/api/products/{result.Data}", result);
++            });
++
+             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);

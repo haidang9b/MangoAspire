@@ -1,0 +1,28 @@
+diff --git a/src/Services/ChatAgent.App/Routes/ChatRoute.cs b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+index 45741f3ea06d95384c5c0a02a2c9d1203d5e0382..89a03ea7baad62187368c260403d4458e58a50bf 100644
+--- a/src/Services/ChatAgent.App/Routes/ChatRoute.cs
++++ b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+@@ -68,12 +68,19 @@ public static class ChatRoute
+ 
+         // The token is threaded all the way to the model call, so a customer closing the
+         // widget actually cancels the upstream request instead of leaving it running.
+-        await foreach (var chunk in agentService.ChatStreamingAsync(userId, request, cancellationToken))
++        try
+         {
+-            var line = JsonSerializer.Serialize(new PromptResponseDto { Content = chunk }, JsonOptions);
++            await foreach (var chunk in agentService.ChatStreamingAsync(userId, request, cancellationToken))
++            {
++                var line = JsonSerializer.Serialize(new PromptResponseDto { Content = chunk }, JsonOptions);
+ 
+-            await httpContext.Response.WriteAsync(line + "\n", cancellationToken);
+-            await httpContext.Response.Body.FlushAsync(cancellationToken);
++                await httpContext.Response.WriteAsync(line + "\n", cancellationToken);
++                await httpContext.Response.Body.FlushAsync(cancellationToken);
++            }
++        }
++        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
++        {
++            // The customer closed the chat: nobody is left to answer, and it is not an error to log.
+         }
+     }
+ 

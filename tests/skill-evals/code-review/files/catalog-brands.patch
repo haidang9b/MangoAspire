@@ -1,0 +1,138 @@
+diff --git a/src/Services/Products.API/Dtos/CatalogBrandDto.cs b/src/Services/Products.API/Dtos/CatalogBrandDto.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1bd1e25c1e95719eccf794b675e266d12c4653f4
+--- /dev/null
++++ b/src/Services/Products.API/Dtos/CatalogBrandDto.cs
+@@ -0,0 +1,8 @@
++﻿namespace Products.API.Dtos;
++
++public record CatalogBrandDto
++{
++    public int Id { get; init; }
++
++    public required string Brand { get; init; }
++}
+diff --git a/src/Services/Products.API/Extensions/WebApplicationExtensions.cs b/src/Services/Products.API/Extensions/WebApplicationExtensions.cs
+index ea4150745460cf809f05976c890dea81d72079f3..8f1d2fbb4231a58a9977d74ce303b684a90e8a0c 100644
+--- a/src/Services/Products.API/Extensions/WebApplicationExtensions.cs
++++ b/src/Services/Products.API/Extensions/WebApplicationExtensions.cs
+@@ -28,6 +28,7 @@ public static class WebApplicationExtensions
+         app.MapDefaultEndpoints();
+         app.MapProductsApi();
+         app.MapCatalogTypesApi();
++        app.MapCatalogBrandsApi();
+         app.MapSettingsApi();
+         app.MapCatalogSnapshotApi();
+ 
+diff --git a/src/Services/Products.API/Features/CatalogBrands/CreateCatalogBrand.cs b/src/Services/Products.API/Features/CatalogBrands/CreateCatalogBrand.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c817769af5b641a996dca95d22da631cbbfba70b
+--- /dev/null
++++ b/src/Services/Products.API/Features/CatalogBrands/CreateCatalogBrand.cs
+@@ -0,0 +1,37 @@
++﻿using Mango.Core.Exceptions;
++using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.CatalogBrands;
++
++public class CreateCatalogBrand
++{
++    public class Command : ICommand<int>
++    {
++        public required string Brand { get; set; }
++
++        public class Validator : AbstractValidator<Command>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.Brand).NotEmpty().MaximumLength(100);
++            }
++        }
++
++        internal class Handler(ProductDbContext dbContext) : IRequestHandler<Command, ResultModel<int>>
++        {
++            public async Task<ResultModel<int>> HandleAsync(Command request, CancellationToken cancellationToken)
++            {
++                if (await dbContext.CatalogBrands.AnyAsync(x => x.Brand == request.Brand, cancellationToken))
++                {
++                    throw new DataVerificationException($"Brand '{request.Brand}' already exists.");
++                }
++
++                var brand = new CatalogBrand { Brand = request.Brand };
++                await dbContext.CatalogBrands.AddAsync(brand, cancellationToken);
++                await dbContext.SaveChangesAsync(cancellationToken);
++
++                return ResultModel<int>.Create(brand.Id);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Features/CatalogBrands/GetCatalogBrands.cs b/src/Services/Products.API/Features/CatalogBrands/GetCatalogBrands.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac3a7cf82a6d7e57c9b6add9e941539f26be8351
+--- /dev/null
++++ b/src/Services/Products.API/Features/CatalogBrands/GetCatalogBrands.cs
+@@ -0,0 +1,24 @@
++﻿using Microsoft.EntityFrameworkCore;
++using Products.API.Dtos;
++
++namespace Products.API.Features.CatalogBrands;
++
++public class GetCatalogBrands
++{
++    public class Query : IQuery<List<CatalogBrandDto>>
++    {
++        internal class Handler(ProductDbContext dbContext) : IRequestHandler<Query, ResultModel<List<CatalogBrandDto>>>
++        {
++            public async Task<ResultModel<List<CatalogBrandDto>>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                var brands = await dbContext.CatalogBrands
++                    .AsNoTracking()
++                    .OrderBy(x => x.Brand)
++                    .Select(x => new CatalogBrandDto { Id = x.Id, Brand = x.Brand })
++                    .ToListAsync(cancellationToken);
++
++                return ResultModel<List<CatalogBrandDto>>.Create(brands);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/CatalogBrandEndpoints.cs b/src/Services/Products.API/Routes/CatalogBrandEndpoints.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..7571248446500029fabe6800e6a540c3d235f439
+--- /dev/null
++++ b/src/Services/Products.API/Routes/CatalogBrandEndpoints.cs
+@@ -0,0 +1,33 @@
++﻿using Mango.Core.Auth;
++using Products.API.Features.CatalogBrands;
++
++namespace Products.API.Routes;
++
++public static class CatalogBrandEndpoints
++{
++    extension(WebApplication routeGroupBuilder)
++    {
++        public RouteGroupBuilder MapCatalogBrandsApi()
++        {
++            // The brand filter is shown to visitors before they sign in.
++            var group = routeGroupBuilder.MapGroup("/api/products/brands")
++                .WithTags("Catalog Brands")
++                .AllowAnonymous();
++
++            group.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(new GetCatalogBrands.Query(), cancellationToken);
++                return Results.Ok(result);
++            });
++
++            group.MapPost("/", async (CreateCatalogBrand.Command command, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(command, cancellationToken);
++                return Results.Created("/api/products/brands", result);
++            })
++            .RequireAuthorization(AuthPolicies.AdminOnly);
++
++            return group;
++        }
++    }
++}

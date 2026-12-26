@@ -1,0 +1,53 @@
+diff --git a/tests/Services/Orders.API.Tests/Routes/OrderEndpointsTests.cs b/tests/Services/Orders.API.Tests/Routes/OrderEndpointsTests.cs
+index 7d513b7cb50bbf31250f6e97345ae20252a248fe..79776463f6a931be29e13ada40c461fc1b121df4 100644
+--- a/tests/Services/Orders.API.Tests/Routes/OrderEndpointsTests.cs
++++ b/tests/Services/Orders.API.Tests/Routes/OrderEndpointsTests.cs
+@@ -6,7 +6,10 @@ using Microsoft.AspNetCore.Builder;
+ using Microsoft.AspNetCore.Http;
+ using Microsoft.AspNetCore.Routing;
+ using Microsoft.Extensions.DependencyInjection;
++using Microsoft.IdentityModel.JsonWebTokens;
++using Microsoft.IdentityModel.Tokens;
+ using Orders.API.Routes;
++using System.Text;
+ 
+ namespace Orders.API.Tests.Routes;
+ 
+@@ -17,6 +20,8 @@ namespace Orders.API.Tests.Routes;
+ /// </summary>
+ public class OrderEndpointsTests
+ {
++    private const string ForeignSigningKey = "k7Qp2vX9sLw4Rz8Nf3Hb6Tc1Yd5Mg0Ja";
++
+     public static IEnumerable<object[]> Routes =>
+     [
+         ["/api/orders/"],
+@@ -93,6 +98,28 @@ public class OrderEndpointsTests
+         status.ShouldBe(StatusCodes.Status200OK);
+     }
+ 
++    [Theory]
++    [MemberData(nameof(Routes))]
++    public async Task MapOrdersApi_When_TokenIsSignedWithAnotherKey_Then_Returns401(string pattern)
++    {
++        // Arrange - right issuer, audience and scope; only the signature is not the provider's.
++        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
++        {
++            Issuer = JwtTestPipeline.Issuer,
++            Audience = ApiAudiences.Orders,
++            Claims = new Dictionary<string, object> { ["sub"] = "customer-1", ["scope"] = "mango" },
++            Expires = DateTime.UtcNow.AddMinutes(5),
++            SigningCredentials = new SigningCredentials(
++                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(ForeignSigningKey)), SecurityAlgorithms.HmacSha256)
++        });
++
++        // Act
++        var status = await JwtTestPipeline.SendAsync(ApiAudiences.Orders, FindEndpoint(pattern), token);
++
++        // Assert
++        status.ShouldBe(StatusCodes.Status401Unauthorized);
++    }
++
+     private static RouteEndpoint FindEndpoint(string pattern)
+     {
+         var builder = WebApplication.CreateSlimBuilder();

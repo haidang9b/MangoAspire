@@ -1,0 +1,79 @@
+diff --git a/src/Services/Products.API/Features/Products/GetRelatedProducts.cs b/src/Services/Products.API/Features/Products/GetRelatedProducts.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d559c89e8948b356990c15faa129216f4012b22
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/GetRelatedProducts.cs
+@@ -0,0 +1,43 @@
++﻿using Microsoft.EntityFrameworkCore;
++using Products.API.Dtos;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Other products from the same category, for the bottom of the product page.</summary>
++public class GetRelatedProducts
++{
++    public class Query : IQuery<List<ProductDto>>
++    {
++        public Guid ProductId { get; set; }
++
++        internal class Handler(ProductDbContext dbContext) : IRequestHandler<Query, ResultModel<List<ProductDto>>>
++        {
++            private const int MaxRelated = 4;
++
++            public async Task<ResultModel<List<ProductDto>>> HandleAsync(Query request, CancellationToken cancellationToken)
++            {
++                var related = await dbContext.Products
++                    .AsNoTracking()
++                    .Where(x => x.Id != request.ProductId
++                        && dbContext.Products.Any(p => p.Id == request.ProductId && p.CatalogTypeId == x.CatalogTypeId))
++                    .OrderBy(x => x.Name)
++                    .Take(MaxRelated)
++                    .Select(x => new ProductDto
++                    {
++                        Id = x.Id,
++                        Name = x.Name,
++                        Price = x.Price,
++                        CatalogTypeId = x.CatalogTypeId,
++                        CategoryName = x.CatalogType!.Type,
++                        Description = x.Description,
++                        ImageUrl = x.ImageUrl,
++                        Stock = x.AvailableStock,
++                        Version = x.Version
++                    })
++                    .ToListAsync(cancellationToken);
++
++                return ResultModel<List<ProductDto>>.Create(related);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..f7139efc9643ad3abf4d6d394c7ddf31136c388c 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -42,6 +42,13 @@ public static class ProductEndpoints
+             })
+             .AllowAnonymous();
+ 
++            group.MapGet("/{id:guid}/related", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(new GetRelatedProducts.Query { ProductId = id }, cancellationToken);
++                return Results.Ok(result);
++            })
++            .AllowAnonymous();
++
+             group.MapPost("/", async (CreateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(command, cancellationToken);
+diff --git a/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs b/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
+index b52c0e3436d6facf5b18bea746d4138f8360e85c..894eb8f0ec1502b92dd15b27d87eeda2864e0626 100644
+--- a/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
++++ b/tests/Services/Products.API.Tests/Routes/RouteAuthorizationTests.cs
+@@ -19,6 +19,7 @@ public class RouteAuthorizationTests
+     [
+         "GET /api/products/",
+         "GET /api/products/{id:guid}",
++        "GET /api/products/{id:guid}/related",
+         "GET /api/catalog-types/",
+     ];
+ 

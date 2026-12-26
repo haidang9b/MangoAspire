@@ -1,0 +1,162 @@
+diff --git a/src/Services/Products.API/Extensions/IntegrationEventsExtensions.cs b/src/Services/Products.API/Extensions/IntegrationEventsExtensions.cs
+index 68331db79cbaddc44a626bd7430fa0f527776a0f..d866cb8084181f627fb3c4d08330c0c719a986a7 100644
+--- a/src/Services/Products.API/Extensions/IntegrationEventsExtensions.cs
++++ b/src/Services/Products.API/Extensions/IntegrationEventsExtensions.cs
+@@ -1,5 +1,6 @@
+ ﻿using EventBus.RabbitMQ;
+ using Mango.Core.Hosting;
++using Mango.Events.Catalog;
+ using Mango.Events.Orders;
+ using Mango.Infrastructure.Sync;
+ using Products.API.IntegrationHandlers;
+@@ -16,6 +17,7 @@ public static class IntegrationEventsExtensions
+         builder.AddRabbitMQEventBus(ResourceNames.EventBus)
+             .AddSubscription<ReleaseProductStockCommand, ReleaseProductStockCommandHandler>("orders-domain.events")
+             .AddSubscription<ReserveProductStockCommand, ReserveProductStockCommandHandler>("orders-domain.events")
++            .AddSubscription<StockDeliveredEvent, StockDeliveredEventHandler>("warehouse.events")
+             // ShoppingCart.API and ChatAgent.App replicate products and catalog types, and ask for a
+             // snapshot of them on every start.
+             .AddSyncSource<ProductDbContext>("carts.events", "chatagent.events");
+diff --git a/src/Services/Products.API/Features/Products/ReceiveStockDelivery.cs b/src/Services/Products.API/Features/Products/ReceiveStockDelivery.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c5f3253fc495edf34395f43d0fa843c24b069f6
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/ReceiveStockDelivery.cs
+@@ -0,0 +1,64 @@
++﻿using Mango.Infrastructure.Sync;
++using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Adds a supplier delivery to the stock.</summary>
++public class ReceiveStockDelivery
++{
++    public class Command : ICommand<bool>
++    {
++        public required string DeliveryNumber { get; init; }
++
++        public required IReadOnlyList<StockItem> Items { get; init; }
++
++        public record StockItem(Guid ProductId, int Quantity);
++    }
++
++    public class Validator : AbstractValidator<Command>
++    {
++        public Validator()
++        {
++            RuleFor(x => x.DeliveryNumber).NotEmpty();
++            RuleForEach(x => x.Items).ChildRules(item => item.RuleFor(i => i.Quantity).GreaterThan(0));
++        }
++    }
++
++    internal class Handler(
++        ProductDbContext dbContext,
++        ISyncOutbox syncOutbox,
++        ILogger<Handler> logger
++    ) : IRequestHandler<Command, ResultModel<bool>>
++    {
++        public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
++        {
++            foreach (var (productId, quantity) in request.Items.OrderBy(i => i.ProductId))
++            {
++                var updated = await dbContext.Products
++                    .Where(p => p.Id == productId)
++                    .ExecuteUpdateAsync(s => s
++                        .SetProperty(p => p.AvailableStock, p => p.AvailableStock + quantity)
++                        .SetProperty(p => p.Revision, p => p.Revision + 1), cancellationToken);
++
++                if (updated == 0)
++                {
++                    logger.LogWarning("Delivery {DeliveryNumber}: product {ProductId} not found", request.DeliveryNumber, productId);
++                    continue;
++                }
++
++                // The statement above bypasses the change tracker, so the product is read back and its sync
++                // event added here.
++                var product = await dbContext.Products
++                    .AsNoTracking()
++                    .SingleAsync(p => p.Id == productId, cancellationToken);
++                syncOutbox.EnqueueCurrent(product);
++            }
++
++            await dbContext.SaveChangesAsync(cancellationToken);
++
++            logger.LogInformation("Delivery {DeliveryNumber}: booked in {Count} lines", request.DeliveryNumber, request.Items.Count);
++
++            return ResultModel<bool>.Create(true);
++        }
++    }
++}
+diff --git a/src/Services/Products.API/IntegrationHandlers/StockDeliveredEventHandler.cs b/src/Services/Products.API/IntegrationHandlers/StockDeliveredEventHandler.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d41f557d5156640f8a74b9ffd95454b76c5bcc78
+--- /dev/null
++++ b/src/Services/Products.API/IntegrationHandlers/StockDeliveredEventHandler.cs
+@@ -0,0 +1,21 @@
++﻿using Mango.Events.Catalog;
++using Products.API.Features.Products;
++
++namespace Products.API.IntegrationHandlers;
++
++public class StockDeliveredEventHandler(
++    ISender mediator,
++    ILogger<StockDeliveredEventHandler> logger
++) : IIntegrationEventHandler<StockDeliveredEvent>
++{
++    public async Task HandleAsync(StockDeliveredEvent @event, CancellationToken cancellationToken)
++    {
++        logger.LogInformation("Handling StockDeliveredEvent: {DeliveryNumber}", @event.DeliveryNumber);
++
++        await mediator.SendAsync(new ReceiveStockDelivery.Command
++        {
++            DeliveryNumber = @event.DeliveryNumber,
++            Items = @event.Items.Select(i => new ReceiveStockDelivery.Command.StockItem(i.ProductId, i.Quantity)).ToList()
++        }, cancellationToken);
++    }
++}
+diff --git a/src/Shared/Mango.Events/Catalog/StockDeliveredEvent.cs b/src/Shared/Mango.Events/Catalog/StockDeliveredEvent.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..97e854ead88b64cfe43be7863201ddf1e5e0c5a7
+--- /dev/null
++++ b/src/Shared/Mango.Events/Catalog/StockDeliveredEvent.cs
+@@ -0,0 +1,13 @@
++﻿using EventBus.Events;
++
++namespace Mango.Events.Catalog;
++
++/// <summary>The warehouse booked in a supplier delivery.</summary>
++public record StockDeliveredEvent : IntegrationEvent
++{
++    public required string DeliveryNumber { get; init; }
++
++    public IEnumerable<DeliveredItem> Items { get; init; } = [];
++
++    public record DeliveredItem(Guid ProductId, int Quantity);
++}
+diff --git a/tests/Services/Products.API.Tests/Extensions/IntegrationEventsExtensionsTests.cs b/tests/Services/Products.API.Tests/Extensions/IntegrationEventsExtensionsTests.cs
+index 5f74350f266e5c0a9e5d44bee31b537e622de8e1..2bb892093f41831bf0c10d5f6e906cdd6d495b2b 100644
+--- a/tests/Services/Products.API.Tests/Extensions/IntegrationEventsExtensionsTests.cs
++++ b/tests/Services/Products.API.Tests/Extensions/IntegrationEventsExtensionsTests.cs
+@@ -1,5 +1,6 @@
+ ﻿using EventBus.Events;
+ using EventBus.RabbitMQ;
++using Mango.Events.Catalog;
+ using Mango.Infrastructure.Sync;
+ using Microsoft.Extensions.DependencyInjection;
+ using Microsoft.Extensions.Hosting;
+@@ -32,6 +33,7 @@ public class IntegrationEventsExtensionsTests
+         [
+             ("orders-domain.events", typeof(ReleaseProductStockCommand)),
+             ("orders-domain.events", typeof(ReserveProductStockCommand)),
++            ("warehouse.events", typeof(StockDeliveredEvent)),
+             ("carts.events", typeof(SyncSnapshotRequestedEvent)),
+             ("chatagent.events", typeof(SyncSnapshotRequestedEvent))
+         ]);
+@@ -42,6 +44,7 @@ public class IntegrationEventsExtensionsTests
+             [
+                 (typeof(ReleaseProductStockCommand), typeof(ReleaseProductStockCommandHandler)),
+                 (typeof(ReserveProductStockCommand), typeof(ReserveProductStockCommandHandler)),
++                (typeof(StockDeliveredEvent), typeof(StockDeliveredEventHandler)),
+                 (typeof(SyncSnapshotRequestedEvent), typeof(SyncSnapshotRequestedEventHandler<ProductDbContext>)),
+                 (typeof(SyncSnapshotRequestedEvent), typeof(SyncSnapshotRequestedEventHandler<ProductDbContext>))
+             ]);

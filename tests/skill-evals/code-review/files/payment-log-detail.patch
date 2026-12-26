@@ -1,0 +1,14 @@
+diff --git a/src/Services/Payments.API/Features/ProcessPayment.cs b/src/Services/Payments.API/Features/ProcessPayment.cs
+index 38cf43ce429d98fd3262bb4f02ec066495479932..eb1315b5ffd0eb3376da66476dd3b1907793703b 100644
+--- a/src/Services/Payments.API/Features/ProcessPayment.cs
++++ b/src/Services/Payments.API/Features/ProcessPayment.cs
+@@ -58,8 +58,7 @@ public class ProcessPayment
+ 
+         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
+         {
+-            logger.LogInformation("Processing payment for Order {OrderId}, Amount: {Amount}",
+-                request.OrderId, request.OrderTotal);
++            logger.LogInformation("Processing payment {@Payment}", request);
+ 
+             // One payment per checkout (REL-PAY-001): a redelivered or re-published command finds the
+             // recorded payment and gets its result back, without a second charge.

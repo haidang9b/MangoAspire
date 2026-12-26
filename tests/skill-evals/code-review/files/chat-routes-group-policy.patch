@@ -1,0 +1,38 @@
+diff --git a/src/Services/ChatAgent.App/Routes/ChatRoute.cs b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+index 45741f3ea06d95384c5c0a02a2c9d1203d5e0382..3093ad6a2cd7e94a425b9a67350eefbfdeab8c85 100644
+--- a/src/Services/ChatAgent.App/Routes/ChatRoute.cs
++++ b/src/Services/ChatAgent.App/Routes/ChatRoute.cs
+@@ -18,28 +18,25 @@ public static class ChatRoute
+ 
+     public static RouteGroupBuilder MapChatRoutes(this RouteGroupBuilder group)
+     {
+-        // The ApiScope policy was configured but never applied here. Without it the only
+-        // check was a throw inside the handler, which surfaces as a broken stream after
+-        // the response has started rather than a clean 401.
++        // On the group, so a route added later is protected too.
++        group.RequireAuthorization("ApiScope");
++
+         // Rate limited, unlike the history read below: one turn costs several model calls, so
+         // authentication alone still leaves a valid token able to run up an unbounded bill.
+         // One policy only: the middleware applies a single one per endpoint, and the chat policy
+         // brings the in-flight bound with it (see RateLimitingExtensions.ChatPolicyName).
+         group.MapPost("/chat", HandleChatPrompt)
+         .WithName("ChatPrompt")
+-        .RequireAuthorization("ApiScope")
+         .RequireRateLimiting(RateLimitingExtensions.ChatPolicyName)
+         // After the rate limiter: a refused send still uses a permit.
+         .AddEndpointFilter<ChatAvailabilityFilter>();
+ 
+         // Not rate limited: the SPA re-checks it every 60 s to decide whether to show the input.
+         group.MapGet("/chat/status", GetChatStatus)
+-        .WithName("GetChatStatus")
+-        .RequireAuthorization("ApiScope");
++        .WithName("GetChatStatus");
+ 
+         group.MapGet("/chat-histories", GetChatHistory)
+-        .WithName("GetChatHistory")
+-        .RequireAuthorization("ApiScope");
++        .WithName("GetChatHistory");
+ 
+         return group;
+     }

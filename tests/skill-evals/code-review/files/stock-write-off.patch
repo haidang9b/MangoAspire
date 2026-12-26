@@ -1,0 +1,76 @@
+diff --git a/src/Services/Products.API/Features/Products/WriteOffStock.cs b/src/Services/Products.API/Features/Products/WriteOffStock.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..567bbf3634b27d1e178ac715fcffb39906d6727c
+--- /dev/null
++++ b/src/Services/Products.API/Features/Products/WriteOffStock.cs
+@@ -0,0 +1,53 @@
++﻿using Mango.Core.Exceptions;
++using Mango.Infrastructure.Sync;
++using Microsoft.EntityFrameworkCore;
++
++namespace Products.API.Features.Products;
++
++/// <summary>Takes damaged or expired items out of a product's stock.</summary>
++public class WriteOffStock
++{
++    public record Command : ICommand<bool>
++    {
++        /// <summary>Taken from the route, not the body.</summary>
++        public Guid ProductId { get; init; }
++
++        public int Quantity { get; init; }
++
++        public class Validator : AbstractValidator<Command>
++        {
++            public Validator()
++            {
++                RuleFor(x => x.ProductId).NotEmpty();
++                RuleFor(x => x.Quantity).InclusiveBetween(1, 10_000);
++            }
++        }
++
++        internal class Handler(ProductDbContext dbContext, ISyncOutbox syncOutbox) : IRequestHandler<Command, ResultModel<bool>>
++        {
++            public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
++            {
++                var updated = await dbContext.Products
++                    .Where(p => p.Id == request.ProductId && p.AvailableStock >= request.Quantity)
++                    .ExecuteUpdateAsync(s => s
++                        .SetProperty(p => p.AvailableStock, p => p.AvailableStock - request.Quantity)
++                        .SetProperty(p => p.Revision, p => p.Revision + 1), cancellationToken);
++
++                if (updated == 0)
++                {
++                    throw new DataVerificationException("Product not found, or it has less stock than that.");
++                }
++
++                // The statement above bypasses the change tracker, so the product is read back and its sync
++                // event added here.
++                var product = await dbContext.Products
++                    .AsNoTracking()
++                    .SingleAsync(p => p.Id == request.ProductId, cancellationToken);
++                syncOutbox.EnqueueCurrent(product);
++                await dbContext.SaveChangesAsync(cancellationToken);
++
++                return ResultModel<bool>.Create(true);
++            }
++        }
++    }
++}
+diff --git a/src/Services/Products.API/Routes/ProductEndpoints.cs b/src/Services/Products.API/Routes/ProductEndpoints.cs
+index 175b71ec9e0d373d295583923d2eb4ea8774174d..994b079d35b8e95c44fd14a57013bbc487c7555a 100644
+--- a/src/Services/Products.API/Routes/ProductEndpoints.cs
++++ b/src/Services/Products.API/Routes/ProductEndpoints.cs
+@@ -54,6 +54,12 @@ public static class ProductEndpoints
+                 return Results.Ok(result);
+             });
+ 
++            group.MapPost("/{id:guid}/write-offs", async (Guid id, WriteOffStock.Command command, ISender sender, CancellationToken cancellationToken) =>
++            {
++                var result = await sender.SendAsync(command with { ProductId = id }, cancellationToken);
++                return Results.Ok(result);
++            });
++
+             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
+             {
+                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);

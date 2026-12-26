@@ -1,0 +1,19 @@
+diff --git a/docs/EVENT_BUS.md b/docs/EVENT_BUS.md
+index a4b4c038cd1bd862c5a1d91d327482b33ee580c3..731bfcaa1a077de846d10914fbc9b486687b06bb 100644
+--- a/docs/EVENT_BUS.md
++++ b/docs/EVENT_BUS.md
+@@ -366,10 +366,10 @@ internal class Handler(OrdersDbContext dbContext, IOutbox outbox)
+ }
+ ```
+ 
+-Only a service without a database (today, Payments.API) injects `IEventBus` and calls
+-`PublishAsync` directly, and it must not do so inside a database transaction. Pass a bounded
+-cancellation token (Payments.API links the handler's token with a 60 s timeout), or the bus's own
+-retries can hold the consumer for minutes.
++No service publishes from a handler: every service that sends events has a database and an outbox,
++Payments.API included. Inside `Mango.Infrastructure`, two background components call `PublishAsync`
++themselves: `OutboxProcessor`, which sends the committed outbox rows, and `SyncSnapshotRequester`,
++which asks a sync source for a snapshot.
+ 
+ ### Handling
+ Implement `IIntegrationEventHandler<T>`.

@@ -1,0 +1,34 @@
+diff --git a/src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs b/src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs
+index 65736245f9f58cd03bc9ac81da9f2e35babec758..a0f908031f75a857170300bcd7b7d8e4a5077f21 100644
+--- a/src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs
++++ b/src/Services/Mango.Orchestrators/Sagas/CheckoutSagaOrchestrator.cs
+@@ -34,6 +34,11 @@ public class CheckoutSagaOrchestrator(
+ 
+     internal const string LateOrderReason = "Order created after the checkout timed out";
+ 
++    /// <summary>The most the card provider takes in one payment.</summary>
++    internal const decimal MaxCardPayment = 10_000m;
++
++    internal const string OverCardLimitReason = "The order total is above the card payment limit";
++
+     #region Saga Entry Point
+ 
+     public async Task StartAsync(CartCheckedOutEvent @event, CancellationToken cancellationToken)
+@@ -147,6 +152,17 @@ public class CheckoutSagaOrchestrator(
+                     });
+                 }
+ 
++                // The provider would refuse it, so do not ask: tell the customer now.
++                if (context is not null && context.OrderTotal > MaxCardPayment)
++                {
++                    return new SagaStep(OrderStatus.PaymentFailed, async saga =>
++                    {
++                        logger.LogWarning("Saga {SagaId}: order total {OrderTotal} is above the card payment limit", saga.Id, context.OrderTotal);
++                        await EnqueueCancelOrderAsync(saga, OverCardLimitReason, cancellationToken);
++                        await EnqueueCheckoutFailedAsync(saga, context, OverCardLimitReason, cancellationToken);
++                    });
++                }
++
+                 return new SagaStep(OrderStatus.StockReserved, async saga =>
+                 {
+                     if (context is not { PaymentToken: { } paymentToken })
