@@ -314,6 +314,48 @@ test.describe('error text follows the language (AC-21)', () => {
     });
 });
 
+test.describe('loading what a page or window opens with (CI-GATE-001)', () => {
+    test.use({ storageState: storageStatePath('customer') });
+
+    test('opening the chat loads the history once, and reopening it keeps what is there', async ({ page }) => {
+        let historyRequests = 0;
+        await page.route(url => url.origin === gatewayOrigin && url.pathname === '/api/chat-histories', async route => {
+            historyRequests++;
+            const message = { id: 'e2e-1', role: 'Assistant', content: 'Earlier reply from the e2e test', createdAt: new Date().toISOString() };
+            await route.fulfill({ json: { data: [message], pageIndex: 1, pageSize: 20, count: 1 }, headers: cors });
+        });
+        const earlierReply = page.locator('.chat-msg__bubble', { hasText: 'Earlier reply from the e2e test' });
+
+        await page.goto('/');
+        await expect(page.locator('.chat-toggle-btn')).toBeVisible();
+        expect(historyRequests, 'before the window opens').toBe(0);
+
+        await page.locator('.chat-toggle-btn').click();
+        await expect(earlierReply).toBeVisible();
+        await page.locator('.chat-close-btn').click();
+        await page.locator('.chat-toggle-btn').click();
+        await expect(earlierReply).toBeVisible();
+
+        expect(historyRequests).toBe(1);
+    });
+
+    test('opening the cart page reloads the cart', async ({ page }) => {
+        const cartRequests: string[] = [];
+        page.on('request', request => {
+            const { origin, pathname } = new URL(request.url());
+            if (request.method() === 'GET' && origin === gatewayOrigin && pathname.startsWith('/api/carts/')) cartRequests.push(pathname);
+        });
+
+        await page.goto('/');
+        await expect.poll(() => cartRequests.length).toBeGreaterThan(0);
+        await page.waitForLoadState('networkidle');
+        const beforeOpening = cartRequests.length;
+
+        await page.locator('a[href="/cart"]').first().click();
+        await expect.poll(() => cartRequests.length).toBeGreaterThan(beforeOpening);
+    });
+});
+
 test.describe('chat placeholder (AC-11)', () => {
     test.use({ storageState: storageStatePath('customer') });
 

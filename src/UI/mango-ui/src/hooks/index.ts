@@ -4,5 +4,6 @@ export { useProducts } from './useProducts';
 export { useProductsSearchParams } from './useProductsSearchParams';
 export { useTheme } from './useTheme';
 export { useCart } from './useCart';
+export { useFreshCart } from './useFreshCart';
 export { useAuth } from './useAuth';
 export { useToast } from './useToast';

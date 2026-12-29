@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { isAxiosError } from 'axios';
-import { useAuth, useCart, useApi } from '@/hooks';
+import { readApiError } from '@/api/apiError';
+import { useAuth, useFreshCart, useApi } from '@/hooks';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata, TextBox } from '@/components';
 import { ROUTES } from '@/constants';
-import type { CheckoutRequest, CartDetails, ResultModel, UiMessage } from '@/types';
+import type { CheckoutRequest, CartDetails, UiMessage } from '@/types';
 import './CheckoutPage.css';
 
 interface CheckoutFormData {
@@ -30,7 +30,7 @@ function toDateTimeLocalValue(date: Date): string {
 
 export function CheckoutPage() {
     const { user } = useAuth();
-    const { cart, isLoading, refresh } = useCart();
+    const { cart, isLoading, refresh } = useFreshCart();
     const { cart: cartService } = useApi();
     const navigate = useNavigate();
     const { t } = useTranslation();
@@ -38,12 +38,6 @@ export function CheckoutPage() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<UiMessage | null>(null);
     const [orderPlaced, setOrderPlaced] = useState(false);
-
-    // The server charges the cart as it is now (prices, coupon, another tab), so show that one.
-    // The cart already loaded stays on screen while this reloads it.
-    useEffect(() => {
-        refresh();
-    }, [refresh]);
 
     const {
         register,
@@ -110,8 +104,7 @@ export function CheckoutPage() {
         } catch (err) {
             // A refused checkout (400) says why, e.g. a coupon that covers the whole order, is used
             // up or has expired; show that rather than a generic failure.
-            const reason = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
-            setSubmitError({ text: reason, key: 'checkout.placeOrderError' });
+            setSubmitError({ text: readApiError(err)?.message, key: 'checkout.placeOrderError' });
         } finally {
             setIsSubmitting(false);
         }
