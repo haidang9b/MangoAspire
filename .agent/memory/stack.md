@@ -14,6 +14,11 @@
   EF Core 11 transitively. Unblock condition in `.agent/tickets/DOTNET11-001/ticket.md` (blk-1).
   The hold also pins OpenIddict at 7.6.0: `OpenIddict.EntityFrameworkCore` ≥ 7.9.0 has a net11.0
   group requiring EF Core 11, and `OpenIddict.Quartz` ≥ 7.7.0 needs Quartz 4 (SEC-DEPS-004).
+- **Two security pins for transitive packages (SEC-DEPS-005).** `Microsoft.Bcl.Cryptography` 10.0.16
+  (referenced by `Mango.Infrastructure`) and `YamlDotNet` 18.1.2 (referenced by `Mango.AppHost`) are not
+  used directly. Remove the first once `JwtBearer` / `OpenIdConnect` bring `Microsoft.IdentityModel.*`
+  8.26.0 or later, the second once Aspire asks for 18.1.2 or later. Central transitive pinning is not an
+  option today: it fails restore (NU1109) on `Microsoft.Extensions.AI.Abstractions`, held for Semantic Kernel.
 - Nullable reference types **enabled**; implicit usings enabled.
 - **.NET Aspire 13.6.5** for orchestration and service discovery (`Mango.AppHost`,
   `Mango.ServiceDefaults`). The `Aspire.AppHost.Sdk` version in `Mango.AppHost.csproj` is a

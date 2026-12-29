@@ -50,5 +50,10 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 - NuGet (authoritative, includes transitives and SDK auto-references like the Aspire dashboard):
   `dotnet list MangoAspire.sln package --vulnerable --include-transitive`. Restore also surfaces
   these as `NU1902`–`NU1904` warnings, which do not fail the build.
+- **A clean NuGet scan does not cover the .NET runtime.** On .NET 10 and later, packages such as
+  `Microsoft.Bcl.Cryptography` mostly forward to it, so also check `dotnet --list-runtimes` against the
+  fixed version in the advisory. CI takes the newest 11.0.x. The Dockerfiles use floating `11.0-alpine`
+  tags: build with `docker build --pull` (or `docker compose build --pull`), or an old cached base image
+  is reused (SEC-DEPS-005).
 - npm: `pnpm --dir src/UI/mango-ui audit` (`--json` for scripting). Treat it, not the Dependabot
   list, as the target — Dependabot deduplicates paths and has missed packages (SEC-DEPS-001).
