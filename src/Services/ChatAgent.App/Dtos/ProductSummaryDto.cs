@@ -14,7 +14,7 @@ public record ProductSummaryDto
     public string? ImageUrl { get; init; }
 
     /// <summary>
-    /// Units available, or null when no CDC record has carried a stock value for this product yet.
+    /// Units available, or null when no sync event has carried a stock value for this product yet.
     /// </summary>
     /// <remarks>
     /// <para>

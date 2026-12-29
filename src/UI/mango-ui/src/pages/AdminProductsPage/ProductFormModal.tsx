@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { isAxiosError } from 'axios';
+import { readApiError } from '@/api/apiError';
 import { useApi } from '@/hooks/useApi';
 import { TextBox, SelectBox, Modal } from '@/components';
 import { useTranslation } from 'react-i18next';
 import { EMPTY_FORM, productToForm, type FormState } from './ProductFormHelpers';
 import type { Product, CatalogType } from '@/types/product';
-import type { ResultModel, UiMessage } from '@/types';
+import type { UiMessage } from '@/types';
 import type { CreateProductRequest, UpdateProductRequest } from '@/api/productsApi';
 
 export interface ProductFormModalProps {
@@ -68,8 +68,7 @@ export function ProductFormModal({ editing, catalogTypes, onClose, onSaved }: Pr
         } catch (err) {
             // Products.API refuses invalid input (e.g. markup in the description) with a 400 whose
             // ResultModel body carries the reason; anything else keeps the generic message.
-            const apiMessage = isAxiosError<ResultModel<string>>(err) ? err.response?.data?.errorMessage : undefined;
-            setError({ text: typeof apiMessage === 'string' ? apiMessage.trim() : undefined, key: 'common.error' });
+            setError({ text: readApiError(err)?.message?.trim(), key: 'common.error' });
         } finally {
             setSaving(false);
         }

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isAxiosError } from 'axios';
 import type { TFunction } from 'i18next';
-import type { ResultModel } from '@/types';
+import { readApiError } from '@/api/apiError';
 
 interface CacheEntry<T> {
     data: T;
@@ -44,10 +43,10 @@ export function fetchFailure(serverMessage: string | null | undefined, key: stri
 
 function describeFailure(failure: unknown, t: TFunction): string {
     if (failure instanceof LocalizedError) return t(failure.key);
-    if (isAxiosError<ResultModel<unknown>>(failure)) {
+    const apiError = readApiError(failure);
+    if (apiError) {
         // axios' own message ("Request failed with status code 500") is English and says little.
-        return failure.response?.data?.errorMessage
-            || t(failure.response ? 'common.error' : 'common.connectionError');
+        return apiError.message || t(apiError.hasResponse ? 'common.error' : 'common.connectionError');
     }
     // A plain Error carries the server's own message (fetchFailure).
     if (failure instanceof Error && failure.message) return failure.message;

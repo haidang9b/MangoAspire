@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useCart, useToast } from '@/hooks';
+import { useFreshCart, useToast } from '@/hooks';
 import { useTranslation } from 'react-i18next';
 import { PageMetadata } from '@/components/PageMetadata';
 import { ROUTES } from '@/constants';
@@ -8,15 +7,9 @@ import type { CartDetails } from '@/types';
 import './CartPage.css';
 
 export function CartPage() {
-    const { cart, isLoading, error, removeItem, applyCoupon, removeCoupon, refresh } = useCart();
+    const { cart, isLoading, error, removeItem, applyCoupon, removeCoupon, refresh } = useFreshCart();
     const { showToast } = useToast();
     const { t } = useTranslation();
-
-    // The cart is loaded once per sign-in, and prices, the coupon or another tab may have changed
-    // it since. The cart already loaded stays on screen while this reloads it.
-    useEffect(() => {
-        refresh();
-    }, [refresh]);
 
     // A refused change usually means this cart is out of date (say, the line was already removed
     // in another tab), so reload it as well as saying so.

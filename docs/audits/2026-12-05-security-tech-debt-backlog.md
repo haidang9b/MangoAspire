@@ -536,6 +536,8 @@ The secret scanner did not stop the signing key from being committed, and **(sus
 
 ### 11. CI-GATE-001 — Add lint, format, audit and e2e gates to CI
 
+> **Partly done** (2026-12-29). Since #91, CI runs the SPA lint, `dotnet format` and the `tests/e2e` type-check on every PR, and `tests/Mango.Architecture.Tests` enforces the backend guardrails. Still open: the dependency-audit gate (step 3), which waits for the current high-severity advisory to be fixed, and the nightly e2e run (step 4).
+
 | Kind | Priority | Severity | Effort | Depends on |
 |---|---|---|---|---|
 | chore | P1 | Medium | S | — |

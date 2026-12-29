@@ -89,11 +89,11 @@ public class GuardOptions
     /// Whether the agent may answer availability questions at all.
     /// </summary>
     /// <remarks>
-    /// True now that <c>available_stock</c> is replicated over CDC. This is only a master switch:
+    /// True because <c>available_stock</c> is replicated by sync events. This is only a master switch:
     /// with it on, an availability claim still has to be backed by a stock value that a tool
     /// actually returned, so a product whose stock has never replicated (null, not zero) still
     /// cannot be described as available or unavailable. Set it false to withdraw availability
-    /// answers entirely - during a CDC outage, for instance, when replicated stock is stale.
+    /// answers entirely - during a sync outage, for instance, when replicated stock is stale.
     /// </remarks>
     public bool StockClaimsAllowed { get; set; } = true;
 

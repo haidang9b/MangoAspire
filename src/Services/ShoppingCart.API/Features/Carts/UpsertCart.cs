@@ -53,12 +53,12 @@ public class UpsertCart
     {
         public async Task<ResultModel<bool>> HandleAsync(Command request, CancellationToken cancellationToken)
         {
-            // Products are a local replica kept in sync by CDC. Check the
+            // Products are a local replica kept by sync events. Check the
             // product is present before inserting, so a product this service
             // has not replicated yet surfaces as a business error rather than
             // a foreign key violation from SaveChangesAsync.
-            // Upstream deletes tombstone the row instead of removing it (the replay fence
-            // needs the LSN watermark), so a delisted product must be excluded explicitly.
+            // An upstream delete marks the row deleted instead of removing it (its revision
+            // still fences late events), so a delisted product must be excluded explicitly.
             var productExists = await dbContext.Products
                 .AsNoTracking()
                 .AnyAsync(p => p.Id == request.Cart.ProductId && !p.IsDeleted, cancellationToken);

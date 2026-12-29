@@ -1,4 +1,4 @@
-import React, { memo, useState, useEffect, useRef, useCallback } from 'react';
+import React, { memo, useState, useEffect, useRef } from 'react';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/hooks';
 import { useFetch, fetchFailure } from '@/hooks/useFetch';
@@ -114,7 +114,7 @@ export function ChatPopup() {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
-    const loadHistory = useCallback(async () => {
+    const loadHistory = async () => {
         setHistoryLoading(true);
         const result = await chatService.fetchChatHistory();
         if (!result.isError && result.data) {
@@ -130,21 +130,18 @@ export function ChatPopup() {
             });
         }
         setHistoryLoading(false);
-    }, [chatService]);
+    };
+
+    const openWindow = () => {
+        setIsOpen(true);
+        if (messages.length === 0) void loadHistory();
+    };
 
     useEffect(() => {
         if (isOpen) {
             scrollToBottom();
         }
     }, [isOpen, messages]);
-
-    useEffect(() => {
-        if (isOpen && isAuthenticated && messages.length === 0) {
-            setTimeout(() => {
-                loadHistory();
-            }, 0);
-        }
-    }, [isOpen, isAuthenticated, messages.length, loadHistory]);
 
     const handleSend = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -220,7 +217,7 @@ export function ChatPopup() {
             {!isOpen && !isOff && (
                 <button
                     className="chat-toggle-btn"
-                    onClick={() => setIsOpen(true)}
+                    onClick={openWindow}
                     title={t('chat.open')}
                 >
                     💬

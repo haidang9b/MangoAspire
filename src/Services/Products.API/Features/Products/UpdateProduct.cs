@@ -45,7 +45,6 @@ public class UpdateProduct
                     .NotEmpty()
                     .Must(d => d is null || !Regex.IsMatch(d, @"<[a-zA-Z/!?]"))
                     .WithMessage("Description must be plain text; HTML markup is not allowed.");
-                //RuleFor(x => x.CategoryName).NotEmpty();
                 RuleFor(x => x.ImageUrl).NotEmpty();
                 RuleFor(x => x.Stock).GreaterThanOrEqualTo(0);
             }
