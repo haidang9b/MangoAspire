@@ -4,7 +4,7 @@ kind: chore
 status: in_progress
 priority: high
 createdUtc: 2026-12-29T13:30:00Z
-updatedUtc: 2026-12-29T13:50:00Z
+updatedUtc: 2026-12-29T14:20:00Z
 completedUtc: null
 tags: [ci, lint, architecture-tests, harness]
 ---
@@ -50,7 +50,6 @@ Every new check is seen failing on a deliberate violation before it counts. `dot
 Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` against the AppHost.
 
 ### Risks and open questions
-- The `format` job has only run on Windows; its first Linux run is the PR.
 - `master` has no branch protection, so a red check doesn't block a merge until the owner turns it on.
 
 ## Steps
@@ -76,8 +75,8 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
 
 ## Links
 - Branch: `chore/CI-GATE-001-enforced-guardrails`
-- Commits:
-- PRs:
+- Commits: 57322e4, 09ad70d, a1426d0, 23de157
+- PRs: #91 (CI checks and architecture tests)
 - Files: `.github/workflows/build.yml`, `tests/Mango.Architecture.Tests/`
 - Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md`
 - Memory: `.agent/memory/architecture.md`, `.agent/memory/ops/commands.md`
@@ -116,3 +115,4 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
 - With a deliberate violation of every rule, 8 of 8 failed; after the restore, 8 of 8 passed.
 - `dotnet test`: 1,309 passed, 0 failed across 11 projects. `dotnet build`: 0 errors, 153 warnings.
   `dotnet format --verify-no-changes`, SPA lint and e2e type-check exit 0.
+- PR #91 opened. Every check passed, including the first Linux runs of `format` and `e2e-types`.
