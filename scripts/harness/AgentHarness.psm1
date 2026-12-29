@@ -1064,6 +1064,27 @@ function Test-Evals([string]$RepoRoot) {
 
 $script:LintChecks['Evals'] = { param($r) Test-Evals $r }
 
+# --- lint: e2e spec map ------------------------------------------------------------------------
+
+# tests/e2e/README.md is the map of what the e2e specs prove, so it lists every one of them.
+function Test-E2eReadme([string]$RepoRoot) {
+    $dir = Join-Path $RepoRoot 'tests/e2e/tests'
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    $rel = 'tests/e2e/README.md'
+    $path = Join-Path $RepoRoot $rel
+    $text = if (Test-Path -LiteralPath $path) { Read-Normalized $path } else { '' }
+    $listed = @([regex]::Matches($text, '(?m)^\| `tests/([^`]+)` \|') | ForEach-Object { $_.Groups[1].Value })
+    $specs = @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Name -match '\.(spec|setup)\.ts$' } | ForEach-Object { $_.Name })
+    foreach ($s in $specs) {
+        if ($listed -cnotcontains $s) { New-Finding 'E2e' $rel "tests/$s has no row in the What runs table" }
+    }
+    foreach ($l in $listed) {
+        if ($specs -cnotcontains $l) { New-Finding 'E2e' $rel "tests/$l is listed but doesn't exist" }
+    }
+}
+
+$script:LintChecks['E2e'] = { param($r) Test-E2eReadme $r }
+
 # --- lint: public ------------------------------------------------------------------------------
 
 function Invoke-HarnessLint {
