@@ -156,7 +156,7 @@ public class RelevanceGuard : IRelevanceGuard
     /// <summary>
     /// Category and product-name words from the replicated catalogue, so "do you have
     /// tiramisu?" is recognised as on-topic without a model call. Cached because it
-    /// changes only when CDC delivers a catalogue change.
+    /// changes only when a sync event delivers a catalogue change.
     /// </summary>
     private async Task<HashSet<string>> GetCategoryTermsAsync(CancellationToken cancellationToken)
     {

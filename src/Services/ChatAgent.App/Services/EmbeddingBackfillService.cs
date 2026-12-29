@@ -11,9 +11,9 @@ namespace ChatAgent.App.Services;
 /// null — in the background.
 /// </summary>
 /// <remarks>
-/// Embedding is deliberately decoupled from the writers. CDC handlers and the knowledge
+/// Embedding is deliberately decoupled from the writers. Sync handlers and the knowledge
 /// seeder only ever mark a row as needing a vector, so neither a slow Azure OpenAI call nor
-/// an outage can dead-letter a CDC message or block startup. Until a row is embedded it
+/// an outage can dead-letter a sync event or block startup. Until a row is embedded it
 /// remains searchable through the full-text path.
 /// </remarks>
 public class EmbeddingBackfillService : BackgroundService

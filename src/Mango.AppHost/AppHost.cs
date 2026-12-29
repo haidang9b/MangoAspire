@@ -174,9 +174,7 @@ var mangoUi = builder.AddExecutable("mango-ui", "pnpm", "../UI/mango-ui", "dev")
     .WithHttpEndpoint(port: 5173, env: "PORT")
     .WithExternalHttpEndpoints();
 
-//var gatewayEndpoint = gateway.GetEndpoint(launchProfileName);
 var mangoUiUrl = "http://localhost:5173";
-//var gatewayUrl = gatewayEndpoint.Url;
 
 mangoUi
     .WithEnvironment("VITE_IDENTITY_URL", identityEndpoint);
