@@ -1,11 +1,11 @@
 ---
 id: REFACTOR-VALIDATION-001
 kind: refactor
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-29T12:32:55Z
-updatedUtc: 2026-12-29T12:59:33Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:06:37Z
+completedUtc: 2026-12-29T13:04:19Z
 tags: [validation, mediator, resultmodel, eventbus, routes]
 ---
 
@@ -103,7 +103,7 @@ this ticket needs no spec.
 
 ## Links
 - Branch: `refactor/REFACTOR-VALIDATION-001-validation-results`
-- Commits:
+- Commits: `ea6e24d` (squash merge of #89)
 - PRs: #89
 - Files:
 - Docs: `specs/validation-error-details/` (Step 5 changes the 400 body)
@@ -150,3 +150,4 @@ this ticket needs no spec.
   text it threw before could repeat a submitted value in logs, spans and dead-letter headers.
 - Red: 13 tests failed on their assertions. Green: 1,301 tests in 10 projects, no failures; no new warnings.
 - `ValidationErrors` replaced the `IsValidationError` flag. Not run: the AppHost and the e2e suite.
+- #89 merged at 13:04 UTC as `ea6e24d`; every check passed on the pull request. Ticket completed, spec shipped.
