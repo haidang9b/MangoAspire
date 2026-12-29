@@ -4,7 +4,7 @@ kind: security
 status: in_progress
 priority: high
 createdUtc: 2026-12-29T14:25:00Z
-updatedUtc: 2026-12-29T14:25:00Z
+updatedUtc: 2026-12-29T16:03:00Z
 completedUtc: null
 tags: [security, dependencies, nuget, dotnet-runtime]
 ---
@@ -54,18 +54,19 @@ patches, and a runtime check. Out: `axios` (#92), the CI audit gate, SEC-DEPS-00
   - [x] Write `specs/<slug>/` (analyze-requirement)
   - [x] Write the plan above
   - [x] Plan approved by the user (2026-12-29)
-- [ ] **Step 2 — Execute**
+- [x] **Step 2 — Execute**
   - [x] ~~Write a test that shows the weakness, where one can (tdd)~~ — skipped: the failing scan is the check
-  - [ ] Carry out the planned changes
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Security check clean (scan/audit shows no new findings)
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
-  - [ ] No Critical review findings (code-review)
+  - [x] Carry out the planned changes
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing
+  - [x] Security check clean (scan/audit shows no new findings): 31 of 31 projects, and `pnpm audit` clean
+  - [x] Zero compiler warnings (fix-warnings), if code changed: none new, 153 → 99
+  - [x] No Critical review findings (code-review): own pass over the diff, which has no code
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs`, if applicable: the audit backlog says the audit gate is unblocked
+  - [x] Conventional commit created
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [ ] Merge the PR; then `completed`
 
 ## Links
 - Branch: `fix/SEC-DEPS-005-december-advisories` (from `origin/master` at `5230d7a`)
@@ -73,7 +74,7 @@ patches, and a runtime check. Out: `axios` (#92), the CI audit gate, SEC-DEPS-00
 - PRs:
 - Files: Directory.Packages.props, src/Shared/Mango.Infrastructure/Mango.Infrastructure.csproj, src/Mango.AppHost/Mango.AppHost.csproj
 - Docs: `specs/dependency-advisories-2026-12/`
-- Memory:
+- Memory: `.agent/memory/stack.md`, `.agent/memory/ops/commands.md`
 
 ## Decisions
 - Pin only the vulnerable package instead of moving IdentityModel to 8.26.0, so the token-validation
@@ -96,4 +97,6 @@ patches, and a runtime check. Out: `axios` (#92), the CI audit gate, SEC-DEPS-00
 - Scan: 23 of 31 projects affected. Read the three advisories, traced each package, and tried three
   fixes in throwaway copies. The chosen one scans clean and builds with 0 errors and 99 warnings
   (153 before; the difference is the advisory warnings).
-- Spec written; waiting for approval.
+- Spec written, then approved by the user.
+- Pins applied. Scan clean, 0 new warnings, 1,309 .NET tests passed. e2e: Duende 119 passed and the two
+  `cart-toast` failures `master` has; OpenIddict 15 passed. Evidence per criterion is in the spec.
