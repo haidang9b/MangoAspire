@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using Products.API.Features.CatalogTypes;
 
 namespace Products.API.Routes;
@@ -18,7 +19,7 @@ public static class CatalogTypeEndpoints
             group.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetCatalogTypes.Query(), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .AllowAnonymous();
 

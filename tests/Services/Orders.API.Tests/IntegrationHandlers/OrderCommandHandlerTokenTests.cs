@@ -1,4 +1,6 @@
-﻿using Mediator.Abstractions;
+﻿using FluentValidation;
+using Mango.Core.Domain;
+using Mediator.Abstractions;
 using Orders.API.IntegrationHandlers;
 
 namespace Orders.API.Tests.IntegrationHandlers;
@@ -59,5 +61,57 @@ public class OrderCommandHandlerTokenTests
 
         // Assert
         _sender.Verify(s => s.SendAsync(It.IsAny<CompleteOrder.Command>(), consumerStopping.Token), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CreateOrderCommandFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _sender.Setup(s => s.SendAsync(It.IsAny<CreateOrder.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<Guid>.Invalid("invalid"));
+        var handler = new CreateOrderCommandHandler(_sender.Object, NullLogger<CreateOrderCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new CreateOrderCommand(Guid.NewGuid(), Guid.NewGuid(), new CartCheckedOutEvent
+        {
+            UserId = "user-1",
+            CouponCode = string.Empty,
+            FirstName = "Ada",
+            LastName = "Lovelace",
+            Email = "ada@example.com"
+        }), CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CancelOrderCommandFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _sender.Setup(s => s.SendAsync(It.IsAny<CancelOrder.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new CancelOrderCommandHandler(_sender.Object, NullLogger<CancelOrderCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new CancelOrderCommand(Guid.NewGuid(), Guid.NewGuid(), "Out of stock"), CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_CompleteOrderCommandFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _sender.Setup(s => s.SendAsync(It.IsAny<CompleteOrder.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new CompleteOrderCommandHandler(_sender.Object, NullLogger<CompleteOrderCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new CompleteOrderCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
     }
 }

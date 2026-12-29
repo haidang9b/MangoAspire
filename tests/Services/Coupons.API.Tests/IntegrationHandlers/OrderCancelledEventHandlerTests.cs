@@ -1,4 +1,5 @@
 ﻿using Coupons.API.IntegrationHandlers;
+using FluentValidation;
 using Mango.Core.Domain;
 using Mango.Events.Orders;
 using Mediator.Abstractions;
@@ -68,5 +69,20 @@ public class OrderCancelledEventHandlerTests
 
         // Assert
         _senderMock.Verify(s => s.SendAsync(It.IsAny<ReleaseCouponRedemption.Command>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ReleaseCouponRedemptionFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _senderMock.Setup(s => s.SendAsync(It.IsAny<ReleaseCouponRedemption.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new OrderCancelledEventHandler(_senderMock.Object, NullLogger<OrderCancelledEventHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new OrderCancelledEvent(Guid.NewGuid(), Guid.NewGuid()) { CartId = Guid.NewGuid(), CouponCode = "SAVE10" }, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
     }
 }

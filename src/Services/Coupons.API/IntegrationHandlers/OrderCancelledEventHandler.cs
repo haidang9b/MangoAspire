@@ -1,6 +1,7 @@
 ﻿using Coupons.API.Features.Coupons;
 using EventBus.Abstractions;
 using Mango.Events.Orders;
+using Mango.Infrastructure.Extensions;
 
 namespace Coupons.API.IntegrationHandlers;
 
@@ -26,11 +27,12 @@ public class OrderCancelledEventHandler(
         logger.LogInformation("Order {OrderId} was cancelled; giving back its use of coupon {CouponCode}",
             @event.OrderId, @event.CouponCode);
 
-        await mediator.SendAsync(new ReleaseCouponRedemption.Command
+        var result = await mediator.SendAsync(new ReleaseCouponRedemption.Command
         {
             Id = @event.Id,
             CartId = cartId,
             CouponCode = @event.CouponCode
         }, cancellationToken);
+        result.ThrowIfInvalid();
     }
 }

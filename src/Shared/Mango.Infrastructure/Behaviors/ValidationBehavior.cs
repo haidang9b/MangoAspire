@@ -1,11 +1,17 @@
 ﻿using FluentValidation;
+using Mango.Core.Domain;
 using Mango.Core.Extensions;
 using Mediator.Abstractions;
 using Microsoft.Extensions.Logging;
 
 namespace Mango.Infrastructure.Behaviors;
 
+/// <summary>
+/// Runs the request's validators and, when a rule fails, returns a failed result (the first error)
+/// instead of calling the handler. Nothing is thrown, so this is the only place that logs the failure.
+/// </summary>
 public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+    where TResponse : IResultModel<TResponse>
 {
     private readonly IEnumerable<IValidator<TRequest>> _validators;
 
@@ -33,7 +39,13 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
 
         if (failures.Count != 0)
         {
-            throw new ValidationException(failures);
+            // The field and the rule only, never the error message: some messages repeat the submitted
+            // value, which can be customer data.
+            _logger.LogWarning("Command {CommandName} failed validation: {FailedRules}",
+                typeof(TRequest).FullName,
+                string.Join(", ", failures.Select(f => $"{f.PropertyName}: {f.ErrorCode}")));
+
+            return TResponse.Invalid(failures[0].ErrorMessage);
         }
 
         return await next();

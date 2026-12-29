@@ -62,6 +62,7 @@ public class GetEntityById
 
 ## Route Mapping (C# 14 Extension Blocks)
 ```csharp
+using Mango.Infrastructure.Extensions;
 using Products.API.Features.Products;
 
 namespace Products.API.Routes;
@@ -78,19 +79,19 @@ public static class ProductEndpoints
             group.MapGet("/", async (ISender sender) =>
             {
                 var result = await sender.SendAsync(new GetProducts.Query());
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapGet("/{id:guid}", async (Guid id, ISender sender) =>
             {
                 var result = await sender.SendAsync(new GetProductById.Query { ProductId = id });
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapPost("/", async (CreateProduct.Command command, ISender sender) =>
             {
                 var result = await sender.SendAsync(command);
-                return Results.Created($"/api/products/{result.Data}", result);
+                return result.ToHttpResult(() => Results.Created($"/api/products/{result.Data}", result));
             });
 
             return group;

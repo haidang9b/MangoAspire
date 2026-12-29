@@ -1,8 +1,12 @@
-﻿using Coupons.API.Routes;
+﻿using System.Text;
+using Coupons.API.Extensions;
+using Coupons.API.Routes;
 using Mango.Infrastructure.Extensions;
 using Mediator.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -32,6 +36,44 @@ public class CouponEndpointsTests
         policies.ShouldContain(AuthorizationOptionsExtensions.AdminPolicy);
     }
 
+    [Fact]
+    public async Task MapCouponEndpoints_When_CreatingACouponWithoutACode_Then_Answers400WithTheValidationError()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: the service's own pipeline and validators, because the route
+        // builds its Location header from the code, which here is null. Validation stops the command
+        // before the transaction, so no database is reached.
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Configuration["ConnectionStrings:coupondb"] = "Host=localhost;Database=coupondb";
+        builder.Services.AddServices(builder.Configuration);
+        await using var app = builder.Build();
+        app.MapCouponEndpoints();
+        await using var scope = app.Services.CreateAsyncScope();
+
+        var body = Encoding.UTF8.GetBytes("""{"code":null,"discountAmount":10}""");
+        var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        httpContext.Request.Method = HttpMethods.Post;
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.ContentLength = body.Length;
+        httpContext.Request.Body = new MemoryStream(body);
+        httpContext.Features.Set<IHttpRequestBodyDetectionFeature>(new RequestHasBody());
+        httpContext.Response.Body = new MemoryStream();
+
+        // Act
+        await FindEndpoint(app, "POST", "/api/coupons/").RequestDelegate!(httpContext);
+
+        // Assert
+        httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        httpContext.Response.Body.Position = 0;
+        (await new StreamReader(httpContext.Response.Body).ReadToEndAsync())
+            .ShouldBe("""{"data":"","isError":true,"errorMessage":"'Code' must not be empty."}""");
+    }
+
+    /// <summary>DefaultHttpContext says a request has no body unless a server feature says otherwise.</summary>
+    private sealed class RequestHasBody : IHttpRequestBodyDetectionFeature
+    {
+        public bool CanHaveBody => true;
+    }
+
     private static RouteEndpoint FindEndpoint(string method, string pattern)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -40,7 +82,12 @@ public class CouponEndpointsTests
 
         app.MapCouponEndpoints();
 
-        var endpoints = ((IEndpointRouteBuilder)app).DataSources
+        return FindEndpoint(app, method, pattern);
+    }
+
+    private static RouteEndpoint FindEndpoint(IEndpointRouteBuilder app, string method, string pattern)
+    {
+        var endpoints = app.DataSources
             .SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>()
             .ToList();

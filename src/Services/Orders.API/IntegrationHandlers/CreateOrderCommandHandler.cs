@@ -1,4 +1,5 @@
-﻿using Orders.API.Features.Orders;
+﻿using Mango.Infrastructure.Extensions;
+using Orders.API.Features.Orders;
 
 namespace Orders.API.IntegrationHandlers;
 
@@ -11,11 +12,12 @@ public class CreateOrderCommandHandler(
     {
         logger.LogInformation("Handling CreateOrderCommand: {CorrelationId}", @event.CorrelationId);
 
-        await mediator.SendAsync(new CreateOrder.Command
+        var result = await mediator.SendAsync(new CreateOrder.Command
         {
             Id = @event.Id,
             CorrelationId = @event.CorrelationId,
             Event = @event.Event
         }, cancellationToken);
+        result.ThrowIfInvalid();
     }
 }

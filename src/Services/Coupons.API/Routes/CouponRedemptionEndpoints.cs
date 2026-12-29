@@ -1,5 +1,6 @@
 ﻿using System.Security.Claims;
 using Coupons.API.Features.Coupons;
+using Mango.Infrastructure.Extensions;
 
 namespace Coupons.API.Routes;
 
@@ -19,7 +20,7 @@ public static class CouponRedemptionEndpoints
             {
                 var userId = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
                 var result = await sender.SendAsync(command with { UserId = userId ?? string.Empty }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .WithTags("Coupons")
             .RequireAuthorization();

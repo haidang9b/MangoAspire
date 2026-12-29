@@ -1,4 +1,6 @@
-﻿using Mediator.Abstractions;
+﻿using FluentValidation;
+using Mango.Core.Domain;
+using Mediator.Abstractions;
 using Payments.API.IntegrationHandlers;
 using System.Text.Json;
 
@@ -78,5 +80,20 @@ public class CreatePaymentCommandHandlerTests
 
         // Act & Assert - the command crosses RabbitMQ, so it must not carry the card.
         properties.ShouldNotContain(p => string.Equals(p.Name, cardField, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ProcessPaymentFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _senderMock.Setup(s => s.SendAsync(It.IsAny<ProcessPayment.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new CreatePaymentCommand(Guid.NewGuid(), Guid.NewGuid(), 10m, "tok_test_0003", "4242", "test@test.com"), CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
     }
 }

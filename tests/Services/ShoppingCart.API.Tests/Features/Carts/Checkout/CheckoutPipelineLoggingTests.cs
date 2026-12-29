@@ -63,6 +63,27 @@ public class CheckoutPipelineLoggingTests
         logger.Entries.ShouldAllBe(e => !e.Contains(CardNumber) && !e.Contains("\"CVV\""));
     }
 
+    [Fact]
+    public async Task HandleAsync_When_CheckoutFailsValidation_Then_LogsTheFieldsButNoCustomerData()
+    {
+        // Arrange
+        var logger = new RecordingLogger<ValidationBehavior<CheckoutDto, ResultModel<bool>>>();
+        IValidator<CheckoutDto>[] validators = [new CheckoutRequestValidator()];
+        var behavior = new ValidationBehavior<CheckoutDto, ResultModel<bool>>(validators, logger);
+        var checkout = CreateCheckout();
+        checkout.CheckoutRequestDto.Email = "not-an-email";
+        checkout.CheckoutRequestDto.Phone = "0123456789012345678901234567890123456789";
+
+        // Act
+        var result = await behavior.HandleAsync(checkout, Succeed, CancellationToken.None);
+
+        // Assert
+        result.IsValidationError.ShouldBeTrue();
+        logger.Entries.ShouldContain(e => e.Contains("CheckoutRequestDto.Email") && e.Contains("CheckoutRequestDto.Phone"));
+        logger.Entries.ShouldAllBe(e =>
+            !e.Contains("not-an-email") && !e.Contains("0123456789") && !e.Contains(CardNumber) && !e.Contains(Cvv));
+    }
+
     private static Task<ResultModel<bool>> Succeed() => Task.FromResult(ResultModel<bool>.Create(true));
 
     private static CheckoutDto CreateCheckout() => new()

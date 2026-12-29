@@ -1,4 +1,5 @@
-﻿using Mango.Infrastructure.Behaviors;
+﻿using FluentValidation;
+using Mango.Infrastructure.Behaviors;
 using Mango.Infrastructure.ProcessedMessages;
 using Mediator.Abstractions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -278,6 +279,30 @@ public class RestoreCartTests
             && c.CheckedOutAt == @event.CheckedOutAt
             && c.Lines.Single().ProductId == @event.Items.Single().ProductId
             && c.Lines.Single().Count == 2), consumerStopping.Token), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_RestoreCartFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        var sender = new Mock<ISender>();
+        sender.Setup(s => s.SendAsync(It.IsAny<RestoreCart.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new CheckoutFailedEventHandler(sender.Object, NullLogger<CheckoutFailedEventHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new CheckoutFailedEvent
+        {
+            CorrelationId = Guid.NewGuid(),
+            CartId = Guid.NewGuid(),
+            UserId = UserId,
+            Items = [],
+            Reason = "Out of stock",
+            CheckedOutAt = Now.UtcDateTime
+        }, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
     }
 
     [Fact]

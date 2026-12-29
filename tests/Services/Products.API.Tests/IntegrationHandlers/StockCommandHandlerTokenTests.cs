@@ -1,4 +1,6 @@
-﻿using Mediator.Abstractions;
+﻿using FluentValidation;
+using Mango.Core.Domain;
+using Mediator.Abstractions;
 using Products.API.IntegrationHandlers;
 
 namespace Products.API.Tests.IntegrationHandlers;
@@ -38,5 +40,35 @@ public class StockCommandHandlerTokenTests
 
         // Assert
         _sender.Verify(s => s.SendAsync(It.IsAny<ReleaseProductStock.Command>(), consumerStopping.Token), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ReserveProductStockCommandFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _sender.Setup(s => s.SendAsync(It.IsAny<ReserveProductStock.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new ReserveProductStockCommandHandler(_sender.Object, NullLogger<ReserveProductStockCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new ReserveProductStockCommand { CorrelationId = Guid.NewGuid() }, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_ReleaseProductStockCommandFailsValidation_Then_ThrowsSoTheMessageIsDeadLettered()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
+        _sender.Setup(s => s.SendAsync(It.IsAny<ReleaseProductStock.Command>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+        var handler = new ReleaseProductStockCommandHandler(_sender.Object, NullLogger<ReleaseProductStockCommandHandler>.Instance);
+
+        // Act
+        var act = () => handler.HandleAsync(new ReleaseProductStockCommand { CorrelationId = Guid.NewGuid() }, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<ValidationException>();
     }
 }

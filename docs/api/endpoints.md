@@ -1,27 +1,22 @@
 # API & Endpoints
 
-The API layer acts as a thin wrapper over the MediatR request handlers. Most microservices use a centralized mapping extension to register their endpoints to a WebApplication instance.
+The API layer acts as a thin wrapper over the in-house mediator's request handlers. Most microservices use a centralized mapping extension to register their endpoints to a WebApplication instance.
 
 ## Endpoint Definition
 Endpoints are registered using ASP.NET Core Minimal APIs or lightweight API Controllers. The route mapping defines the HTTP verb, path, and security requirements.
 
 ### Standard Pattern
-1. Validate input parameters and authorize user.
-2. Construct the MediatR `Command` or `Query`.
-3. Send via `ISender.Send()`.
-4. Translate the robust `ResultModel<T>` into a standardized HTTP response.
+1. Authorize the user.
+2. Construct the `Command` or `Query`.
+3. Send it with `ISender.SendAsync()`; `ValidationBehavior` runs its validator first.
+4. Turn the `ResultModel<T>` into a response with `ToHttpResult()` (`Mango.Infrastructure/Extensions`).
 
 ```csharp
 // Example Mapping
-app.MapPost("/api/products", async (
-    [FromBody] CreateProductDto dto, 
-    [FromServices] ISender sender) =>
+group.MapPost("/", async (CreateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
 {
-    var command = new CreateProductCommand(dto.Name, dto.Price);
-    var result = await sender.Send(command);
-    return result.IsSuccess 
-        ? Results.Created($"/api/products/{result.Data}", result)
-        : Results.BadRequest(result); // Abstracted generally to a ProblemDetails response
+    var result = await sender.SendAsync(command, cancellationToken);
+    return result.ToHttpResult(() => Results.Created($"/api/products/{result.Data}", result));
 });
 ```
 
@@ -29,11 +24,12 @@ app.MapPost("/api/products", async (
 Paged lists (`GET /api/products`, `GET /api/orders` and the chat history) take `pageIndex` (1-based; a value below 1 reads as 1) and `pageSize`, and page through `Paginate` in `Mango.Core.Pagination`. `pageSize` defaults to 10 when it is missing or below 1; sizes from 1 to 100 are used as given, and a larger one is cut to 100 (BUGHUNT-001). A `pageIndex` past the last page returns an empty page. The response's `pageSize` is the size actually used, not the one requested.
 
 ### Error responses
+A request that fails its validator throws nothing (REFACTOR-VALIDATION-001). `ValidationBehavior` logs a Warning with the command, the fields and the rules that failed, and returns a failed result. `ToHttpResult()` answers `400` with a `ResultModel<string>` whose `errorMessage` is the first validation error, the same shape as a business error below.
+
 `GlobalExceptionHandler` (`Mango.Infrastructure/ExceptionHandlers`) turns exceptions into responses:
 
 | Exception | Status | Body |
 |---|---|---|
-| FluentValidation `ValidationException` (also as the inner exception) | `400` | `ResultModel<string>` whose `errorMessage` is the first validation error |
 | `DataVerificationException`, `BadHttpRequestException` | `400` | `ResultModel<string>` whose `errorMessage` is the exception's message |
 | `ForbiddenException` | `403` | `ResultModel<string>` whose `errorMessage` is the exception's message |
 | Anything else | `500` | ProblemDetails, title `Something went wrong`, with a `traceId` extension |

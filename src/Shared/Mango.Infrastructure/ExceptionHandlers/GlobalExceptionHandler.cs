@@ -1,5 +1,4 @@
-﻿using FluentValidation;
-using Mango.Core.Domain;
+﻿using Mango.Core.Domain;
 using Mango.Core.Exceptions;
 using Mango.Core.Extensions;
 using Microsoft.AspNetCore.Diagnostics;
@@ -24,20 +23,6 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, IHos
         var activity = Activity.Current;
 
         activity?.SetExceptionTags(exception);
-
-        if (exception is ValidationException validationException)
-        {
-            await HandleValidationExceptionAsync(validationException, httpContext, cancellationToken);
-
-            return true;
-        }
-
-        if (exception.InnerException is ValidationException validationException2)
-        {
-            await HandleValidationExceptionAsync(validationException2, httpContext, cancellationToken);
-
-            return true;
-        }
 
         if (exception is ForbiddenException forbiddenException)
         {
@@ -87,23 +72,6 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, IHos
         httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
         await httpContext.Response
                 .WriteAsJsonAsync(data, cancellationToken);
-
-        return true;
-    }
-
-    private async ValueTask<bool> HandleValidationExceptionAsync(
-        ValidationException validationException,
-        HttpContext httpContext,
-        CancellationToken cancellationToken
-    )
-    {
-        var error = validationException.Errors.FirstOrDefault()?.ErrorMessage ?? validationException.Message;
-        var validateResult = new ResultModel<string>(string.Empty, true, error);
-
-        httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
-
-        await httpContext.Response
-                .WriteAsJsonAsync(validateResult, cancellationToken);
 
         return true;
     }

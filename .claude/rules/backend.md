@@ -26,11 +26,13 @@ paths:
 
 ## Validation and errors
 - Every command has a FluentValidation `AbstractValidator<T>` in its slice. Complex business checks may also run in the handler.
+- A failed validator throws nothing: `ValidationBehavior` logs the fields and rules (never values) and returns `ResultModel<T>.Invalid(...)`.
+- An integration handler that sends a command calls `result.ThrowIfInvalid()`: the bus dead-letters only on a throw, else the message is lost.
 - Business and data-integrity failures throw `DataVerificationException`. Null checks after lookups use `?? throw new DataVerificationException("…")`.
 - Never return an ad-hoc error `ResultModel` from a handler. `GlobalExceptionHandler` (registered via `AddGlobalExceptionHandler()`) turns exceptions into ProblemDetails. The exception is a saga-step command sent only over the event bus, where a throw would dead-letter it; see `.agent/memory/architecture.md`.
 
 ## Responses and routes
-- Handlers return `ResultModel<T>` (from `Mango.Core`). Endpoints map it with `Results.Ok(...)`, or `Results.Created(uri, result)` for creation.
+- Handlers return `ResultModel<T>` (from `Mango.Core`). Endpoints return `result.ToHttpResult()`, or `result.ToHttpResult(() => Results.Created(uri, result))` for creation. Never `Results.Ok(result)`: it answers 200 for a failure.
 - Routes are RESTful kebab-case nouns (`GET /api/products/{id}`, `POST /api/products`), never verbs like `/get-product`.
 - Name commands and queries for their intent (`GetProductById`); table names are plural (`Products`, `CartHeaders`).
 
