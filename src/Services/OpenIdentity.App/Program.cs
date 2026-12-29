@@ -1,4 +1,4 @@
-using OpenIdentity.App.Extensions;
+﻿using OpenIdentity.App.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 

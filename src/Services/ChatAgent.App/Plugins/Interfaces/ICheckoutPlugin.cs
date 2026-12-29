@@ -1,4 +1,4 @@
-namespace ChatAgent.App.Plugins.Interfaces;
+﻿namespace ChatAgent.App.Plugins.Interfaces;
 
 public interface ICheckoutPlugin
 {

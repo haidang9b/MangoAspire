@@ -1,4 +1,4 @@
-namespace Mango.Core.Options;
+﻿namespace Mango.Core.Options;
 
 /// <summary>
 /// Configuration options for OpenID Connect authentication.

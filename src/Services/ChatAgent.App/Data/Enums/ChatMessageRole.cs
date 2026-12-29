@@ -1,4 +1,4 @@
-namespace ChatAgent.App.Data.Enums;
+﻿namespace ChatAgent.App.Data.Enums;
 
 public enum ChatMessageRole
 {
