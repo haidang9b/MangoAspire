@@ -24,9 +24,8 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
   `dotnet build src/Services/Products.API/Products.API.csproj`
 - Run the Aspire host: `dotnet run --project src/Mango.AppHost/Mango.AppHost.csproj`
 - Format: `dotnet format MangoAspire.sln` · verify:
-  `dotnet format --verify-no-changes MangoAspire.sln`. The whole-solution verify already fails on
-  master (about 25 findings: `CHARSET` on files saved without a BOM, `ASP0019` in Identity.API), so
-  verify a change with `--include <changed files>`. New `.cs` files need a UTF-8 BOM. Git Bash
+  `dotnet format --verify-no-changes MangoAspire.sln`. The whole solution passes and CI runs it
+  (CI-GATE-001). New `.cs` files need a UTF-8 BOM. Git Bash
   `sed -i` rewrites CRLF working files as LF: the commit is fine (`* text=auto`), but the verify
   then reports WHITESPACE on the working copy.
 - Test all: `dotnet test MangoAspire.sln`
