@@ -102,7 +102,7 @@ public class DeleteProductTests
         var command = new DeleteProduct.Command { Id = Guid.NewGuid() };
 
         // Act && Assert
-        var act = await Assert.ThrowsAsync<DataVerificationException>(() => handler.HandleAsync(command, CancellationToken.None));
+        await Should.ThrowAsync<DataVerificationException>(() => handler.HandleAsync(command, CancellationToken.None));
     }
 
     [Fact]

@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- A wildcard, so a new service is covered without editing this file. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Services\*\*.csproj" />
+  </ItemGroup>
+
+  <!-- Source files that the text rules read. Embedded, so no test touches the file system. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\src\Services\*\Program.cs;..\..\src\Gateway\*\Program.cs;..\..\src\Services\*\Routes\**\*.cs"
+                      LogicalName="%(Identity)" WithCulture="false" />
+    <EmbeddedResource Include="..\**\*.cs" Exclude="..\**\bin\**;..\**\obj\**;..\**\node_modules\**"
+                      LogicalName="%(Identity)" WithCulture="false" />
+  </ItemGroup>
+
+</Project>

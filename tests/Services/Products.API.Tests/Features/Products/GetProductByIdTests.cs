@@ -56,7 +56,7 @@ public class GetProductByIdTests
         };
 
         // Act && Assert
-        await Assert.ThrowsAsync<DataVerificationException>(() => handler.HandleAsync(query, CancellationToken.None));
+        await Should.ThrowAsync<DataVerificationException>(() => handler.HandleAsync(query, CancellationToken.None));
 
     }
 }
