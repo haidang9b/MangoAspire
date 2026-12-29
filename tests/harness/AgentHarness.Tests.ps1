@@ -156,8 +156,10 @@ Describe 'Invoke-HarnessLint' {
         Set-RepoFile '.claude/skills/run-tests/SKILL.md' "---`nname: run-tests`ndescription: Runs the tests.`n---`nB"
         @(Lint Skills).Count | Should -BeGreaterThan 0
     }
-    It 'flags more than six model-invocable skills' {
-        1..6 | ForEach-Object { Set-RepoFile ".claude/skills/s$_/SKILL.md" "---`nname: s$_`ndescription: Use when $_.`n---`nB" }
+    It 'allows eight model-invocable skills and flags a ninth' {
+        1..7 | ForEach-Object { Set-RepoFile ".claude/skills/s$_/SKILL.md" "---`nname: s$_`ndescription: Use when $_.`n---`nB" }
+        @(Lint Skills).Count | Should -Be 0
+        8 | ForEach-Object { Set-RepoFile ".claude/skills/s$_/SKILL.md" "---`nname: s$_`ndescription: Use when $_.`n---`nB" }
         (Lint Skills).Message -join ' ' | Should -Match 'model-invocable'
     }
     It 'flags a bare reference to a user-only skill' {

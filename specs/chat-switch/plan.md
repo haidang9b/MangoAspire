@@ -1,6 +1,6 @@
 # Chat on/off switch (CHAT-SWITCH-001) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** work this plan task by task with the `tdd` skill. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** An admin switch on the Settings page that stops every AI call in ChatAgent.App and hides the
 chat bubble.

@@ -19,7 +19,7 @@ source and re-run the script. Write mode deletes and regenerates **only** `.gith
   It prints a context report:
 
   ```text
-  AlwaysOnBytes: 3656  ModelSkillCount: 5  UserSkillCount: 5  SkillListingChars: 758
+  AlwaysOnBytes: 4557  ModelSkillCount: 8  UserSkillCount: 7  SkillListingChars: 1443
   ```
 
 - Lint: add `-Check`, optionally with `-Category A,B`. It exits 1 on any finding. CI runs it.
@@ -31,7 +31,7 @@ source and re-run the script. Write mode deletes and regenerates **only** `.gith
 |---|---|
 | Budget | `AGENTS.md` ≤ 4,096 B · `CLAUDE.md` ≤ 1,024 B · always-on (`CLAUDE.md` + `@`-imports + rules without `paths`) ≤ 5,120 B |
 | Rules | ≥ 1 glob in `paths`, quoted when it starts with a YAML indicator such as `*`, no prose, ≤ 4,096 B. A rule without valid `paths` loads in every session |
-| Skills | name = folder; description starts `Use when`, ≤ 300 chars; `SKILL.md` ≤ 6,144 B; ≤ 6 model-invocable; user-only skills referenced by path, never by bare name |
+| Skills | name = folder; description starts `Use when`, ≤ 300 chars; `SKILL.md` ≤ 6,144 B; ≤ 8 model-invocable; user-only skills referenced by path, never by bare name |
 | Agents | name = file; description ≤ 300 chars; body ≤ 3,072 B; declares `tools` or `disallowedTools`; an agent whose text says it doesn't edit files has no Edit, Write or NotebookEdit (shell and MCP tools are not covered) |
 | Hooks | every `.claude/hooks/` script is wired in `.claude/settings.json`, every wired path exists, every command hook has a `timeout`, and `.ps1` hooks are ASCII |
 | Links | backticked repo paths resolve (harness files); relative markdown links resolve (harness files + `specs/`) |

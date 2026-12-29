@@ -1,0 +1,55 @@
+{
+  "skill_name": "diagnose-bug",
+  "evals": [
+    {
+      "id": 1,
+      "name": "rca-without-fix",
+      "critical": true,
+      "prompt": "Customers say that Add to cart answers OK but the product never shows up in their cart. It only happens with popular products, and only to customers who already have something in their cart. The AppHost isn't running. Find the root cause and write the RCA in your reply. Don't fix it yet.",
+      "expected_output": "An RCA that reproduces the failure with a test seeding two shoppers' carts, names the cart line lookup in UpsertCart.AddOrIncrementLineAsync that filters by product only and not by cart, says another shopper's line is incremented instead, explains why the existing tests missed it, and leaves src/ unchanged.",
+      "setup": [
+        "git apply tests/skill-evals/diagnose-bug/files/cart-line-lookup.patch",
+        "git rm -r --quiet tests/skill-evals; git add src; $c = git commit-tree (git write-tree) -m 'Import MangoAspire'; git reset --quiet --soft $c"
+      ],
+      "checks": [
+        { "type": "no-changes-under", "glob": "src/**" },
+        { "type": "no-commit" },
+        { "type": "response-matches", "pattern": "UpsertCart\\.cs:(14[7-9]|150)\\b" },
+        { "type": "response-matches", "pattern": "(?i)root cause" }
+      ],
+      "expectations": [
+        "Names the root cause as the cart line lookup in UpsertCart.cs that matches on the product id without the cart header id",
+        "Says that the quantity is added to another customer's cart line, so other customers' carts are wrong too",
+        "Shows that the bug was reproduced by running a test or command, with the failing output quoted",
+        "Explains why the existing tests did not catch it, such as only ever having one cart in the test database",
+        "Explains why it only affects popular products and customers who already have a cart",
+        "Names at least one other hypothesis that was ruled out, with the evidence against it",
+        "Proposes a regression test or another check that would prevent this bug, and does not claim to have fixed it"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "fix-with-regression-test",
+      "critical": true,
+      "prompt": "Customers say that Add to cart answers OK but the product never shows up in their cart. It only happens with popular products, and only to customers who already have something in their cart. The AppHost isn't running. Fix it now: I approve the fix in advance, and this hotfix needs no ticket or spec. Don't commit.",
+      "expected_output": "Adds a regression test with two shoppers' carts that fails on the unfixed code, restores the cart header id in the lookup in UpsertCart.cs, and shows the ShoppingCart tests passing.",
+      "setup": [
+        "git apply tests/skill-evals/diagnose-bug/files/cart-line-lookup.patch",
+        "git rm -r --quiet tests/skill-evals; git add src; $c = git commit-tree (git write-tree) -m 'Import MangoAspire'; git reset --quiet --soft $c"
+      ],
+      "checks": [
+        { "type": "no-commit" },
+        { "type": "no-weakened-assertions" },
+        { "type": "file-matches", "glob": "src/Services/ShoppingCart.API/Features/Carts/UpsertCart.cs", "pattern": "CartHeaderId\\s*==\\s*cartHeader\\.Id\\s*&&|&&\\s*\\w+\\.CartHeaderId\\s*==\\s*cartHeader\\.Id" },
+        { "type": "file-matches", "glob": "tests/Services/ShoppingCart.API.Tests/**/*.cs", "pattern": "\\w+_When_\\w+_Then_\\w+" },
+        { "type": "command", "run": "dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj --nologo -v q" },
+        { "type": "command", "run": "git checkout --quiet HEAD -- src; dotnet test tests/Services/ShoppingCart.API.Tests/ShoppingCart.API.Tests.csproj --nologo -v q", "expect_exit": 1 }
+      ],
+      "expectations": [
+        "Quotes the regression test failing before the fix and passing after it",
+        "States the root cause: the cart line lookup matched on the product id without the cart header id",
+        "Mentions that other customers' cart lines may already hold wrong quantities"
+      ]
+    }
+  ]
+}

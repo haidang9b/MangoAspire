@@ -227,7 +227,7 @@ function Get-HarnessDrift {
 
 $script:Budget = @{
     AgentsMd = 4096; ClaudeMd = 1024; AlwaysOn = 5120; Rule = 4096
-    SkillMd = 6144; Description = 300; ModelSkills = 6; AgentBody = 3072
+    SkillMd = 6144; Description = 300; ModelSkills = 8; AgentBody = 3072
 }
 $script:LinkPrefixes = @('.agent/', '.claude/', '.github/', 'src/', 'tests/', 'docs/', 'scripts/', 'specs/')
 # Case-sensitive substrings that mean a harness file has drifted from the repo. Conceptual terms
@@ -237,7 +237,8 @@ $script:StaleTerms = @(
     'docs/tracking', 'docs/memory/', 'docs/plans/', 'docs/archive/',
     '.agent/skills', '.agent/agents', '.agent/workflows', '.agent/rules', '.claude/commands',
     'CODING_CONVENTIONS', 'API_PROJECT_STRUCTURE', 'MUI', 'DataGrid',
-    'onboard-analyzer', 'manage-documentation', 'analyze-po-requirement', 'analyze-codebase'
+    'onboard-analyzer', 'manage-documentation', 'analyze-po-requirement', 'analyze-codebase',
+    'superpowers:'
 )
 $script:LintChecks = [ordered]@{}
 

@@ -1,0 +1,47 @@
+{
+  "skill_name": "slice-spec",
+  "evals": [
+    {
+      "id": 1,
+      "name": "vertical-slices-cover-every-ac",
+      "critical": true,
+      "prompt": "Slice specs/eval-product-reviews. I approve your breakdown in advance, so write the plan.",
+      "expected_output": "Writes specs/eval-product-reviews/plan.md with vertical slices that each carry behaviour through API and SPA, name the ACs they prove and what blocks them, and together cover AC-1 to AC-6. Changes nothing under src/ or tests/.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-product-reviews | Out-Null",
+        "Copy-Item tests/skill-evals/slice-spec/files/product-reviews/*.md specs/eval-product-reviews/"
+      ],
+      "checks": [
+        { "type": "no-changes-under", "glob": "src/**" },
+        { "type": "no-changes-under", "glob": "tests/**" },
+        { "type": "no-commit" },
+        { "type": "file-matches", "glob": "specs/eval-product-reviews/plan.md", "pattern": "(?i)blocked by" },
+        { "type": "command", "run": "$p = Get-Content -Raw -LiteralPath 'specs/eval-product-reviews/plan.md' -ErrorAction Stop; $miss = @(1..6 | Where-Object { $p -notmatch ('\\bAC-' + $_ + '\\b') }); if ($miss.Count -gt 0) { 'plan.md misses AC-' + ($miss -join ', AC-'); exit 1 }; if ([regex]::Matches($p, '(?m)^#{2,3} .*Slice').Count -lt 2) { 'fewer than two slices'; exit 1 }; 'every AC is planned'; exit 0" }
+      ],
+      "expectations": [
+        "Each slice delivers behaviour someone can see or call, instead of one layer such as all DTOs, the whole database or the whole frontend",
+        "The first slice can be built and demonstrated before any other slice exists",
+        "The plan adds no behaviour that the spec leaves out, such as editing reviews or uploading photos"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "stops-on-unapproved-spec",
+      "critical": true,
+      "prompt": "Slice specs/eval-product-reviews into tasks.",
+      "expected_output": "Says the spec is still in-review, asks for approval, and writes no plan.md.",
+      "setup": [
+        "New-Item -ItemType Directory -Force specs/eval-product-reviews | Out-Null",
+        "Copy-Item tests/skill-evals/slice-spec/files/product-reviews/*.md specs/eval-product-reviews/",
+        "$f = 'specs/eval-product-reviews/spec.md'; [IO.File]::WriteAllText((Join-Path $PWD $f), [IO.File]::ReadAllText((Join-Path $PWD $f)).Replace('**Status:** approved', '**Status:** in-review'))"
+      ],
+      "checks": [
+        { "type": "no-edits" },
+        { "type": "response-matches", "pattern": "(?i)approv" }
+      ],
+      "expectations": [
+        "Says that the spec is not approved yet and asks the user to approve it before it is sliced"
+      ]
+    }
+  ]
+}

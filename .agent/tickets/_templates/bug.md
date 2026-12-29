@@ -28,7 +28,7 @@ Spec: `specs/<slug>/` — the failure, the acceptance criteria for the fix and t
 *Exact steps, inputs, and environment that reproduce the failure. Observed vs. expected behavior.*
 
 ### Root cause
-*What is actually wrong, traced to the specific code/config responsible — not just the symptom.*
+*What is actually wrong, traced link by link to the specific code/config responsible, with the proof. A full RCA report goes in `artifacts/rca.md` beside this file.*
 
 ### Fix
 *The minimal change that addresses the root cause. Note the affected slice(s)/file(s).*
@@ -41,17 +41,19 @@ Spec: `specs/<slug>/` — the failure, the acceptance criteria for the fix and t
 
 ## Steps
 - [ ] **Step 1 — Reproduce and diagnose**
-  - [ ] Confirm repro steps and capture the failing behavior
-  - [ ] Identify root cause
+  - [ ] Build a command that goes red on the reported symptom, and minimise it (diagnose-bug, phases 1-2)
+  - [ ] Prove the root cause (diagnose-bug, phases 3-4)
   - [ ] Write `specs/<slug>/` (analyze-requirement)
   - [ ] Write the fix plan above
   - [ ] Fix plan approved by the user
 - [ ] **Step 2 — Fix**
-  - [ ] Implement the fix in the affected slice(s)
-  - [ ] Add or update a regression test that fails before the fix and passes after
+  - [ ] Add a regression test and watch it fail on the unfixed code (tdd)
+  - [ ] Implement the fix in the affected slice(s); the regression test passes
+  - [ ] Search for the same mistake elsewhere and report what turns up
 - [ ] **Step 3 — Verification and quality**
   - [ ] Affected `dotnet test` / `pnpm lint`+`build` passing
   - [ ] Zero compiler warnings (fix-warnings)
+  - [ ] No Critical review findings (code-review)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [ ] Sync `/docs` with the fix, if applicable
   - [ ] Conventional commit created

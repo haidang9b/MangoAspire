@@ -35,10 +35,12 @@ PostgreSQL, RabbitMQ, outbox-based data sync. The dev machine runs Windows + Pow
 ## Where guidance lives
 
 - **Rules** load automatically by file path from `.claude/rules/`; Copilot reads the generated
-  mirror in `.github/instructions/`. Never hand-edit `.github/instructions/` or `.github/agents/`.
-  Regenerate them with `scripts/sync-agent-harness.ps1`, and lint with its `-Check` switch.
-- **Skills** live in `.claude/skills/`. The human-run workflows are `/implement-ticket`,
-  `/analyze-requirement`, `/onboarding`, `/update-docs` and `/fix-warnings`.
+  mirror in `.github/instructions/` and `.github/agents/`. Never hand-edit it: regenerate with
+  `scripts/sync-agent-harness.ps1`, and lint with its `-Check` switch.
+- **Skills** live in `.claude/skills/`. Load `diagnose-bug` before fixing a bug or writing an RCA, and
+  `tdd` before changing behaviour. Human-run workflows: `/grill-requirement`,
+  `/analyze-requirement`, `/slice-spec`, `/implement-ticket`, `/onboarding`, `/update-docs` and
+  `/fix-warnings`.
 - **Memory** (what is true, and lessons learned): start at `.agent/memory/index.md`, then read only the
   domain files you need.
 - **Done checklist:** `.agent/memory/ops/task-completion.md`.

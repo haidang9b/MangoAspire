@@ -1,0 +1,13 @@
+diff --git a/src/Services/ShoppingCart.API/Features/Carts/UpsertCart.cs b/src/Services/ShoppingCart.API/Features/Carts/UpsertCart.cs
+index 94fc336..034adf7 100644
+--- a/src/Services/ShoppingCart.API/Features/Carts/UpsertCart.cs
++++ b/src/Services/ShoppingCart.API/Features/Carts/UpsertCart.cs
+@@ -147,7 +147,7 @@ public class UpsertCart
+         private async Task AddOrIncrementLineAsync(CartHeader cartHeader, Command request, CancellationToken cancellationToken)
+         {
+             var existingDetails = await dbContext.CartDetails
+-                .FirstOrDefaultAsync(d => d.CartHeaderId == cartHeader.Id && d.ProductId == request.Cart.ProductId, cancellationToken);
++                .FirstOrDefaultAsync(d => d.ProductId == request.Cart.ProductId, cancellationToken);
+ 
+             if (existingDetails == null)
+             {

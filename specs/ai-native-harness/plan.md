@@ -1,6 +1,6 @@
 # AI-Native Harness Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** work this plan task by task with the `tdd` skill. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give Claude Code and GitHub Copilot one canonical, token-lean set of rules, skills and agents. Fact-check the AI-written guidance in CI, adopt agentic-devkit specs, and measure each skill's value against a no-skill baseline.
 

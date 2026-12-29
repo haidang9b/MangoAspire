@@ -1,6 +1,6 @@
 # Low-stock view and store settings: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** work this plan task by task with the `tdd` skill. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** An admin-only bar chart of every product's stock that marks products below a store-wide
 reorder threshold with an icon and a text label, plus a settings page backed by a typed key/value
