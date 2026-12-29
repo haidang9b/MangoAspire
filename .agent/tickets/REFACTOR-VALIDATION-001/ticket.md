@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-VALIDATION-001
 kind: refactor
-status: awaiting_approval
+status: in_progress
 priority: normal
 createdUtc: 2026-12-29T12:32:55Z
-updatedUtc: 2026-12-29T12:45:36Z
+updatedUtc: 2026-12-29T12:54:03Z
 completedUtc: null
 tags: [validation, mediator, resultmodel, eventbus, routes]
 ---
@@ -95,12 +95,18 @@ this ticket needs no spec.
   - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`
 
+- [ ] **Step 5 — Return every validation error (added 2026-12-29)**
+  - [x] Write `specs/validation-error-details/`
+  - [x] Spec approved by the user (2026-12-29)
+  - [ ] Implement test first and tick the ACs with evidence
+  - [ ] Update `docs/api/endpoints.md`, then commit and push to PR #89
+
 ## Links
 - Branch: `refactor/REFACTOR-VALIDATION-001-validation-results`
 - Commits:
-- PRs:
+- PRs: #89
 - Files:
-- Docs:
+- Docs: `specs/validation-error-details/` (Step 5 changes the 400 body)
 - Memory:
 
 ## Decisions
@@ -137,3 +143,5 @@ this ticket needs no spec.
 - Full rebuild: 104 distinct warnings before and after, none new. `dotnet format` is clean for the changed
   files; the solution-wide check still fails on files this ticket doesn't touch.
 - Not run: the AppHost, the e2e suite and the `add-feature-slice` skill evals.
+- The user asked for the failed fields to be readable, not only logged. Step 5 adds them to the result and
+  to the 400, in `validationErrors` rather than `data`. This changes the API response, so it has a spec.
