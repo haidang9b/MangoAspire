@@ -1,11 +1,11 @@
 ---
 id: CI-GATE-001
 kind: chore
-status: in_progress
+status: completed
 priority: high
 createdUtc: 2026-12-29T13:30:00Z
-updatedUtc: 2026-12-29T15:30:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T14:25:00Z
+completedUtc: 2026-12-29T14:25:00Z
 tags: [ci, lint, architecture-tests, harness]
 ---
 
@@ -71,16 +71,16 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
     failed; `-Check` OK; format, SPA lint and build, e2e type-check exit 0; e2e 119 passed, 2 failed as
     on master
   - [x] Zero compiler warnings (fix-warnings), if code changed: no new ones, 153 before and after
-- [ ] **Step 4 — Documentation, memory and completion**
+- [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable: the audit backlog item says what is done and what is left
   - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
-  - [ ] Merge the second PR; then `completed`
+  - [x] Merge the second PR; then `completed`
 
 ## Links
 - Branch: `chore/CI-GATE-001-enforced-guardrails`, then `chore/CI-GATE-001-spa-lint-rules`
 - Commits: 57322e4, 09ad70d, a1426d0, 23de157
-- PRs: #91 (CI checks and architecture tests, merged 2026-12-29); the second PR has the rest
+- PRs: #91 (CI checks and architecture tests, merged 2026-12-29); #93 (SPA lint rules, e2e README check, comments, merged 2026-12-29)
 - Files: `.github/workflows/build.yml`, `tests/Mango.Architecture.Tests/`,
   `src/UI/mango-ui/eslint.config.js`, `scripts/harness/AgentHarness.psm1`
 - Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md`
@@ -132,3 +132,4 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
 - `pnpm --dir tests/e2e test` on Duende: 119 passed, 2 failed. The two failures are the same with
   master's SPA code (see Follow-ups). Two new tests in `spa-code-quality.spec.ts` cover the chat history
   and cart reloads; both failed with the behaviour broken on purpose.
+- #93 merged (`55eefa3`); ticket completed. The advisories that block the audit gate are SEC-DEPS-005.
