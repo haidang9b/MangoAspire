@@ -1,8 +1,8 @@
 # Add-to-cart toast
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-29
 
 ## Problem
 On the product details page, **Add to Cart** gives no feedback. The button reads "Loading…" while the
