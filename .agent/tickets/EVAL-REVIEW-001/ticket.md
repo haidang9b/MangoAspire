@@ -1,11 +1,11 @@
 ---
 id: EVAL-REVIEW-001
 kind: chore
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-26T00:00:00Z
-updatedUtc: 2026-12-27T00:00:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-26T17:12:06Z
 tags: [evals, skills, code-review]
 ---
 
@@ -61,7 +61,7 @@ Fixtures go stale as the code changes. Six buggy cases count as Critical only un
 ## Links
 - Branch: chore/EVAL-REVIEW-001-code-review-evals
 - Commits: `0a6c67b` (recreated patches), `0bb4fe6` (runner, cases, docs)
-- PRs:
+- PRs: #87 (squash merge `1442e78`)
 - Files: `tests/skill-evals/code-review/`
 - Docs: `.agent/tools/skill-evals.md`
 - Memory:
@@ -102,3 +102,6 @@ Fixtures go stale as the code changes. Six buggy cases count as Critical only un
 - Wrote the 30 cases and checked that each applies, builds and passes the existing tests.
 ### 2026-12-27
 - Corrected case 34 and reran its two reviews. The runner now reruns only the cases that were edited.
+
+### 2026-12-29
+- #87 merged on 2026-12-27 as `1442e78`. Ticket completed. The open question (harder buggy cases) is an idea for later, not part of this ticket.

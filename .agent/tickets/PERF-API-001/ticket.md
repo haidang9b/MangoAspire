@@ -1,11 +1,11 @@
 ---
 id: PERF-API-001
 kind: chore
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-10T13:31:00Z
-updatedUtc: 2026-12-10T14:21:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-10T16:21:52Z
 tags: [performance, ef-core, migrations, rabbitmq, outbox, openiddict, logging]
 ---
 
@@ -106,7 +106,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
   SaveAsync), `7fea5a1` (4, prefetch + routing map), `c925fee` (6, coupon index), `9077728` (7,
   OpenIddict pruning), `13e7200` (8, log volume), `a943075` (AC-8 test name kept), `1f7450b`
   (docs, memory, ticket close-out)
-- PRs: none (the lead opens it)
+- PRs: #81 (squash merge `9a5be62`)
 - Files: `src/Services/ShoppingCart.API/Features/Carts/{ApplyCoupon.cs,Checkout/CheckoutDto.cs}`,
   `src/Services/Mango.Orchestrators/{Data/SagaDbContext.cs,Repositories/SagaRepository.cs}`,
   `src/EventBus.RabbitMQ/{EventBusOptions.cs,RabbitMQEventBus.cs}`,
@@ -254,3 +254,7 @@ MangoAspire.sln`, `dotnet format --verify-no-changes MangoAspire.sln`,
 - Lead checks passed (worktree at `4632863`): e2e 81/81 under both Duende and OpenIddict, no new
   dead letters, and every new index used as planned (Step 3 evidence). Status `awaiting_approval`:
   only the PR and merge remain (the lead opens the PR).
+
+### 2026-12-29
+- #81 merged on 2026-12-10 as `9a5be62`. Ticket completed. The dead-letter follow-up is still in the code: `HandleDeadLetterMessageAsync` has no
+  try/catch. This ticket is the only place it is recorded.

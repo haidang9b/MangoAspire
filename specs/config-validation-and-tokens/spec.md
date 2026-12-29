@@ -1,6 +1,6 @@
 # Validate configuration at startup; pass the cancellation token through
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan
 **Last updated:** 2026-12-06 (approved by the lead with three changes: HTTP routes and outbound
 Refit calls in scope, AC-21 … AC-25; `AIAgent` keys required only with evidence; nested validation

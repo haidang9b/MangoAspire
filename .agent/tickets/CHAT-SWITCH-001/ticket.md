@@ -1,11 +1,11 @@
 ---
 id: CHAT-SWITCH-001
 kind: feature
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-10T22:00:00Z
-updatedUtc: 2026-12-10T22:30:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-11T02:28:10Z
 tags: [chat-agent, settings, data-sync, mango-ui, mango-web, ai-cost]
 ---
 
@@ -73,7 +73,7 @@ See `specs/chat-switch/spec.md` → Design.
 ## Links
 - Branch: `feat/CHAT-SWITCH-001-chat-switch` (REFACTOR-CDC-001 merged in, then master after #84)
 - Commits: `a1166c6` `72eacd2` (spec), `ce4bb3e` (plan), `b81fb27` (settings source), `07970d0` (replica, availability), `ec59733` `b5955ef` (enforcement), `0801e9c` `d819468` (mango-ui), `045748b` (Mango.Web), `1035488` (docs, e2e), `8ac59dc` `624563a` `73abf5e` `a35944c` (final fix wave), `dd815a7` (low-stock e2e scope)
-- PRs:
+- PRs: #86 (squash merge `caa5235`)
 - Files: `src/Services/Products.API` (setting, `SettingData` sync), `src/Shared/Mango.Events/Settings/`,
   `src/Services/ChatAgent.App` (`StoreSetting`, `IChatAvailability`, `ChatAvailabilityFilter`, status route,
   backfill pause), `src/UI/mango-ui` (`ChatPopup`, `api/chat.ts`), `src/UI/Mango.Web` widget,
@@ -108,3 +108,6 @@ See `specs/chat-switch/spec.md` → Design.
 - Lead verification: full test 1143 passed; warnings at baseline; format and `-Check` clean; e2e
   Duende 115 + re-run 28 (4 low-stock selector fixes) and OpenIddict 119; manual AC-2 (~0.4 s sync),
   AC-3, AC-11, AC-12. All ACs ticked. Status awaiting_approval.
+
+### 2026-12-29
+- #86 merged on 2026-12-11 as `caa5235`. Every AC is ticked. Ticket completed, spec shipped.

@@ -1,8 +1,8 @@
 # Generic data sync through integration events (replace Debezium CDC)
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-29
 
 ## Problem
 
