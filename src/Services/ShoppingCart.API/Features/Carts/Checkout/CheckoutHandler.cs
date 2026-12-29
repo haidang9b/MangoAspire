@@ -12,7 +12,7 @@ using System.Text.Json;
 
 namespace ShoppingCart.API.Features.Carts.Checkout;
 
-public class CheckoutHandler(
+internal class CheckoutHandler(
         ShoppingCartDbContext dbContext,
         ICouponsApi couponsApi,
         IOutbox outbox,

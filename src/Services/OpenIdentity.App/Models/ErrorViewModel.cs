@@ -1,4 +1,4 @@
-namespace OpenIdentity.App.Models;
+﻿namespace OpenIdentity.App.Models;
 
 public class ErrorViewModel
 {

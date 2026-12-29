@@ -41,6 +41,8 @@ Dual identity providers (Duende IdentityServer via `Identity.API`, OpenIddict vi
 - `tests/EventBus.RabbitMQ.Tests/`: the shared RabbitMQ event bus (consumer telemetry, publisher
   confirms and retries).
 - `tests/Mango.Infrastructure.Tests/`: shared infrastructure (the outbox), EF InMemory.
+- `tests/Mango.Architecture.Tests/`: the guardrails as tests, over every project in `src/Services/`.
+  A new deliberate repository goes in its `AllowedRepositories` as well as in the list below.
 
 All use xUnit + Moq + Shouldly.
 
