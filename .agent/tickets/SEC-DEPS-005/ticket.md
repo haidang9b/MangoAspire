@@ -1,11 +1,11 @@
 ---
 id: SEC-DEPS-005
 kind: security
-status: in_progress
+status: completed
 priority: high
 createdUtc: 2026-12-29T14:25:00Z
-updatedUtc: 2026-12-29T16:03:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T16:15:00Z
+completedUtc: 2026-12-29T16:15:00Z
 tags: [security, dependencies, nuget, dotnet-runtime]
 ---
 
@@ -62,16 +62,16 @@ patches, and a runtime check. Out: `axios` (#92), the CI audit gate, SEC-DEPS-00
   - [x] Security check clean (scan/audit shows no new findings): 31 of 31 projects, and `pnpm audit` clean
   - [x] Zero compiler warnings (fix-warnings), if code changed: none new, 153 → 99
   - [x] No Critical review findings (code-review): own pass over the diff, which has no code
-- [ ] **Step 4 — Documentation, memory and completion**
+- [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable: the audit backlog says the audit gate is unblocked
   - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
-  - [ ] Merge the PR; then `completed`
+  - [x] Merge the PR; then `completed`
 
 ## Links
 - Branch: `fix/SEC-DEPS-005-december-advisories` (from `origin/master` at `5230d7a`)
 - Commits:
-- PRs:
+- PRs: #94 (squash `aef334b`, merged 2026-12-29)
 - Files: Directory.Packages.props, src/Shared/Mango.Infrastructure/Mango.Infrastructure.csproj, src/Mango.AppHost/Mango.AppHost.csproj
 - Docs: `specs/dependency-advisories-2026-12/`
 - Memory: `.agent/memory/stack.md`, `.agent/memory/ops/commands.md`
@@ -100,3 +100,4 @@ patches, and a runtime check. Out: `axios` (#92), the CI audit gate, SEC-DEPS-00
 - Spec written, then approved by the user.
 - Pins applied. Scan clean, 0 new warnings, 1,309 .NET tests passed. e2e: Duende 119 passed and the two
   `cart-toast` failures `master` has; OpenIddict 15 passed. Evidence per criterion is in the spec.
+- #94 merged (`aef334b`); ticket completed.

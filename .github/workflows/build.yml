@@ -134,6 +134,36 @@ jobs:
       - name: Type-check
         run: pnpm typecheck
 
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+
+      - name: NuGet
+        # Restore audits direct and transitive packages but only warns, so turn the warnings that
+        # matter into errors: NU1903 is a high advisory and NU1904 a critical one. NU1900 means the
+        # advisory data could not be read, so nothing was checked.
+        run: dotnet restore MangoAspire.sln "-warnaserror:NU1900,NU1903,NU1904"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        if: ${{ !cancelled() }}
+        with:
+          version: 9
+
+      - name: SPA
+        # Only what ships to the browser. Reads the lockfile, so no install is needed.
+        if: ${{ !cancelled() }}
+        working-directory: src/UI/mango-ui
+        run: pnpm audit --prod --audit-level high
+
   harness:
     name: Agent harness
     runs-on: ubuntu-latest

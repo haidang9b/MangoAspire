@@ -47,9 +47,15 @@ The dev machine is **Windows 11 + PowerShell**. Helper scripts in `scripts/` are
 
 ## Dependency security scan
 
+- **CI gate (CI-GATE-002):** the `Dependency audit` job fails on a high or critical advisory in any NuGet
+  package or in the SPA's production packages. Run it locally with
+  `dotnet restore MangoAspire.sln "-warnaserror:NU1900,NU1903,NU1904"` and
+  `pnpm --dir src/UI/mango-ui audit --prod --audit-level high`. Fix it with a bump. To accept a residual,
+  document it in the domain memory, then name that one advisory: `<NuGetAuditSuppress Include="<advisory
+  URL>" />` in `Directory.Packages.props`, or `pnpm.auditConfig.ignoreGhsas` in the SPA's `package.json`.
 - NuGet (authoritative, includes transitives and SDK auto-references like the Aspire dashboard):
   `dotnet list MangoAspire.sln package --vulnerable --include-transitive`. Restore also surfaces
-  these as `NU1902`–`NU1904` warnings, which do not fail the build.
+  these as `NU1902`–`NU1904` warnings, which fail only the CI gate above.
 - **A clean NuGet scan does not cover the .NET runtime.** On .NET 10 and later, packages such as
   `Microsoft.Bcl.Cryptography` mostly forward to it, so also check `dotnet --list-runtimes` against the
   fixed version in the advisory. CI takes the newest 11.0.x. The Dockerfiles use floating `11.0-alpine`
