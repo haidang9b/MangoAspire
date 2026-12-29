@@ -67,6 +67,9 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   Products.API rejects markup. Legacy markup is stripped with `DOMParser`, whose documents are
   inert; `innerHTML` on a detached element still loads `<img>` and fires `onerror`.
   `eslint.config.js` fails lint on any `dangerouslySetInnerHTML` (core `no-restricted-syntax`).
+- `eslint.config.js` also bans zero-delay `setTimeout`, importing axios outside `api/`, and effects in
+  `pages/` (CI-GATE-001). In flat config a later block replaces a rule's whole option list, so the
+  `pages/` block repeats the axios ban.
 
 ## Auth tokens (SEC-SPA-001)
 

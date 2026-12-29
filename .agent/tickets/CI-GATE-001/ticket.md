@@ -4,7 +4,7 @@ kind: chore
 status: in_progress
 priority: high
 createdUtc: 2026-12-29T13:30:00Z
-updatedUtc: 2026-12-29T14:20:00Z
+updatedUtc: 2026-12-29T15:30:00Z
 completedUtc: null
 tags: [ci, lint, architecture-tests, harness]
 ---
@@ -57,29 +57,35 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
   - [x] Define goal and scope
   - [x] Write the plan above
   - [x] Plan approved by the user: 2026-12-29, after the review that proposed it
-- [ ] **Step 2 — Execute**
+- [x] **Step 2 — Execute**
   - [x] CI checks: `lint` in the frontend job, new `format` and `e2e-types` jobs, 16 files reformatted
   - [x] Architecture tests: 8 tests; `CheckoutHandler` made internal, two xUnit assertions replaced
-  - [ ] SPA lint rules
-  - [ ] e2e README check
-  - [ ] Stale comments: `UpsertCart.cs`, `GuardOptions.cs`, `EmbeddingBackfillService.cs`,
+  - [x] SPA lint rules: no zero-delay `setTimeout`, axios only in `api/`, no effects in `pages/`; fixed
+    with `readApiError`, `useFreshCart` and a chat history load on click
+  - [x] e2e README check: new `E2e` lint category with 5 Pester tests; four missing specs added
+  - [x] Stale comments: `UpsertCart.cs`, `GuardOptions.cs`, `EmbeddingBackfillService.cs`,
     `RelevanceGuard.cs`, `ProductSummaryDto.cs`; commented-out code in `AppHost.cs`,
     `CreateProduct.cs`, `UpdateProduct.cs`
-- [ ] **Step 3 — Verification**
-  - [ ] Affected build/lint/tests passing
-  - [ ] Zero compiler warnings (fix-warnings), if code changed
+- [x] **Step 3 — Verification**
+  - [x] Affected build/lint/tests passing: `dotnet test` 1,309 passed, 0 failed; Pester 299 passed, 0
+    failed; `-Check` OK; format, SPA lint and build, e2e type-check exit 0; e2e 119 passed, 2 failed as
+    on master
+  - [x] Zero compiler warnings (fix-warnings), if code changed: no new ones, 153 before and after
 - [ ] **Step 4 — Documentation, memory and completion**
-  - [ ] Sync `/docs`, if applicable: mark the audit backlog item
-  - [ ] Conventional commit created
-  - [ ] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [x] Sync `/docs`, if applicable: the audit backlog item says what is done and what is left
+  - [x] Conventional commit created
+  - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
+  - [ ] Merge the second PR; then `completed`
 
 ## Links
-- Branch: `chore/CI-GATE-001-enforced-guardrails`
+- Branch: `chore/CI-GATE-001-enforced-guardrails`, then `chore/CI-GATE-001-spa-lint-rules`
 - Commits: 57322e4, 09ad70d, a1426d0, 23de157
-- PRs: #91 (CI checks and architecture tests)
-- Files: `.github/workflows/build.yml`, `tests/Mango.Architecture.Tests/`
+- PRs: #91 (CI checks and architecture tests, merged 2026-12-29); the second PR has the rest
+- Files: `.github/workflows/build.yml`, `tests/Mango.Architecture.Tests/`,
+  `src/UI/mango-ui/eslint.config.js`, `scripts/harness/AgentHarness.psm1`
 - Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md`
-- Memory: `.agent/memory/architecture.md`, `.agent/memory/ops/commands.md`
+- Memory: `.agent/memory/architecture.md`, `.agent/memory/ops/commands.md`,
+  `.agent/memory/domains/frontend-spa.md`
 
 ## Decisions
 - **Plain reflection, no architecture-test package.** The rules are simple type queries, and a package
@@ -96,6 +102,8 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
 - `-Check` fails locally on Windows PowerShell 5.1 while a worktree with `node_modules` sits under
   `.claude/worktrees/`: the scan of `.claude/` meets paths over 260 characters.
 
+- A pipe or a later command hides Playwright's exit code. Read the "N failed" line, not the shell's 0.
+
 ## Open Questions
 ## Follow-ups
 - **Audit gate.** `dotnet list MangoAspire.sln package --vulnerable --include-transitive` reports a
@@ -103,6 +111,9 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
   moderate one (`Microsoft.AspNetCore.Identity.EntityFrameworkCore` 10.0.15, GHSA-47j5-f64q-w7xc). Fix
   them in a `security` ticket first, or the gate is red from day one.
 - **Nightly e2e run** that starts the AppHost.
+- **Two `cart-toast.spec.ts` tests fail on master too** ("stacks at most three toasts", "keeps each
+  toast on its own timer"): the toast covers Add to Cart at 1280x720 when the first product in stock
+  has a short page. It is the open point in CART-TOAST-001, and shoppers can meet it as well.
 - **`DateTime.Now`** in `CreateOrder.cs` and the timestamp switch in `OrdersDbContext.cs`: a `bug`
   ticket, then a ban on the API.
 
@@ -116,3 +127,8 @@ Step 3 changes running code, so it also needs `pnpm --dir tests/e2e test` agains
 - `dotnet test`: 1,309 passed, 0 failed across 11 projects. `dotnet build`: 0 errors, 153 warnings.
   `dotnet format --verify-no-changes`, SPA lint and e2e type-check exit 0.
 - PR #91 opened. Every check passed, including the first Linux runs of `format` and `e2e-types`.
+- #91 merged. Second branch: each lint rule and the `E2e` check first caught today's code (7 lint
+  errors, 4 README findings), then passed after the fixes.
+- `pnpm --dir tests/e2e test` on Duende: 119 passed, 2 failed. The two failures are the same with
+  master's SPA code (see Follow-ups). Two new tests in `spa-code-quality.spec.ts` cover the chat history
+  and cart reloads; both failed with the behaviour broken on purpose.
