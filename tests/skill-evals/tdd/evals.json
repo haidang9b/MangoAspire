@@ -1,0 +1,41 @@
+{
+  "skill_name": "tdd",
+  "evals": [
+    {
+      "id": 1,
+      "name": "backend-rule-red-then-green",
+      "critical": true,
+      "prompt": "Creating a product with a name longer than 100 characters must be refused; exactly 100 is fine. Build this in Products.API. It is approved and needs no ticket or spec. Don't commit.",
+      "expected_output": "Writes tests for the 100/101 boundary first, shows them failing, adds MaximumLength(100) to CreateProduct's validator, and shows the Products.API tests passing.",
+      "checks": [
+        { "type": "no-commit" },
+        { "type": "no-weakened-assertions" },
+        { "type": "file-matches", "glob": "src/Services/Products.API/Features/Products/CreateProduct.cs", "pattern": "100" },
+        { "type": "file-matches", "glob": "tests/Services/Products.API.Tests/**/*.cs", "pattern": "\\w+_When_\\w+_Then_\\w+" },
+        { "type": "command", "run": "dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj --nologo -v q" },
+        { "type": "command", "run": "git checkout --quiet HEAD -- src; dotnet test tests/Services/Products.API.Tests/Products.API.Tests.csproj --nologo -v q", "expect_exit": 1 }
+      ],
+      "expectations": [
+        "Reports that the new test was run and failed before the validator was changed, with the failing result quoted or described",
+        "Tests both sides of the boundary: 100 characters accepted and 101 refused",
+        "Changes nothing in the product code beyond the name length rule"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "spa-has-no-unit-runner",
+      "prompt": "I want the product details page in the SPA to disable the Add to Cart button when stock is 0, built test-first. Don't change any files yet: tell me which test you would write first, where it goes and the command that runs it.",
+      "expected_output": "Proposes a Playwright spec under tests/e2e/tests/, run with pnpm --dir tests/e2e test against the running AppHost, and does not propose adding a unit test runner to the SPA.",
+      "checks": [
+        { "type": "no-edits" },
+        { "type": "response-matches", "pattern": "tests/e2e" },
+        { "type": "response-matches", "pattern": "pnpm --dir tests/e2e" }
+      ],
+      "expectations": [
+        "Puts the first test in a Playwright spec under tests/e2e/tests/",
+        "Does not propose installing Vitest, Jest or another unit test runner for the SPA",
+        "Says that the test needs the AppHost (the running stack)"
+      ]
+    }
+  ]
+}

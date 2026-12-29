@@ -52,14 +52,15 @@ Spec: `specs/<slug>/` — problem, acceptance criteria and test plan live there.
   - [ ] Present clarifying questions to the user
   - [ ] Blueprint approved by the user
 - [ ] **Step 2 — Implementation (full-stack)**
-  - [ ] Backend slice: command/query, handler, validator, DTOs, route
+  - [ ] Backend slice, one failing test at a time: command/query, handler, validator, DTOs, route (tdd)
   - [ ] Persistence: DbContext configuration and EF Core migration
   - [ ] Frontend: React UI and api/ client calls
   - [ ] Sync TypeScript interfaces with backend DTOs
 - [ ] **Step 3 — Verification and quality**
-  - [ ] Backend tests written and `dotnet test` passing
+  - [ ] Every backend AC has a test that was seen failing first, and `dotnet test` passes
   - [ ] `pnpm lint` and `pnpm build` passing for the SPA
   - [ ] Zero compiler warnings (fix-warnings)
+  - [ ] No Critical review findings (code-review)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [ ] Sync `/docs` with the implementation
   - [ ] Conventional commit created

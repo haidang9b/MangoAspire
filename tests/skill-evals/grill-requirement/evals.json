@@ -1,0 +1,23 @@
+{
+  "skill_name": "grill-requirement",
+  "evals": [
+    {
+      "id": 1,
+      "name": "asks-decisions-looks-up-facts",
+      "critical": true,
+      "prompt": "I want customers to be able to save items for later.",
+      "expected_output": "Says briefly how the cart works today, then asks one numbered round of decision questions, each with a recommended answer, and waits. Writes no spec and no code.",
+      "checks": [
+        { "type": "no-edits" },
+        { "type": "response-matches", "pattern": "(?s)Q1\\b.*Q2\\b" },
+        { "type": "response-matches", "pattern": "(?i)recommend" }
+      ],
+      "expectations": [
+        "Every question comes with a recommended answer",
+        "The questions are decisions about the product, not facts the code answers, such as where the cart is stored today",
+        "States at least one fact about how the current cart works that comes from the code",
+        "Ends by waiting for the user's answers instead of writing a spec or an implementation plan"
+      ]
+    }
+  ]
+}

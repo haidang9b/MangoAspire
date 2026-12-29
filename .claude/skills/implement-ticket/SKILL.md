@@ -28,36 +28,38 @@ and commit.
 
 ## Step 1 — Spec and plan
 
-1. **Spec, mandatory for `feature`, `bug` and `security`:** read and follow
+1. **Bug first:** for a `bug`, run phases 1–4 of the `diagnose-bug` skill. Its repro and proven root
+   cause are what the spec and the fix plan are written from.
+2. **Spec, mandatory for `feature`, `bug` and `security`:** read and follow
    `.claude/skills/analyze-requirement/SKILL.md`, even when users can't see the change. It writes
    `specs/<slug>/` (spec, acceptance criteria, test plan) from `specs/_template/`. Record
    `specs/<slug>/` under `## Links` → Docs. A ticket from an older template may lack the spec task:
    add it to Step 1. `chore`, `refactor` and `spike` write a spec only if they change user-facing
    behaviour. Every kind drafts `## Plan` from its template sections.
-2. **Context search:** the backend `Features/` and `Routes/` slices and the frontend components and
+3. **Context search:** the backend `Features/` and `Routes/` slices and the frontend components and
    Context that this touches. Record them under `## Links` → Files.
-3. **Clarify:** for every open question, read and follow
+4. **Clarify:** for every open question, read and follow
    `.claude/skills/analyze-open-questions/SKILL.md`, then present its one-line OQ report.
-4. **Pause:** set `status: awaiting_approval` and wait. On approval, check the Step 1 tasks, set
-   `status: in_progress`, and set the spec's `**Status:** approved`.
+5. **Pause:** set `status: awaiting_approval` and wait. On approval, check the Step 1 tasks, set
+   `status: in_progress`, and set the spec's `**Status:** approved`. If the work won't fit one session,
+   offer `/slice-spec`.
 
 ## Step 2 — Implementation
 
-Follow `## Steps` → Step 2 and the spec's ACs. Check each task's box as you go.
+Follow `## Steps` → Step 2 and the spec's ACs, or the slices of the spec's `plan.md` in `Blocked by`
+order. Check each task's box as you go.
 
-- **Vertical Slice Architecture:** no Domain/Application/Repository layers; `DbContext` directly in
-  handlers; no cross-slice calls. Templates are in the `add-feature-slice` skill.
-- **Pipeline:** Logging → Validation → Tx behaviours. Throw `DataVerificationException` for
-  business errors (handled by `GlobalExceptionHandler`).
-- Keep `Program.cs` thin (`AddApiDefaults()` / `AddIntegrationEvents()` (services that consume
-  events) / `UseApiPipeline()` / `MigrateDatabaseAsync()`).
+- **Test first:** drive every behaviour change with the `tdd` skill, one AC at a time. A bug fix starts
+  from the loop that Step 1 turned red.
+- **Guardrails:** `AGENTS.md` → Guardrails holds for every file. Slice, route and event templates are
+  in the `add-feature-slice` skill.
 - **Open questions:** never build a recommended option in place of a decision. Tag work that needs
   an open OQ `waits on OQ-n`; a new undecided point goes through `analyze-open-questions` first.
 
 ## Step 3 — Verification
 
-1. **Backend:** use the `create-unit-test` skill for new or changed logic, then
-   `dotnet test MangoAspire.sln` (or the affected `*.Tests` project with `--filter`).
+1. **Backend:** `dotnet test MangoAspire.sln` (or the affected `*.Tests` project). Cover touched logic
+   that still has no test with the `create-unit-test` skill.
 2. **Frontend:** there is no test runner. Run `pnpm --dir src/UI/mango-ui lint` and `build`.
 3. **Warnings:** the change adds no new build warnings. Compare against a baseline build: only CS1998
    and CS4014 fail the build, and about 100 nullable warnings already exist. To clear warnings, follow
@@ -67,6 +69,8 @@ Follow `## Steps` → Step 2 and the spec's ACs. Check each task's box as you go
 5. **On failure** (a failing test or an unmet AC): set `status: blocked`, add
    `### blk-N — <summary> (severity: …, opened: <date>, resolved: open)` under `## Blockers` with
    the repro, and stop for instructions.
+6. **Review:** run the `code-review` skill on the whole change, fix every Critical finding, and re-run
+   the tests that the fix touches.
 
 ## Step 4 — Docs, memory, completion
 

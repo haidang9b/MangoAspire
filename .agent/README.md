@@ -11,7 +11,7 @@ and shared; nothing here is machine-local.
 | `AGENTS.md` | Always-on cross-tool index: commands, guardrails, pointers (≤ 4 KB) | every session (Claude via `CLAUDE.md`, Copilot directly) | humans |
 | `CLAUDE.md` | `@AGENTS.md` + Claude-only notes (≤ 1 KB) | every Claude session | humans |
 | `.claude/rules/` | **Normative**, path-scoped conventions (`paths:`) | when a matching file is read or edited | humans |
-| `.claude/skills/` | Skills: 5 model-invocable, 5 user-only workflows | description at start; body on use | humans |
+| `.claude/skills/` | Skills: 8 model-invocable, 7 user-only workflows. Four are adapted from an MIT-licensed set (`.claude/skills/THIRD-PARTY-NOTICES.md`) | description at start; body on use | humans |
 | `.claude/agents/` | Subagents (thin, point at their skill) | when spawned | humans |
 | `.github/instructions/`, `.github/agents/` | **Generated** Copilot mirror of rules and agents | by Copilot | `scripts/sync-agent-harness.ps1` |
 | `specs/<slug>/` | Feature, bug or security contract: spec, acceptance criteria, test plan (agentic-devkit format) | on demand | agent + humans |

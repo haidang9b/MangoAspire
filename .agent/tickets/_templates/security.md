@@ -46,11 +46,13 @@ Spec: `specs/<slug>/` — the threat, the acceptance criteria and the test plan 
   - [ ] Write the plan above
   - [ ] Plan approved by the user
 - [ ] **Step 2 — Execute**
+  - [ ] Write a test that shows the weakness, where one can (tdd)
   - [ ] Carry out the planned changes
 - [ ] **Step 3 — Verification**
   - [ ] Affected build/lint/tests passing
   - [ ] Security check clean (scan/audit shows no new findings)
   - [ ] Zero compiler warnings (fix-warnings), if code changed
+  - [ ] No Critical review findings (code-review)
 - [ ] **Step 4 — Documentation, memory and completion**
   - [ ] Sync `/docs`, if applicable
   - [ ] Conventional commit created
