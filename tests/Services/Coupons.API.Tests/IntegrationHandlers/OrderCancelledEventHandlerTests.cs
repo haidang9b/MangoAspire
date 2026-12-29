@@ -76,7 +76,7 @@ public class OrderCancelledEventHandlerTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _senderMock.Setup(s => s.SendAsync(It.IsAny<ReleaseCouponRedemption.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new OrderCancelledEventHandler(_senderMock.Object, NullLogger<OrderCancelledEventHandler>.Instance);
 
         // Act

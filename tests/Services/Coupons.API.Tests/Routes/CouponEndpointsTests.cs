@@ -37,7 +37,7 @@ public class CouponEndpointsTests
     }
 
     [Fact]
-    public async Task MapCouponEndpoints_When_CreatingACouponWithoutACode_Then_Answers400WithTheValidationError()
+    public async Task MapCouponEndpoints_When_CreatingACouponWithTwoInvalidFields_Then_Answers400WithBothErrors()
     {
         // Arrange - REFACTOR-VALIDATION-001: the service's own pipeline and validators, because the route
         // builds its Location header from the code, which here is null. Validation stops the command
@@ -49,7 +49,7 @@ public class CouponEndpointsTests
         app.MapCouponEndpoints();
         await using var scope = app.Services.CreateAsyncScope();
 
-        var body = Encoding.UTF8.GetBytes("""{"code":null,"discountAmount":10}""");
+        var body = Encoding.UTF8.GetBytes("""{"code":null,"discountAmount":0}""");
         var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         httpContext.Request.Method = HttpMethods.Post;
         httpContext.Request.ContentType = "application/json";
@@ -65,7 +65,10 @@ public class CouponEndpointsTests
         httpContext.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
         httpContext.Response.Body.Position = 0;
         (await new StreamReader(httpContext.Response.Body).ReadToEndAsync())
-            .ShouldBe("""{"data":"","isError":true,"errorMessage":"'Code' must not be empty."}""");
+            .ShouldBe(
+                """{"data":"","isError":true,"errorMessage":"'Code' must not be empty.","validationErrors":[""" +
+                """{"field":"code","message":"'Code' must not be empty."},""" +
+                """{"field":"discountAmount","message":"'Discount Amount' must be greater than '0'."}]}""");
     }
 
     /// <summary>DefaultHttpContext says a request has no body unless a server feature says otherwise.</summary>

@@ -87,7 +87,7 @@ public class CreatePaymentCommandHandlerTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _senderMock.Setup(s => s.SendAsync(It.IsAny<ProcessPayment.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new CreatePaymentCommandHandler(_senderMock.Object, NullLogger<CreatePaymentCommandHandler>.Instance);
 
         // Act

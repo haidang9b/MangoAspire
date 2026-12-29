@@ -1,10 +1,10 @@
 ---
 id: REFACTOR-VALIDATION-001
 kind: refactor
-status: in_progress
+status: awaiting_approval
 priority: normal
 createdUtc: 2026-12-29T12:32:55Z
-updatedUtc: 2026-12-29T12:54:03Z
+updatedUtc: 2026-12-29T12:59:33Z
 completedUtc: null
 tags: [validation, mediator, resultmodel, eventbus, routes]
 ---
@@ -95,11 +95,11 @@ this ticket needs no spec.
   - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`
 
-- [ ] **Step 5 — Return every validation error (added 2026-12-29)**
+- [x] **Step 5 — Return every validation error (added 2026-12-29)**
   - [x] Write `specs/validation-error-details/`
   - [x] Spec approved by the user (2026-12-29)
-  - [ ] Implement test first and tick the ACs with evidence
-  - [ ] Update `docs/api/endpoints.md`, then commit and push to PR #89
+  - [x] Implement test first and tick the ACs with evidence
+  - [x] Update `docs/api/endpoints.md`, then commit and push to PR #89
 
 ## Links
 - Branch: `refactor/REFACTOR-VALIDATION-001-validation-results`
@@ -145,3 +145,8 @@ this ticket needs no spec.
 - Not run: the AppHost, the e2e suite and the `add-feature-slice` skill evals.
 - The user asked for the failed fields to be readable, not only logged. Step 5 adds them to the result and
   to the 400, in `validationErrors` rather than `data`. This changes the API response, so it has a spec.
+- Spec approved. The user then asked to fix the two points raised with it: `field` is now the full path the
+  client sent (AC-10), not only its last name, and `ThrowIfInvalid()` names fields and rules, because the
+  text it threw before could repeat a submitted value in logs, spans and dead-letter headers.
+- Red: 13 tests failed on their assertions. Green: 1,301 tests in 10 projects, no failures; no new warnings.
+- `ValidationErrors` replaced the `IsValidationError` flag. Not run: the AppHost and the e2e suite.

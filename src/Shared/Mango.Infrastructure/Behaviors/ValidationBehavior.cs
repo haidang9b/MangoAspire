@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Mango.Infrastructure.Behaviors;
 
 /// <summary>
-/// Runs the request's validators and, when a rule fails, returns a failed result (the first error)
+/// Runs the request's validators and, when a rule fails, returns a failed result with every error
 /// instead of calling the handler. Nothing is thrown, so this is the only place that logs the failure.
 /// </summary>
 public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
@@ -35,17 +35,21 @@ public class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TReques
         _logger.LogDebug("Validating command {CommandName}", request!.GetGenericTypeName());
 
         var validationResults = await Task.WhenAll(_validators.Select(v => v.ValidateAsync(context, cancellationToken)));
-        var failures = validationResults.SelectMany(r => r.Errors).Where(f => f != null).ToList();
+        var errors = validationResults
+            .SelectMany(r => r.Errors)
+            .Where(f => f != null)
+            .Select(f => new ValidationError(f.PropertyName, f.ErrorCode, f.ErrorMessage))
+            .ToList();
 
-        if (failures.Count != 0)
+        if (errors.Count != 0)
         {
-            // The field and the rule only, never the error message: some messages repeat the submitted
-            // value, which can be customer data.
+            // Joins ValidationError.ToString(), the field and the rule only: some messages repeat the
+            // submitted value, which can be customer data.
             _logger.LogWarning("Command {CommandName} failed validation: {FailedRules}",
                 typeof(TRequest).FullName,
-                string.Join(", ", failures.Select(f => $"{f.PropertyName}: {f.ErrorCode}")));
+                string.Join(", ", errors));
 
-            return TResponse.Invalid(failures[0].ErrorMessage);
+            return TResponse.Invalid(errors);
         }
 
         return await next();

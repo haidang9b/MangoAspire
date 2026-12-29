@@ -33,7 +33,7 @@ public static class CartEndpoints
                 {
                     Cart = addToCardDto
                 }, cancellationToken);
-                return result.ToHttpResult();
+                return result.ToHttpResult(bodyProperty: nameof(UpsertCart.Command.Cart));
             });
 
             group.MapPut("/", async (UpsertCart.Command command, ISender sender, CancellationToken cancellationToken) =>
@@ -69,7 +69,7 @@ public static class CartEndpoints
                 {
                     CheckoutRequestDto = command
                 }, CancellationToken.None);
-                return result.ToHttpResult();
+                return result.ToHttpResult(bodyProperty: nameof(CheckoutDto.CheckoutRequestDto));
             });
 
             return group;

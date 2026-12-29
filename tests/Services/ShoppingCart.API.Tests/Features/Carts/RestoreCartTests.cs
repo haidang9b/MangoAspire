@@ -287,7 +287,7 @@ public class RestoreCartTests
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         var sender = new Mock<ISender>();
         sender.Setup(s => s.SendAsync(It.IsAny<RestoreCart.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new CheckoutFailedEventHandler(sender.Object, NullLogger<CheckoutFailedEventHandler>.Instance);
 
         // Act

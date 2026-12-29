@@ -51,10 +51,11 @@ a dead-lettered message says less about why it was refused.
   reads Coupons.API's 400 as `ResultModel<string>`. With a list in `data` that read throws a
   `JsonException`, and the shopper loses the reason. With a separate field it works. Both were tried in a
   scratch program on 2026-12-29.
-- **`field` is the last name of the property path, in camelCase.** Two routes wrap the request body in a
-  command, so their validators report `CheckoutRequestDto.Email` and `Cart.Count` for what the client sent as
-  `email` and `count`. No validator today has two paths that end in the same name, and none validates the
-  items of a list. A future one that does needs a longer path.
+- **`field` is the full path the client sent, in camelCase,** such as `lines[1].quantity`. Two routes,
+  `POST /api/carts` and `POST /api/carts/checkout`, wrap the request body in a command, so their validators
+  report `Cart.Count` and `CheckoutRequestDto.Email` for what the client sent as `count` and `email`. Those
+  routes tell `ToHttpResult` which property holds the body, and it is left out. (The approved draft used
+  only the last name of the path; the user asked on 2026-12-29 to fix its limit with lists.)
 - **Messages go to the caller only.** Some repeat the submitted value ("You entered 7777"). The event bus
   writes a handler's exception text to logs, spans and dead-letter headers, so `ThrowIfInvalid()` uses
   field and rule names, as the Warning does.

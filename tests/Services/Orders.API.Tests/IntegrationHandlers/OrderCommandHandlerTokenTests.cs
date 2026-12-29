@@ -68,7 +68,7 @@ public class OrderCommandHandlerTokenTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _sender.Setup(s => s.SendAsync(It.IsAny<CreateOrder.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<Guid>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<Guid>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new CreateOrderCommandHandler(_sender.Object, NullLogger<CreateOrderCommandHandler>.Instance);
 
         // Act
@@ -90,7 +90,7 @@ public class OrderCommandHandlerTokenTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _sender.Setup(s => s.SendAsync(It.IsAny<CancelOrder.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new CancelOrderCommandHandler(_sender.Object, NullLogger<CancelOrderCommandHandler>.Instance);
 
         // Act
@@ -105,7 +105,7 @@ public class OrderCommandHandlerTokenTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _sender.Setup(s => s.SendAsync(It.IsAny<CompleteOrder.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new CompleteOrderCommandHandler(_sender.Object, NullLogger<CompleteOrderCommandHandler>.Instance);
 
         // Act

@@ -31,7 +31,6 @@ public class ValidationBehaviorTests
 
         // Assert
         result.IsError.ShouldBeTrue();
-        result.IsValidationError.ShouldBeTrue();
         result.ErrorMessage.ShouldBe("Name is required.");
         _handlerRan.ShouldBeFalse();
     }
@@ -48,7 +47,25 @@ public class ValidationBehaviorTests
         // Assert
         _handlerRan.ShouldBeTrue();
         result.IsError.ShouldBeFalse();
-        result.IsValidationError.ShouldBeFalse();
+        result.ValidationErrors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HandleAsync_When_AFieldBreaksTwoRules_Then_ReturnsEveryErrorInRuleOrder()
+    {
+        // Arrange
+        var command = new AddLineCommand { Name = "<bad name>", Quantity = 7777 };
+
+        // Act
+        var result = await _behavior.HandleAsync(command, RunHandler, CancellationToken.None);
+
+        // Assert
+        result.ValidationErrors.Select(e => (e.Property, e.Message)).ShouldBe(
+        [
+            ("Name", "Name is too long."),
+            ("Name", "Name must not contain markup."),
+            ("Quantity", "'Quantity' must be between 1 and 100. You entered 7777.")
+        ]);
     }
 
     [Fact]
@@ -99,7 +116,9 @@ public class ValidationBehaviorTests
     {
         public AddLineValidator()
         {
-            RuleFor(x => x.Name).NotEmpty().WithMessage("Name is required.");
+            RuleFor(x => x.Name).NotEmpty().WithMessage("Name is required.")
+                .MaximumLength(5).WithMessage("Name is too long.")
+                .Must(name => !name.Contains('<')).WithMessage("Name must not contain markup.");
             RuleFor(x => x.Quantity).InclusiveBetween(1, 100);
         }
     }

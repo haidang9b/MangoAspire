@@ -24,7 +24,23 @@ group.MapPost("/", async (CreateProduct.Command command, ISender sender, Cancell
 Paged lists (`GET /api/products`, `GET /api/orders` and the chat history) take `pageIndex` (1-based; a value below 1 reads as 1) and `pageSize`, and page through `Paginate` in `Mango.Core.Pagination`. `pageSize` defaults to 10 when it is missing or below 1; sizes from 1 to 100 are used as given, and a larger one is cut to 100 (BUGHUNT-001). A `pageIndex` past the last page returns an empty page. The response's `pageSize` is the size actually used, not the one requested.
 
 ### Error responses
-A request that fails its validator throws nothing (REFACTOR-VALIDATION-001). `ValidationBehavior` logs a Warning with the command, the fields and the rules that failed, and returns a failed result. `ToHttpResult()` answers `400` with a `ResultModel<string>` whose `errorMessage` is the first validation error, the same shape as a business error below.
+A request that fails its validator throws nothing (REFACTOR-VALIDATION-001). `ValidationBehavior` logs a Warning with the command, the fields and the rules that failed, and returns a failed result. `ToHttpResult()` answers `400` with every error:
+
+```json
+{
+  "data": "",
+  "isError": true,
+  "errorMessage": "'Code' must not be empty.",
+  "validationErrors": [
+    { "field": "code", "message": "'Code' must not be empty." },
+    { "field": "discountAmount", "message": "'Discount Amount' must be greater than '0'." }
+  ]
+}
+```
+
+- `errorMessage` is the first error. The other members match a business error's body below, which has no `validationErrors`.
+- `field` is the path the client sent, in camelCase, such as `lines[1].quantity`. A route that wraps the request body in its command passes the wrapping property, so it stays out of the path: `result.ToHttpResult(bodyProperty: nameof(UpsertCart.Command.Cart))`.
+- `message` can repeat the submitted value. It goes to the caller only, never to logs, spans or dead-letter headers.
 
 `GlobalExceptionHandler` (`Mango.Infrastructure/ExceptionHandlers`) turns exceptions into responses:
 

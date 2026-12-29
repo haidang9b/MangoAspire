@@ -1,7 +1,7 @@
 # Test plan
 
 ## Coverage strategy
-Everything is server-side, so xUnit covers it. AC-1 and AC-3 run the service's real pipeline and
+Everything is server-side, so xUnit covers it. AC-1, AC-3 and AC-10 run the service's real pipeline and
 validators behind the mapped route; validation stops the request before any database call.
 
 | AC    | Unit (xUnit) | Integration | Lint/Build | Manual |
@@ -15,6 +15,7 @@ validators behind the mapped route; validation stops the request before any data
 | AC-7  |      x       |             |            |        |
 | AC-8  |      x       |             |            |        |
 | AC-9  |      x       |             |            |        |
+| AC-10 |      x       |             |            |        |
 
 ## Scenarios
 - Priority 1: two invalid fields on `POST /api/coupons`; the wrapped checkout body.
@@ -24,9 +25,9 @@ validators behind the mapped route; validation stops the request before any data
 
 ## Where the tests go
 - `tests/Mango.Infrastructure.Tests/`: `ValidationBehaviorTests` (AC-2, AC-9) and
-  `ResultModelExtensionsTests` (AC-4, AC-5, AC-7, AC-8).
+  `ResultModelExtensionsTests` (AC-4, AC-5, AC-7, AC-8, AC-10).
 - `tests/Services/Coupons.API.Tests/Routes/`: AC-1.
-- `tests/Services/ShoppingCart.API.Tests/`: AC-3 (`Routes/`) and AC-6 (`CheckoutHandlerTests`).
+- `tests/Services/ShoppingCart.API.Tests/`: AC-3 and AC-10 (`Routes/`) and AC-6 (`CheckoutHandlerTests`).
 
 ## Risks
 - The e2e suite needs the AppHost. It reads only `errorMessage`, which doesn't change.

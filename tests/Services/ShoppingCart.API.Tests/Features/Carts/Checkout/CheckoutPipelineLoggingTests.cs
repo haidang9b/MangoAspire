@@ -78,7 +78,7 @@ public class CheckoutPipelineLoggingTests
         var result = await behavior.HandleAsync(checkout, Succeed, CancellationToken.None);
 
         // Assert
-        result.IsValidationError.ShouldBeTrue();
+        result.ValidationErrors.Count.ShouldBe(2);
         logger.Entries.ShouldContain(e => e.Contains("CheckoutRequestDto.Email") && e.Contains("CheckoutRequestDto.Phone"));
         logger.Entries.ShouldAllBe(e =>
             !e.Contains("not-an-email") && !e.Contains("0123456789") && !e.Contains(CardNumber) && !e.Contains(Cvv));

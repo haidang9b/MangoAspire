@@ -47,7 +47,7 @@ public class StockCommandHandlerTokenTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _sender.Setup(s => s.SendAsync(It.IsAny<ReserveProductStock.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new ReserveProductStockCommandHandler(_sender.Object, NullLogger<ReserveProductStockCommandHandler>.Instance);
 
         // Act
@@ -62,7 +62,7 @@ public class StockCommandHandlerTokenTests
     {
         // Arrange - REFACTOR-VALIDATION-001: validation returns its failure; acked, the message would be lost.
         _sender.Setup(s => s.SendAsync(It.IsAny<ReleaseProductStock.Command>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ResultModel<bool>.Invalid("invalid"));
+            .ReturnsAsync(ResultModel<bool>.Invalid([new ValidationError("Id", "NotEmptyValidator", "invalid")]));
         var handler = new ReleaseProductStockCommandHandler(_sender.Object, NullLogger<ReleaseProductStockCommandHandler>.Instance);
 
         // Act

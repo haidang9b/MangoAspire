@@ -9,27 +9,34 @@ using Microsoft.Extensions.Hosting;
 namespace Mango.Infrastructure.Tests.Extensions;
 
 /// <summary>
-/// REFACTOR-VALIDATION-001: validation failures are results now, and the 400 that clients read must
-/// stay exactly what <c>GlobalExceptionHandler</c> used to write for them.
+/// REFACTOR-VALIDATION-001: validation failures are results now. The 400 keeps the members that
+/// <c>GlobalExceptionHandler</c> used to write and adds <c>validationErrors</c>; business errors and
+/// successes keep their exact bodies.
 /// </summary>
 public class ResultModelExtensionsTests
 {
     [Fact]
-    public async Task ToHttpResult_When_RequestWasInvalid_Then_Answers400WithTheBodyClientsAlreadyRead()
+    public async Task ToHttpResult_When_RequestWasInvalid_Then_Answers400WithEveryError()
     {
         // Arrange
-        var result = ResultModel<Guid>.Invalid("Name is required.");
+        var result = ResultModel<Guid>.Invalid(
+        [
+            new ValidationError("Name", "NotEmptyValidator", "Name is required."),
+            new ValidationError("UnitPrice", "GreaterThanValidator", "Price is too low.")
+        ]);
 
         // Act
         var (status, body) = await ExecuteAsync(result.ToHttpResult());
 
         // Assert
         status.ShouldBe(StatusCodes.Status400BadRequest);
-        body.ShouldBe("""{"data":"","isError":true,"errorMessage":"Name is required."}""");
+        body.ShouldBe(
+            """{"data":"","isError":true,"errorMessage":"Name is required.","validationErrors":[""" +
+            """{"field":"name","message":"Name is required."},{"field":"unitPrice","message":"Price is too low."}]}""");
     }
 
     [Fact]
-    public async Task ToHttpResult_When_RequestWasInvalid_Then_AnswersAsTheExceptionHandlerDoesForABusinessError()
+    public async Task ToHttpResult_When_HandlerReturnedAnError_Then_AnswersAsTheExceptionHandlerDoes()
     {
         // Arrange - quotes and markup, which a different JSON encoder would write differently.
         const string message = "'Code' must not contain <b> & \"quotes\".";
@@ -41,7 +48,7 @@ public class ResultModelExtensionsTests
         // Act
         var (resultContext, resultServices) = CreateContext();
         await using var __ = resultServices;
-        await ResultModel<Guid>.Invalid(message).ToHttpResult().ExecuteAsync(resultContext);
+        await ResultModel<Guid>.Create(default, true, message).ToHttpResult().ExecuteAsync(resultContext);
 
         // Assert
         resultContext.Response.StatusCode.ShouldBe(handlerContext.Response.StatusCode);
@@ -63,6 +70,26 @@ public class ResultModelExtensionsTests
         body.ShouldBe("""{"data":"","isError":true,"errorMessage":"Order not found"}""");
     }
 
+    [Theory]
+    [InlineData("Lines[1].Quantity", null, "lines[1].quantity")]
+    [InlineData("Cart.Count", null, "cart.count")]
+    [InlineData("Cart.Count", "Cart", "count")]
+    [InlineData("Cart.Lines[1].ProductId", "Cart", "lines[1].productId")]
+    [InlineData("CartId", "Cart", "cartId")]
+    public async Task ToHttpResult_When_AFieldIsNested_Then_NamesThePathTheClientSent(string property, string? bodyProperty, string field)
+    {
+        // Arrange - a route that wraps the request body in its command names the wrapping property.
+        var result = ResultModel<bool>.Invalid([new ValidationError(property, "NotEmptyValidator", "Required.")]);
+
+        // Act
+        var (_, body) = await ExecuteAsync(result.ToHttpResult(bodyProperty: bodyProperty));
+
+        // Assert
+        body.ShouldContain($$"""
+            "validationErrors":[{"field":"{{field}}","message":"Required."}]
+            """, Case.Sensitive);
+    }
+
     [Fact]
     public async Task ToHttpResult_When_Successful_Then_Answers200WithTheUnchangedBody()
     {
@@ -72,7 +99,7 @@ public class ResultModelExtensionsTests
         // Act
         var (status, body) = await ExecuteAsync(result.ToHttpResult());
 
-        // Assert - IsValidationError is for our own code and stays out of the contract.
+        // Assert - ValidationErrors stays out of a body that has none.
         status.ShouldBe(StatusCodes.Status200OK);
         body.ShouldBe("""{"data":true,"isError":false,"errorMessage":null}""");
     }
@@ -94,7 +121,7 @@ public class ResultModelExtensionsTests
     public async Task ToHttpResult_When_RequestWasInvalid_Then_NeverBuildsTheSuccessResponse()
     {
         // Arrange - the success response may read input that failed validation, such as a null code.
-        var result = ResultModel<Guid>.Invalid("Code is required.");
+        var result = ResultModel<Guid>.Invalid([new ValidationError("Code", "NotEmptyValidator", "Code is required.")]);
 
         // Act
         var (status, _) = await ExecuteAsync(
@@ -105,16 +132,24 @@ public class ResultModelExtensionsTests
     }
 
     [Fact]
-    public void ThrowIfInvalid_When_RequestWasInvalid_Then_ThrowsTheValidationError()
+    public void ThrowIfInvalid_When_RequestWasInvalid_Then_ThrowsEveryFieldAndRuleButNoMessage()
     {
-        // Arrange - the event bus dead-letters a message only when its handler throws.
-        var result = ResultModel<bool>.Invalid("Correlation id is required.");
+        // Arrange - the event bus dead-letters a message only when its handler throws, and writes the
+        // exception's text to logs, spans and dead-letter headers.
+        var result = ResultModel<bool>.Invalid(
+        [
+            new ValidationError("CorrelationId", "NotEmptyValidator", "Correlation id is required."),
+            new ValidationError("Items[0].Quantity", "InclusiveBetweenValidator", "You entered 7777.")
+        ]);
 
         // Act
         var act = () => result.ThrowIfInvalid();
 
         // Assert
-        act.ShouldThrow<ValidationException>().Message.ShouldBe("Correlation id is required.");
+        act.ShouldThrow<ValidationException>().ToString()
+            .ShouldContain("CorrelationId: NotEmptyValidator, Items[0].Quantity: InclusiveBetweenValidator");
+        act.ShouldThrow<ValidationException>().ToString().ShouldNotContain("You entered 7777.");
+        act.ShouldThrow<ValidationException>().ToString().ShouldNotContain("Correlation id is required.");
     }
 
     [Fact]
