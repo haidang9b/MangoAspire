@@ -1,11 +1,11 @@
 ---
 id: CART-TOAST-001
 kind: feature
-status: in_progress
+status: completed
 priority: normal
 createdUtc: 2026-12-07T00:00:00Z
-updatedUtc: 2026-12-07T00:00:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:07:45Z
+completedUtc: 2026-12-10T16:24:26Z
 tags: [mango-ui, cart, ux, toast]
 ---
 
@@ -71,8 +71,8 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
 
 ## Links
 - Branch: `feat/cart-add-toast`
-- Commits: `89b0bdb` (spec), `eb53f6d` (feature + e2e), `10bd47d` (evidence, docs, memory), review fix (this branch's last commit)
-- PRs:
+- Commits: `9a737ad` (squash merge of #80)
+- PRs: #80
 - Files: `src/UI/mango-ui/src/context/ToastContext.tsx`, `context/ToastContextObject.ts`, `hooks/useToast.ts`, `components/Toast/`, `pages/ProductDetailsPage/ProductDetailsPage.tsx`, `App.tsx`, locales; `tests/e2e/tests/cart-toast.spec.ts`
 - Docs: `specs/cart-add-toast/`
 - Memory: `.agent/memory/domains/frontend-spa.md`
@@ -119,3 +119,7 @@ See the **Files** block of each task in `specs/cart-add-toast/plan.md`.
   then passed after moving the pause to mouse `pointermove`; spec 16 passed, full suite 97 passed.
   For the user: the stack covering the Add to Cart button on ~720–860px-tall windows, and a
   screen-reader smoke test of the success announcement.
+### 2026-12-29
+- #80 merged on 2026-12-10 as `9a737ad`. Ticket completed, spec shipped. Still undecided by the user,
+  and not blocking: the stack covering the Add to Cart button on short windows, and the
+  screen-reader smoke test.

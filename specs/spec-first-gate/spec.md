@@ -1,8 +1,8 @@
 # Spec first: no implementation without a spec for feature, bug and security tickets
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-29
 
 ## Problem
 On 2026-12-04 six backlog tickets of kind `security` and `bug` were implemented by parallel

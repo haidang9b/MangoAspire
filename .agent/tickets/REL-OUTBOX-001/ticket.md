@@ -1,11 +1,11 @@
 ---
 id: REL-OUTBOX-001
 kind: bug
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-04T16:30:00Z
-updatedUtc: 2026-12-04T19:00:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-05T00:30:48Z
 tags: [eventbus, outbox, rabbitmq, reliability, checkout-saga]
 ---
 
@@ -255,7 +255,7 @@ Re-run after the second code-review fixes (Step 6); earlier rounds' numbers are 
   fixes: `49717ae` (outbox + publisher: R1, R3–R8), `407cfbf` (`IdentifiedBehavior`: R2 + the
   duplicate-path cast bug), `dd00115` (docs, memory, ticket). Second-review fixes: `dbba544`
   (S2–S6), then the docs/memory/ticket commit after it.
-- PRs:
+- PRs: #52 (squash merge `3f28b2b`)
 - Files: `src/Shared/Mango.Infrastructure/Outbox/*`, `src/EventBus.RabbitMQ/RabbitMQEventBus.cs`,
   `ShoppingCart.API/Features/Carts/Checkout/CheckoutHandler.cs`,
   `Products.API/Features/Products/ReserveProductStock.cs`,
@@ -507,3 +507,7 @@ Re-run after the second code-review fixes (Step 6); earlier rounds' numbers are 
   removed afterwards): `ON CONFLICT (id)` insert returns false for the same Id under another type
   name, and a racing second transaction still waits for the first and then returns false.
   Re-verified (see Verification evidence). Not pushed.
+
+### 2026-12-29
+- #52 merged on 2026-12-05 as `3f28b2b`. Ticket completed. No run is recorded for manual checks 2 (broker down mid-checkout) and 3 (failed save)
+  against the running AppHost; unit tests cover both paths.

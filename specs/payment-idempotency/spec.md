@@ -1,8 +1,8 @@
 # Idempotent payments
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-29
 
 ## Problem
 Backlog item 6 (REL-SAGA-001), step 4, in `docs/audits/2026-12-05-security-tech-debt-backlog.md`

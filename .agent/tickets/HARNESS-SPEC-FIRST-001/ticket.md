@@ -1,11 +1,11 @@
 ---
 id: HARNESS-SPEC-FIRST-001
 kind: chore
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-05T00:36:00Z
-updatedUtc: 2026-12-05T01:15:55Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-05T03:12:51Z
 tags: [harness, specs, tickets, evals, lint, memory]
 ---
 
@@ -79,7 +79,7 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
 - Commits: `c5f452b` (spec and ticket, before any implementation), `581171b` (guidance), `f874fc0`
   (memory), `43e5e59` (lint), `58b372b` (evals), `e947039` (verification); review fixes `e21de1f`
   (lint), `f61126f` (guidance), `cf7956c` (evals), then the spec and ticket update
-- PRs: none yet (the lead opens it)
+- PRs: #60 (squash merge `22fb127`)
 - Files: `AGENTS.md`, `.claude/skills/implement-ticket/SKILL.md`,
   `.claude/skills/analyze-requirement/SKILL.md`, `.claude/skills/code-review/SKILL.md`,
   `.claude/agents/code-reviewer.md`, `.agent/tickets/_templates/bug.md`,
@@ -195,3 +195,7 @@ See `specs/spec-first-gate/spec.md` → Scope. Harness and docs only.
   - Eval probe: eval 3 still passes a compliant after-state and fails a `src/` or `tests/`
     change. Both dry runs planned (6 and 10 runs), nothing invoked.
 - 2026-12-05T01:15:55Z: Pester `passed=249 failed=0`; `-Check` → `harness check: OK`. Ready for review again.
+
+### 2026-12-29
+- #60 merged on 2026-12-05 as `22fb127`. Every AC is ticked. Ticket completed, spec shipped. Still open as follow-ups: the three-run check of
+  implement-ticket eval 3 and the first live run of code-review eval 5.

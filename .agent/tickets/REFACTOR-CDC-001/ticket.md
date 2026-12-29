@@ -1,11 +1,11 @@
 ---
 id: REFACTOR-CDC-001
 kind: refactor
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-10T13:28:46Z
-updatedUtc: 2026-12-11T09:00:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-11T01:17:06Z
 tags: [cdc, debezium, eventbus, outbox, products, shoppingcart, chatagent, apphost]
 ---
 
@@ -84,7 +84,7 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
 ## Links
 - Branch: `refactor/REFACTOR-CDC-001-data-sync`
 - Commits: `a7a50d3` (spec), `d5a0599` (plan), `60d12b0` `2a8e778` (contracts), `f1a2a6d` (source side), `b7322f4` (snapshots), `7878213` (consumer side), `49b4917` (Products source), `a0dc1b7` `d145173` (snapshot route, cleanup), `4f85a96` (cart), `0b36d2d` (chat), `dd2beab` (removals), `cbb4c2e` (docs), `e62cc8e` `75f5edb` `ff3c1fe` (final fix wave), `8be646d` (e2e assertion)
-- PRs:
+- PRs: #84 (squash merge `9d110fc`)
 - Files:
 - Docs: `specs/data-sync-events/` (spec.md, design.md, acceptance-criteria.md, test-plan.md)
 - Memory: `.agent/memory/domains/data-sync.md`
@@ -140,3 +140,6 @@ the manual checks in `specs/data-sync-events/test-plan.md`.
   113 (+ product-sync 7) and OpenIddict 114; master's suite 109 on the expanded schema; manual checks
   (broker restart, missed delete, epoch change, slot cleanup after a master run). All ACs ticked.
   Status awaiting_approval for the PR.
+
+### 2026-12-29
+- #84 merged on 2026-12-11 as `9d110fc`. Every AC is ticked. Ticket completed, spec shipped. The contract step is REFACTOR-CDC-002.

@@ -1,11 +1,11 @@
 ---
 id: REFACTOR-CONFIG-001
 kind: refactor
-status: awaiting_approval
+status: completed
 priority: normal
 createdUtc: 2026-12-06T09:00:00Z
-updatedUtc: 2026-12-06T23:45:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-06T11:22:52Z
 tags: [config, options, cancellation, eventbus, aspire, migrations]
 ---
 
@@ -120,7 +120,7 @@ static `git grep` checks in the spec's test plan; the lead's e2e for AC-20.
 ## Links
 - Branch: `refactor/REFACTOR-CONFIG-001-config-and-tokens`
 - Commits: `87392a3` spec, `5e24317` spec approved, `d3369da` resource names, `1fb4461` options + shared migration, `06691d9` handler tokens, `e9bee9b` ChatAgent/Refit tokens, `b3c9ee2` route tokens, `d734bc1` test-project pruning, `4c7a544` base-address tests, `df641d9` merge of REFACTOR-VSA-001, then the docs/memory commit
-- PRs:
+- PRs: #74 (squash merge `43d15ca`)
 - Files: `src/EventBus/Abstractions/IIntegrationEventHandler.cs`; `src/EventBus.RabbitMQ/` (`RabbitMqDependencyInjectionExtensions.cs`, `EventBusOptions.cs`, `StreamSubscriptionInfo.cs`, `RabbitMQEventBus.cs`, `RabbitMqStreamConsumer.cs`); `src/Shared/Mango.Core/Options/`; `src/Shared/Mango.Infrastructure/Extensions/`, `ProcessedMessages/`; `src/Mango.AppHost/`; every service's `IntegrationHandlers/` and `Extensions/`; `Mango.Orchestrators/Sagas/`, `Repositories/`; `ChatAgent.App/Configurations/AIAgentConfiguration.cs`, `Services/ChatHistory*.cs`, `Services/AgentService.cs`, `Plugins/ProductsPlugin.cs`; `Products.API/Features/Products/{DeleteProduct,GetProductById,CreateProduct}.cs`; `OpenIdentity.App/Data/DbInitializer.cs`
 - Docs: `specs/config-validation-and-tokens/`; `docs/EVENT_BUS.md`, `docs/ARCHITECTURE.md`, `docs/CHAT_AGENT_RAG.md`, `docs/api/endpoints.md`, `docs/CDC.md`, `docs/CHECKOUT_SAGA.md`
 - Memory: `.agent/memory/architecture.md`, `.agent/memory/stack.md`, `.agent/memory/domains/identity.md`, `.agent/memory/ops/delegation.md`
@@ -266,3 +266,7 @@ amended by the lead at plan approval: routes and outbound calls in scope).
   payment-failure saga path). All services stayed up under the start-up validation; RabbitMQ `.dlx`
   counts unchanged across the run (the 21 messages there are old ones on the shared volume). AC-20
   ticked; status stays `awaiting_approval`.
+
+### 2026-12-29
+- #74 merged on 2026-12-06 as `43d15ca`. Ticket completed, spec shipped. The whole-solution format item stays unticked:
+  `dotnet format --verify-no-changes MangoAspire.sln` still exits 2, on 16 files, none of them changed by #74.

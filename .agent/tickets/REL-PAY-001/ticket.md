@@ -1,11 +1,11 @@
 ---
 id: REL-PAY-001
 kind: bug
-status: awaiting_approval
+status: completed
 priority: high
 createdUtc: 2026-12-05T06:22:23Z
-updatedUtc: 2026-12-05T07:23:40Z
-completedUtc: null
+updatedUtc: 2026-12-29T13:11:41Z
+completedUtc: 2026-12-05T07:33:07Z
 tags: [payments, idempotency, checkout-saga, outbox, reliability]
 ---
 
@@ -205,7 +205,7 @@ Validation → Tx.
 - Commits: `c4560fc` docs(specs), `5fbd422` fix(payments), `58a239c` docs(payments), `e37147d`
   docs(tickets); review fixes: `881dd77` fix(payments), `9fcd992` docs(payments); e2e evidence:
   `docs(payments): record e2e evidence and the dev-volume collation gotcha`
-- PRs: none (the lead opens it after review and e2e)
+- PRs: #66 (squash merge `0f88db7`)
 - Files:
   - `src/Services/Payments.API/`: `Features/ProcessPayment.cs`, `Entities/Payment.cs` (new),
     `Entities/PaymentStatus.cs` (new), `Data/PaymentDbContext.cs` (new),
@@ -346,3 +346,6 @@ the lead accepted the simulated AC-4/AC-5 evidence for now (2026-12-05 review tr
   and the live duplicate check added to AC-2 and AC-13: all 14 ACs met. Gotcha documented in
   `docs/infrastructure/database-schema.md` and `.agent/memory/stack.md`. Status stays
   `awaiting_approval`: waiting on the PR merge.
+
+### 2026-12-29
+- #66 merged on 2026-12-05 as `0f88db7`. Every AC is ticked. Ticket completed, spec shipped. The Postgres-backed race tests stay with TEST-INT-001.

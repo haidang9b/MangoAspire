@@ -1,8 +1,8 @@
 # Chat on/off switch
 
-**Status:** approved
+**Status:** shipped
 **Owner:** Dang Phan (repo owner)
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-29
 
 ## Problem
 
