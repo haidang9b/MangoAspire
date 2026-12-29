@@ -1,4 +1,5 @@
 ﻿using Mango.Events.Orders;
+using Mango.Infrastructure.Extensions;
 using ShoppingCart.API.Features.Carts;
 
 namespace ShoppingCart.API.IntegrationHandlers;
@@ -14,7 +15,7 @@ public class CheckoutFailedEventHandler(
         logger.LogInformation("Handling CheckoutFailedEvent for checkout {CorrelationId}: {Reason}",
             @event.CorrelationId, @event.Reason);
 
-        await mediator.SendAsync(new RestoreCart.Command
+        var result = await mediator.SendAsync(new RestoreCart.Command
         {
             Id = @event.Id,
             CorrelationId = @event.CorrelationId,
@@ -23,5 +24,6 @@ public class CheckoutFailedEventHandler(
             CheckedOutAt = @event.CheckedOutAt,
             Lines = @event.Items.Select(item => new RestoreCart.Command.Line(item.ProductId, item.Count)).ToList()
         }, cancellationToken);
+        result.ThrowIfInvalid();
     }
 }

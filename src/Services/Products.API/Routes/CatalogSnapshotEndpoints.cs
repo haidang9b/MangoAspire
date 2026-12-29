@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using Products.API.Features.Catalog;
 
 namespace Products.API.Routes;
@@ -21,7 +22,7 @@ public static class CatalogSnapshotEndpoints
             group.MapPost("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new PublishCatalogSnapshot.Command(), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .WithSummary("Publish a snapshot of the catalog")
             .WithDescription(

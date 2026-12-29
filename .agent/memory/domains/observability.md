@@ -26,8 +26,12 @@ with `trace_id` as structured metadata (`{service_name=~".+"} | trace_id="<32 he
 - SQL is not logged by default: every EF service's `appsettings.json` sets
   `Microsoft.EntityFrameworkCore.Database.Command` to `Warning` (failed commands still log at Error),
   and `TxBehavior`/`ValidationBehavior`/`IdentifiedBehavior` log per command at Debug (PERF-API-001);
-  only a skipped duplicate ("already processed") stays at Information. Lower those categories
-  locally to see them.
+  only a skipped duplicate ("already processed") stays at Information, and a request that fails
+  validation is a Warning. Lower those categories locally to see the rest.
+- A failed validation is no longer an Error log or a failed span (REFACTOR-VALIDATION-001): search for
+  "failed validation". The line names the request type, fields and rules (`Code: NotEmptyValidator`),
+  never the error message, because FluentValidation's own texts can repeat the submitted value
+  ("You entered 7777").
 - Logs are Microsoft.Extensions.Logging + OpenTelemetry, not Serilog: `{@X}` is only a placeholder
   name, and a non-primitive value renders with `ToString()` in the formatted message
   (`IncludeFormattedMessage = true`) and in the exported attribute. A class prints its type name; a

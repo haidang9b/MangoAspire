@@ -600,6 +600,29 @@ public class CheckoutHandlerTests
     }
 
     [Fact]
+    public async Task HandleAsync_When_CouponsApiRefusesWithValidationErrors_Then_StillRefusesWithItsReason()
+    {
+        // Arrange - REFACTOR-VALIDATION-001: a failed validation's 400 also lists its errors.
+        var userId = "checkout-user";
+        _currentUserContextMock.Setup(c => c.UserId).Returns(userId);
+        await SeedCartWithCouponAsync(userId, "SAVE10", price: 30.00m, count: 1);
+        var refusal = await CreateApiExceptionAsync(HttpStatusCode.BadRequest,
+            """{"data":"","isError":true,"errorMessage":"'Subtotal' is wrong.","validationErrors":[{"field":"subtotal","message":"'Subtotal' is wrong."}]}""");
+        _couponsApiMock.Setup(api => api.RedeemCouponAsync(It.IsAny<RedeemCouponRequestDto>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(refusal);
+
+        var handler = new CheckoutHandler(
+            _dbContext, _couponsApiMock.Object, _outboxMock.Object, _currentUserContextMock.Object, NullLogger<CheckoutHandler>.Instance);
+
+        // Act
+        var exception = await Should.ThrowAsync<DataVerificationException>(
+            () => handler.HandleAsync(OutboxCheckoutRequest(), CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldBe("'Subtotal' is wrong.");
+    }
+
+    [Fact]
     public async Task HandleAsync_When_CouponsApiFails_Then_FailsClosedWithoutWritingEvent()
     {
         // Arrange

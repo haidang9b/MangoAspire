@@ -17,13 +17,13 @@ public static class SettingEndpoints
             group.MapGet("/", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetSettings.Query(), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapPut("/", async (UpdateSetting.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(command, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             return group;

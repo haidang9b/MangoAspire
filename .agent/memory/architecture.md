@@ -104,4 +104,9 @@ These look like violations and are not — do not "fix" them:
   outbox) and dead-letters the command, so the saga would never hear; a returned failure acks it.
   `ProcessPayment` still throws for the one case that should dead-letter (a repeat with different
   details). The rule applies to commands a route sends.
+- **Integration handlers throw for a failed validation but not for other error results**
+  (REFACTOR-VALIDATION-001): `ValidationBehavior` returns its failure, and `ThrowIfInvalid()` throws only
+  when `ValidationErrors` is not empty, so the message is dead-lettered as before. Throwing on every
+  `IsError` would dead-letter the saga-step failures above. The exception names fields and rules, never
+  the messages: the bus writes its text to logs, spans and dead-letter headers.
 - `Mango.Common` was removed in commit `2a525cf`; references to it in older docs are stale.

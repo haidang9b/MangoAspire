@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Orders.API.Features.Orders;
 
@@ -30,7 +31,7 @@ public static class OrderEndpoints
                     PageIndex = pageIndex,
                     PageSize = pageSize
                 }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .WithName("GetUserOrders");
 
@@ -47,7 +48,7 @@ public static class OrderEndpoints
                     OrderId = id,
                     UserId = userContext.UserId ?? string.Empty
                 }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .WithName("GetOrderById");
 

@@ -381,7 +381,10 @@ public class OrderCreatedHandler(ISender mediator) : IIntegrationEventHandler<Or
     {
         // Pass the token on: it is the consumer's stopping token, so a shutdown stops this work
         // and the message is redelivered (see Subscribing Flow).
-        await mediator.SendAsync(new ProcessOrder.Command { OrderId = @event.OrderId }, cancellationToken);
+        var result = await mediator.SendAsync(new ProcessOrder.Command { OrderId = @event.OrderId }, cancellationToken);
+        // Validation returns its failure. Only a throw dead-letters the message; without this an
+        // invalid command would be acknowledged and lost.
+        result.ThrowIfInvalid();
     }
 }
 ```

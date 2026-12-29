@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using Mango.RestApis.Requests;
 using Microsoft.AspNetCore.Mvc;
 using ShoppingCart.API.Features.Carts;
@@ -23,7 +24,7 @@ public static class CartEndpoints
             group.MapGet("/{userId}", async (string userId, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetCardQuery(UserId: userId), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapPost("/", async (AddToCartRequestDto addToCardDto, ISender sender, CancellationToken cancellationToken) =>
@@ -32,31 +33,31 @@ public static class CartEndpoints
                 {
                     Cart = addToCardDto
                 }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult(bodyProperty: nameof(UpsertCart.Command.Cart));
             });
 
             group.MapPut("/", async (UpsertCart.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(command, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapDelete("/item/{cartDetailsId:guid}", async (Guid cartDetailsId, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new RemoveFromCart.Command { CartDetailsId = cartDetailsId }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapPost("/coupon", async (ApplyCoupon.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(command, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapDelete("/coupon", async (ISender sender, [FromServices] ICurrentUserContext userContext, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new RemoveCoupon.Command { UserId = userContext.UserId ?? string.Empty }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             // Not cancelled by a client disconnect: the checkout counts the coupon use in Coupons.API
@@ -68,7 +69,7 @@ public static class CartEndpoints
                 {
                     CheckoutRequestDto = command
                 }, CancellationToken.None);
-                return Results.Ok(result);
+                return result.ToHttpResult(bodyProperty: nameof(CheckoutDto.CheckoutRequestDto));
             });
 
             return group;

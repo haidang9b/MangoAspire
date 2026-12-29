@@ -1,4 +1,5 @@
-﻿using Payments.API.Features;
+﻿using Mango.Infrastructure.Extensions;
+using Payments.API.Features;
 
 namespace Payments.API.IntegrationHandlers;
 
@@ -12,7 +13,7 @@ public class CreatePaymentCommandHandler(
         logger.LogInformation("Handling CreatePaymentCommand: {CorrelationId}, OrderId: {OrderId}",
             @event.CorrelationId, @event.OrderId);
 
-        await mediator.SendAsync(new ProcessPayment.Command
+        var result = await mediator.SendAsync(new ProcessPayment.Command
         {
             CorrelationId = @event.CorrelationId,
             OrderId = @event.OrderId,
@@ -21,5 +22,6 @@ public class CreatePaymentCommandHandler(
             CardLast4 = @event.CardLast4,
             Email = @event.Email
         }, cancellationToken);
+        result.ThrowIfInvalid();
     }
 }

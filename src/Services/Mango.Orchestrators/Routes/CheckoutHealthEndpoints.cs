@@ -19,7 +19,7 @@ public static class CheckoutHealthEndpoints
             {
                 // A closed admin tab cancels the aggregate query.
                 var result = await sender.SendAsync(new GetCheckoutHealth.Query(), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .WithName("GetCheckoutHealth");
 

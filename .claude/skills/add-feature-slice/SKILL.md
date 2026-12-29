@@ -17,7 +17,8 @@ reference. The request pipeline runs through the in-house mediator (`src/Shared/
 2. **Validator:** a FluentValidation `AbstractValidator<Command>` in the same file, for every command.
    Business-rule failures throw `DataVerificationException`.
 3. **Route:** `Routes/<Area>Endpoints.cs`, a C# 14 extension block with a kebab-case REST group that
-   calls `sender.SendAsync(...)` and maps the result to `Results.Ok` / `Results.Created`.
+   calls `sender.SendAsync(...)` and returns `result.ToHttpResult()`, which answers 400 when
+   validation failed.
    → `references/feature-slice.md`
 4. **Wiring:** keep `Program.cs` to `AddApiDefaults()` / `AddIntegrationEvents()` / `UseApiPipeline()` /
    `MigrateDatabaseAsync()`,
@@ -26,7 +27,8 @@ reference. The request pipeline runs through the in-house mediator (`src/Shared/
 5. **Events** (cross-service only): publish through `IEventBus` (`PublishAsync`); handle with an
    `IIntegrationEventHandler<T>` in `IntegrationHandlers/` and register it with
    `.AddSubscription<TEvent, THandler>(...)` in the service's `AddIntegrationEvents()`
-   (`Extensions/IntegrationEventsExtensions.cs`). → `references/integration-events.md`
+   (`Extensions/IntegrationEventsExtensions.cs`). A handler that sends a command calls
+   `result.ThrowIfInvalid()`. → `references/integration-events.md`
 6. **Verify:** `dotnet build` on the project, then add tests with the `create-unit-test` skill.
 
 ## Pitfalls

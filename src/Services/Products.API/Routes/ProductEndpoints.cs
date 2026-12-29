@@ -1,4 +1,5 @@
 ﻿using Mango.Core.Auth;
+using Mango.Infrastructure.Extensions;
 using Products.API.Dtos;
 using Products.API.Features.Products;
 
@@ -23,7 +24,7 @@ public static class ProductEndpoints
                 {
                     Options = options
                 }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .AllowAnonymous();
 
@@ -32,32 +33,32 @@ public static class ProductEndpoints
             group.MapGet("/stock-levels", async (ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetStockLevels.Query(), cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new GetProductById.Query { ProductId = id }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             })
             .AllowAnonymous();
 
             group.MapPost("/", async (CreateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(command, cancellationToken);
-                return Results.Created($"/api/products/{result.Data}", result);
+                return result.ToHttpResult(() => Results.Created($"/api/products/{result.Data}", result));
             });
 
             group.MapPut("/", async (UpdateProduct.Command command, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(command, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             group.MapDelete("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
             {
                 var result = await sender.SendAsync(new DeleteProduct.Command { Id = id }, cancellationToken);
-                return Results.Ok(result);
+                return result.ToHttpResult();
             });
 
             return group;
