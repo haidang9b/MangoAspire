@@ -10,7 +10,7 @@ Our state is broadly distributed into specific concern providers wrapped around 
   and `CheckoutPage` call it on mount, because prices, the coupon or another tab may have changed
   the cart, and `CheckoutPage` again after placing an order, which deletes the cart (BUGHUNT-001).
 - **`ThemeProvider`**: Globally toggles color schemes (e.g., Light vs Dark mode).
-- **`ToastProvider`**: Holds the short-lived notifications shown in the bottom-right corner and
+- **`ToastProvider`**: Holds the short-lived notifications shown in a corner of the window and
   renders their viewport. It sits inside `BrowserRouter`, so a toast's action can be a router link.
   Components read it through `useToast()`; see [Toast](components.md#toast).
 

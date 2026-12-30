@@ -36,9 +36,15 @@ Recent UI refactorings have extracted monolithic structures into distinct, cohes
 - `Toast`: see [Toast](#toast).
 
 ## Toast
-`components/Toast/ToastViewport.tsx` shows short notifications in the bottom-right corner. The
-viewport is fixed above the chat button (`bottom: 104px; right: 30px`), on a layer over the open
-chat window (`z-index: 2100`). On screens 480px wide or less, it spans the width with 16px margins.
+`components/Toast/ToastViewport.tsx` shows short notifications in the bottom-left corner
+(`left: 30px; bottom: 30px`), on a layer over the open chat window (`z-index: 2100`). Up to 900px wide, it
+sits above the chat button instead (`right: 30px; bottom: 104px`), and up to 480px it also spans the width
+with 16px margins.
+
+A toast takes the clicks of whatever it covers (BUG-TOAST-001). Above 900px the product and cart pages have
+two columns, with the main action in the right one, so the toasts stay left. In one column the main button
+spans the page's end, so they stay up and to the right. Check both before you show toasts on another page.
+
 `ToastProvider` (`context/ToastContext.tsx`) renders it; components never render it themselves.
 
 ```tsx
