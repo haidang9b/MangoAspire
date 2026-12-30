@@ -16,15 +16,20 @@ React 19 + Vite + TypeScript. See `.agent/memory/stack.md` for versions.
   toast contexts.
 - **Toasts** (CART-TOAST-001): `useToast().showToast({ message, variant?, action? })`, from
   `ToastProvider`, which sits inside `BrowserRouter` so an action can be a router `<Link>`. The
-  bottom-right corner belongs to `ChatPopup` (fixed 30px/30px, `z-index: 2000`), so the toast
-  viewport sits above its button (`bottom: 104px`) at `z-index: 2100`. Reuse it for new
+  bottom-right corner belongs to `ChatPopup` (fixed 30px/30px, `z-index: 2000`); the toast viewport
+  sits bottom left above 900px (two-column pages) and above the chat button below that, at
+  `z-index: 2100`. A toast takes the clicks of what it covers (BUG-TOAST-001): at the bottom right it hid
+  **Add to Cart** on laptops, and at the bottom left it hides the main button of one-column pages. Check
+  both when a page starts to show toasts or its breakpoint moves. Reuse it for new
   confirmations instead of inline success messages (`CartPage` also uses it for a refused remove or
   coupon change, after reloading the cart). The hover pause listens to `pointermove` from a
   mouse, never `mouseenter`: the browser fires `mouseenter` on a toast that appears under a resting
   pointer, which would pin it open over the button just clicked. Interpolate quantities as `{{quantity}}`, not
   `{{count}}`, which makes i18next look up plural keys. In e2e, measure a toast only after
   `element.getAnimations()` finish (the slide-in transform shifts `boundingBox`), and pause
-  `page.clock` to test its timers.
+  `page.clock` to test its timers. Playwright's `click()` waits for a covered button, so a lost click
+  shows up as a timeout: use `page.mouse` to see what a shopper gets. Fake the product too: the first
+  one in stock changes as runs buy stock, and its text length moves the button.
 - Localization is i18next / react-i18next, EN + VI (`docs/frontend/i18n.md`). State management is
   Context API + custom hooks — Redux was deliberately not adopted
   (`docs/frontend/state-management.md`).

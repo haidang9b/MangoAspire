@@ -11,7 +11,7 @@ sub-item, with each test or command in backticks:
 - [x] AC-1: Given a signed-in shopper on the details page of a product in stock, when they set the
   quantity to 2, click **Add to Cart** and the cart accepts it, then a toast with `role="status"`
   reading "Added 2 × {product name} to your cart" appears.
-  - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed. Playwright `confirms the add with a toast above the chat button`.
+  - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed. Playwright `confirms an add that reached the cart` (named "confirms the add with a toast above the chat button" until BUG-TOAST-001).
 - [x] AC-2: Given that success toast, when the shopper clicks its **View cart** link, then the SPA
   opens `/cart` and the toast is gone.
   - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed. Playwright `opens the cart from the toast`.
@@ -34,7 +34,8 @@ sub-item, with each test or command in backticks:
 - [x] AC-8: Given a desktop-width window, when a toast shows, then it is in the bottom-right corner
   above the chat button: its bottom edge is higher than the button's top edge, and its right edge is
   within 40px of the window's right edge.
-  - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed. Playwright `confirms the add with a toast above the chat button` (bottom edge above the chat button, right edge 30px from the layout edge).
+  - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed (bottom edge above the chat button, right edge 30px from the layout edge).
+  - Superseded on 2026-12-30: at the bottom right the toasts covered **Add to Cart** on laptop windows. AC-7 of `specs/toast-placement/` (BUG-TOAST-001) moves them to the bottom left on windows wider than 900px.
 - [x] AC-9: Given a window 480px wide or less, when a toast shows, then it spans the window's width
   less 16px on each side and is still above the chat button.
   - Evidence: `pnpm --dir tests/e2e exec playwright test tests/cart-toast.spec.ts` against this branch's AppHost (Duende), 2026-12-07 -> 16 passed; full `pnpm --dir tests/e2e test` -> 97 passed. Playwright `fits a narrow window` (375px: x 16, width layout - 32, above the chat button).
@@ -59,7 +60,7 @@ sub-item, with each test or command in backticks:
 - [x] Accessibility: success toasts have `role="status"`, error toasts `role="alert"`, the close
   button has an accessible name, and the slide-in animation is off under
   `prefers-reduced-motion: reduce`.
-  - Evidence: Roles: Playwright `confirms the add with a toast above the chat button` (`getByRole('status')`) and `reports a refused add` (`getByRole('alert')`); close button name: `closes on the close button` (`getByRole('button', { name: 'Close' })`). `grep -n prefers-reduced-motion src/UI/mango-ui/src/components/Toast/Toast.css` -> `86:@media (prefers-reduced-motion: reduce) {`.
+  - Evidence: Roles: Playwright `confirms an add that reached the cart` (`getByRole('status')`) and `reports a refused add` (`getByRole('alert')`); close button name: `closes on the close button` (`getByRole('button', { name: 'Close' })`). `grep -n prefers-reduced-motion src/UI/mango-ui/src/components/Toast/Toast.css` -> `86:@media (prefers-reduced-motion: reduce) {`.
 - [x] Theme: the toast's colours come from the theme's CSS variables and are readable in both light
   and dark themes.
   - Evidence: Manual, 2026-12-07: screenshots of a success and an error toast in dark, after switching to light with both showing, with the close button hovered, and back to dark; text readable, green and red edges visible, colours follow the switch. `grep -o "var(--[a-z-]*)" src/UI/mango-ui/src/components/Toast/Toast.css | sort -u` -> `--accent-blue --accent-green --accent-red --border-color --card-bg --text-main --text-sub`; no hex colours.

@@ -89,6 +89,17 @@
     }
 }
 
+/* From here up the pages have two columns, with their main action (Add to Cart, Proceed to Checkout) in the
+   right one, and a toast takes the clicks of whatever it covers. In one column the button spans the page's
+   end, where the bottom-left corner would cover it. */
+@media (min-width: 901px) {
+    .toast-viewport {
+        right: auto;
+        bottom: 30px;
+        left: 30px;
+    }
+}
+
 @media (max-width: 480px) {
     .toast-viewport {
         left: 16px;

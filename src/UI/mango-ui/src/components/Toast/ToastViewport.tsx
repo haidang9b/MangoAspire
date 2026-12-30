@@ -9,7 +9,7 @@ interface Props {
     onDismiss: (id: number) => void;
 }
 
-/** Fixed in the bottom-right corner, above the chat button; the newest toast is at the bottom. */
+/** Fixed in the bottom-left corner, or above the chat button up to 900px; the newest toast is at the bottom. */
 export function ToastViewport({ toasts, onDismiss }: Props) {
     return (
         <div className="toast-viewport">

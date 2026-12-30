@@ -1,11 +1,11 @@
 ---
 id: CI-GATE-002
 kind: chore
-status: in_progress
+status: completed
 priority: normal
 createdUtc: 2026-12-29T16:15:00Z
-updatedUtc: 2026-12-29T16:15:00Z
-completedUtc: null
+updatedUtc: 2026-12-29T16:25:00Z
+completedUtc: 2026-12-29T16:25:00Z
 tags: [ci, dependencies, security]
 ---
 
@@ -55,20 +55,20 @@ critical one fails the checks.
   - [x] Plan approved by the user (2026-12-29: "go ahead with the audit gate")
 - [x] **Step 2 — Execute**
   - [x] Carry out the planned changes
-- [ ] **Step 3 — Verification**
+- [x] **Step 3 — Verification**
   - [x] Affected build/lint/tests passing: the job's own commands, before and after the fix (Session Log)
   - [x] ~~Zero compiler warnings (fix-warnings), if code changed~~ — skipped: no code changed
-  - [ ] The job passes on GitHub
-- [ ] **Step 4 — Documentation, memory and completion**
+  - [x] The job passes on GitHub: 32 s on #95
+- [x] **Step 4 — Documentation, memory and completion**
   - [x] Sync `/docs`, if applicable: the audit backlog item
   - [x] Conventional commit created
   - [x] Promote Decisions/Gotchas below into `.agent/memory/domains/`, if non-obvious
-  - [ ] Merge the PR; then `completed`
+  - [x] Merge the PR; then `completed`
 
 ## Links
 - Branch: `chore/CI-GATE-002-dependency-audit`
 - Commits:
-- PRs:
+- PRs: #95 (squash `dab33b3`, merged 2026-12-29)
 - Files: `.github/workflows/build.yml`
 - Docs: `docs/audits/2026-12-05-security-tech-debt-backlog.md`
 - Memory: `.agent/memory/ops/commands.md`
@@ -96,3 +96,4 @@ critical one fails the checks.
 - pnpm command, on 9.12.2: exit 1 on a probe project with old packages (14 high), exit 0 on the SPA,
   exit 1 with the registry unreachable.
 - Exceptions tried: `NuGetAuditSuppress` and pnpm's `ignoreGhsas` each silence only the advisory named.
+- #95 merged (`dab33b3`); ticket completed.
